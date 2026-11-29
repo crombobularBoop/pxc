@@ -89,7 +89,9 @@ def main():
         assert not win.winfo_exists() and f._close_dlg is None, button
         assert got == ([] if want is None else [want]), (button, got)
     # next to PxC, not on it (user 27.11.): right of it, else left, else below / above, inside the work area
-    root.geometry("400x600+400+100")      # room on the left for 300 + gap also without Windows' 8 px frame (X11, 29.11.)
+    # room on every side also without a window frame (X11 without a window manager, the install matrix) and on a
+    # 1024 x 768 screen: left 300 + gap, above 120 + gap, right the dialog (29.11.)
+    root.geometry("300x400+320+200")
     root.update()
     f = Fake()
     f.root = root

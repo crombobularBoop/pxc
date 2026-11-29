@@ -131,7 +131,14 @@ if defined PYEXE exit /b 0
 set "CAND="
 rem Python prints its path only when it is 3.10+ with tkinter. A py launcher without that version may print its list of
 rem installed Pythons instead (" -3.10-64 *", the old launcher of 3.10, 26.11.): only a file that exists counts.
+rem The path goes through UTF-8 on both sides (code page 65001, PYTHONIOENCODING): with the console's own code page a
+rem Python under C:\Users\Joerg-with-umlaut came back garbled and "did not exist" (install matrix of 1.2.0, 29.11.).
+for /f "tokens=2 delims=:." %%C in ('chcp') do set "OLDCP=%%C"
+chcp 65001 >nul
+set "PYTHONIOENCODING=utf-8"
 for /f "usebackq delims=" %%I in (`py %~1 -c "import sys, tkinter; sys.version_info >= (3, 10) and print(sys.executable)" 2^>nul`) do set "CAND=%%I"
+set "PYTHONIOENCODING="
+if defined OLDCP chcp %OLDCP% >nul
 if defined CAND if exist "%CAND%" set "PYEXE=%CAND%"
 exit /b 0
 

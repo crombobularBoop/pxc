@@ -96,6 +96,8 @@ def start_scripts_try_python_folder_first():
     sh = (ROOT / "pxc.sh").read_text(encoding="utf-8")
     assert "\r" not in sh
     assert sh.index("python/bin/python3") < sh.index(".venv/bin/python") < sh.index("${PYTHON:-python3}")
+    if not (ROOT / "check-windows.bat").exists():          # private only: the release export leaves it out (29.11.)
+        return
     bat = (ROOT / "check-windows.bat").read_bytes()
     assert b"\r\n" in bat and b"\n" not in bat.replace(b"\r\n", b"")      # cmd needs CRLF (labels)
     text = bat.decode("utf-8")

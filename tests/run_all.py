@@ -37,7 +37,6 @@ CI_SKIP = {
     # public release wegbekommen"); they run here before every export
     "test_readme_links.py": "pins the README text, which pxc changes between releases",
     "test_readme_downloads.py": "pins the README text, which pxc changes between releases",
-    "test_readme_version.py": "pins the README text, which pxc changes between releases",
 }
 CI_RETRIES = 1      # GitHub only: a red file runs once more; the window tests sometimes miss a timing there (1.1.1: 1 of 10 jobs)
 

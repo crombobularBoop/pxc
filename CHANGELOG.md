@@ -6,6 +6,10 @@ entry here.
 
 ## [Unreleased]
 
+### Fixed
+- Windows setup: a Python under a user folder with umlauts (for example `C:\Users\Jörg`) was reported as not
+  found; the setup finds it now.
+
 ## [1.2.0] - 2026-11-29
 
 ### Updating from 1.1.x

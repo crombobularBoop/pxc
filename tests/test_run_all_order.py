@@ -38,9 +38,9 @@ def main():
     assert run_all.ci_skipped(some, {"GITHUB_ACTIONS": "true"}) == ([Path("test_bars.py")], ["test_head_chips.py", "test_atpick.py"])
     for name in run_all.CI_SKIP:
         assert (HERE / name).is_file(), f"CI_SKIP names a missing file: {name}"
-    assert len(run_all.CI_SKIP) == 7, "a new entry needs his OK (the matrix then checks less)"
+    assert len(run_all.CI_SKIP) == 6, "a new entry needs his OK (the matrix then checks less)"
     # the README tests too (user 29.11.: pxc changes its README between releases, the tests stay those of the release)
-    readme = [Path("test_readme_links.py"), Path("test_readme_downloads.py"), Path("test_readme_version.py")]
+    readme = [Path("test_readme_links.py"), Path("test_readme_downloads.py")]     # test_readme_version: never exported
     assert run_all.ci_skipped(readme, {"GITHUB_ACTIONS": "true"})[0] == [] and run_all.ci_skipped(readme, {})[0] == readme
 
     # on GitHub a red file runs once more (window timings there, 1.1.1); locally a red file stays red at once
