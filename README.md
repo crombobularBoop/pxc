@@ -49,7 +49,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
   - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/upscale-dark.png"><img src="readme-images/icons/upscale-light.png" alt="" width="20" height="20"></picture>&nbsp; Upscale
 
   Not every model offers every function or mode: MOSS and Krea, for example, only do Text to Image.
-- **LLMs included:** one tick lets a text model improve your prompt. It also describes the canvas and reference images, turns sketches and scribbles into prompts, and names what to remove.
+- **LLMs included:** tick “Enhance my Prompt with LLM” in Text to Image, Fill Selection, Edit canvas or Multi image edit, and a text model rewrites your prompt in detail; for edits it looks at the canvas and reference images first. In Sketch to image, Scribble on photo and Scribble with reference it reads your drawing and writes the full prompt itself, so you only draw. In Remove Selection it names what to remove when you leave the prompt empty.
 - **Your own prompts:** save any prompt under a name; it waits in Style prompts ▸ Custom prompts and brings back the function and model you made it with.
 - **Tested settings:** every function and model starts with its tested settings; change them under Advanced settings if you like.
 - **Model files made easy:**
