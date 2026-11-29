@@ -26,7 +26,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Text to Image</b><br><a href="EXAMPLES.md"><img src="readme-images/examples/text-to-image-9.jpg" width="100%"></a><br><small>Fibo 2.0 Edit Turbo · Built-in style: Vintage paper collage · “a whale swimming through the clouds above a small town, little birds around it”</small></td>
+<td width="50%" valign="top"><b>Text to Image</b><br><a href="EXAMPLES.md"><img src="readme-images/examples/text-to-image-16.jpg" width="100%"></a><br><small>MOSS Image · “A remote alpine valley shortly after a heavy rainstorm, red deer grazing by a stream …”</small></td>
 <td width="50%" valign="top"><b>Edit canvas</b><br><a href="EXAMPLES.md"><img src="readme-images/examples/edit-canvas-3.jpg" width="100%"></a><br><small>Fibo 2.0 Edit Turbo · “Make it a sunny autumn day with orange and yellow leaves on the trees and in the grass.”</small></td>
 </tr>
 </table>
