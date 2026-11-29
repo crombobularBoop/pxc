@@ -50,7 +50,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 
   Not every model offers every function or mode: MOSS and Krea, for example, only do Text to Image.
 - **LLMs included:** one tick lets a text model improve your prompt. It also describes the canvas and reference images, turns sketches and scribbles into prompts, and names what to remove.
-- **Your own prompts:** save a prompt under a name and use it again later, with the function and model it was made for.
+- **Your own prompts:** save any prompt under a name; it waits in Style prompts ▸ Custom prompts and brings back the function and model you made it with.
 - **Tested settings:** every function and model starts with its tested settings; change them under Advanced settings if you like.
 - **Model files made easy:**
   - **Download missing files** gets each model as one pack, every file in the right ComfyUI folder.
