@@ -19,6 +19,15 @@ Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.0 an
 
 Many test rounds went into PxC, written with the help of Claude Code. Coming from graphic design, I built it for real work: it is already in professional use as a local stand-in for Photoshop's generative functions. I use PxC every day and keep developing it, so bug reports and ideas go straight into the next versions.
 
+## New in 1.2.0
+
+- **Portable Windows version:** unzip and start, no Python, no setup.
+- **Pick object:** click a thing in your picture and it becomes the selection (SAM 3).
+- **Image to image:** a Denoise slider in Text to Image, for every model.
+- **Custom LoRAs per model:** each model keeps and remembers its own list.
+- **PhotoCraft 0.24** works, and git installs update with one button.
+- **Shortcuts:** A opens the Advanced settings, Ctrl+C copies the canvas.
+
 <!-- examples:start -->
 <a id="examples"></a>
 
