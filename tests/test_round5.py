@@ -39,7 +39,9 @@ def main():
     t.ttk.Label, t.ttk.Spinbox = RecLabel, RecSpin
     probe = gui.App(cfgmod.load())
     t.ttk.Label, t.ttk.Spinbox = plain
-    assert "Denoise" not in texts and "Steps" in texts and probe.w_denoise not in gridded and probe.w_steps in gridded
+    # the Advanced settings' Denoise stays hidden (user 28.10.); the one "Denoise" is the Text to image row (user 26.11.)
+    assert texts.count("Denoise") == 1 and hasattr(probe, "lbl_i2i"), texts.count("Denoise")
+    assert "Steps" in texts and probe.w_denoise not in gridded and probe.w_steps in gridded
     probe.v_mode.set("img2img")
     probe.v_denoise.set(0.55)
     assert probe._request().params.denoise == 0.55
@@ -103,7 +105,7 @@ def main():
     assert not hasattr(app, "_match_widgets") and not hasattr(app, "v_match") and not hasattr(app._request(), "match")
 
     # The LoRA box: shown where the workflow has a LoRA of its own, hidden (not greyed out) where not
-    # (its own row f_turbo since 20.11.: in the switch box, or for MOSS at the top of the Advanced settings)
+    # (its own row f_turbo since 20.11., in the switch box; MOSS under UltraReal since 26.11.)
     # (a stub window here: the calls are recorded; the real placement is checked in test_stage_advanced.py)
     shown, packed = rec(app.f_turbo, "grid"), rec(app.f_turbo, "pack")
     pick("qwen", "edit")
@@ -271,7 +273,7 @@ def main():
     app.reset_settings()
     r = app._request()
     assert app.v_seed.get() == -1 and app.v_detail.get() == 1.0
-    assert app._prompt_text() == "" and app.t_neg.get("1.0", "end").strip() == "" and r.loras == [] and app.v_turbo.get() is False
+    assert app._prompt_text() == "" and app.t_neg.get("1.0", "end").strip() == "" and r.loras == [("qwen\\style_a.safetensors", 0.6)] and app.v_turbo.get() is False   # the LoRAs stay (27.11.)
     assert app.v_model.get() == "qwen" and app.v_mode.get() == "edit" and app.v_workflow.get() == "qwen-image-21-edit.json"
 
     # Flux 2 Klein (SamplerCustomAdvanced): steps, CFG, sampler and scheduler are usable and reach the graph

@@ -285,10 +285,23 @@ def launch_checks():
     state = {"open": False}
     launcher.start_photocraft(str(exe), c, is_open=lambda: state["open"],
                               popen=lambda args, **kw: (seen.append(kw), state.update(open=True)), sleep=lambda s: None)
-    expected = {"cwd": str(launcher.ROOT), "close_fds": True}
+    expected = {"cwd": str(launcher.photocraft_cwd()), "close_fds": True}      # the Pictures folder, not ROOT (26.11.)
     if sys.platform != "win32":
         expected["start_new_session"] = True
     assert seen == [expected], seen
+    assert launcher.photocraft_cwd() != launcher.ROOT and launcher.photocraft_cwd().is_dir()
+    from pccomfy import hostos
+    assert hostos.pictures_dir().is_absolute()
+    if sys.platform == "win32":
+        assert hostos._windows_downloads() == hostos._windows_known_folder(hostos.FOLDERID_DOWNLOADS)
+    real = hostos.pictures_dir
+    try:
+        hostos.pictures_dir = lambda: tmp / "no-such-folder"
+        assert launcher.photocraft_cwd() == Path.home(), "a missing Pictures folder: home"
+        hostos.pictures_dir = lambda: tmp
+        assert launcher.photocraft_cwd() == tmp
+    finally:
+        hostos.pictures_dir = real
 
 
 def main():

@@ -173,6 +173,7 @@ class StateMixin:
                 self.v_model.set(first.key)
                 self._on_model()
         self._pc_version_seen = info.get("pc_version") or getattr(self, "_pc_version_seen", None)
+        getattr(self, "_versions_sync", lambda: None)()        # the version line of Other settings (user 28.11.)
         note = " ".join(n for n in (getattr(self, "_wf_dir_note", ""), getattr(self, "_version_note", ""),
                                     photocraft.version_note(info.get("pc_version"))) if n)
         if note and not getattr(self, "_pc_note_shown", False):
@@ -190,7 +191,7 @@ class StateMixin:
             "mode": self.v_mode.get(), "workflow": self.v_workflow.get(), "edit_tabs": models.EDIT_TABS_VERSION,
             "clip": "" if clip in ("", CLIP_DEFAULT) else clip,
             "checkpoint": self.v_ckpt.get().strip(), "steps": int(self.v_steps.get()), "cfg": float(self.v_cfg.get()),
-            "denoise": float(self.v_denoise.get()), "seed": int(self.v_seed.get()), "writer_seed": self._writer_seed_value(), "variants": int(self.v_variants.get()),
+            "denoise": float(self.v_denoise.get()), "start_denoise": round(float(self.v_start_denoise.get()), 1), "seed": int(self.v_seed.get()), "writer_seed": self._writer_seed_value(), "variants": int(self.v_variants.get()),
             "sampler": self.v_sampler.get(), "scheduler": self.v_scheduler.get(),
             "base_res": int(self.v_res.get()), "context": float(self.v_context.get()),
             "native": bool(self.v_native.get()), "native_mp": round(float(self.v_native_mp.get()), 1),
@@ -241,6 +242,8 @@ class StateMixin:
         put(self.v_steps, "steps", int)
         put(self.v_cfg, "cfg", float)
         put(self.v_denoise, "denoise", float)
+        put(self.v_start_denoise, "start_denoise", lambda v: min(1.0, max(0.1, round(float(v) * 10) / 10)))
+        self._on_start_denoise()
         put(self.v_seed, "seed", int)
         put(self.v_writer_seed, "writer_seed", lambda v: max(0, int(v)))     # hidden since 18.11.: a -1 of an old save counts as 0
         put(self.v_variants, "variants", int)
@@ -260,14 +263,13 @@ class StateMixin:
         put(self.v_scale, "scale", scale_text)
         put(self.v_enhance, "enhance", bool)
         put(self.v_turbo, "turbo", bool)
-        if "loras" in s:
-            self._set_loras(s["loras"])
         put(self.v_stage, "stage_on", bool)
         put(self.v_stage2, "stage2_on", bool)
         put(self.v_stage3, "stage3_on", bool)
         if any(k in s for k in ("stage_on", "stage2_on", "stage3_on")):
             self._stage_wf = self.v_workflow.get()
         if isinstance(s.get("stage_strengths"), list):
+            self._sstr_wf = self.v_workflow.get()     # these values belong to this workflow: no reset to its own strength
             for var, v in zip(self.v_sstr, s["stage_strengths"]):
                 try:
                     var.set(float(v))
@@ -296,6 +298,8 @@ class StateMixin:
         self._on_mode_ui()
         self._on_workflow()
         self._sync_model()
+        if "loras" in s:      # a run from History: its LoRAs go into the list of its model, so after the model is set (27.11.)
+            self._set_loras(s["loras"])
         return notes
 
     def _save_state(self, req: Request):
@@ -308,7 +312,7 @@ class StateMixin:
             "gen_mp": int(self.v_gen_mp.get()), "downsize": bool(self.v_downsize.get()),
             "context": req.context, "mask_grow": req.mask_grow, "mask_blur": req.mask_blur, "overlap": req.overlap, "scale": req.scale,
             "on_top": bool(self.v_top.get()), "adv_open": bool(self.v_adv_open.get()), "model": self.v_model.get(), "neg_open": bool(self.v_neg_open.get()), "prompt_h": self._prompt_lines(), "enhance": bool(self.v_enhance.get()), "turbo": req.turbo, "layer_mask": req.layer_mask, "mask_density": req.mask_density,
-            "stage_on": req.stage_on, "stage2_on": bool(self.v_stage2.get()), "stage3_on": bool(self.v_stage3.get()), "stage_strengths": [round(float(v.get()), 2) for v in self.v_sstr], "detail": req.detail, "loras": [list(x) for x in req.loras], "lora_strength": req.lora_strength if req.lora_strength is not None else self.state.get("lora_strength", 1.0),
+            "stage_on": req.stage_on, "stage2_on": bool(self.v_stage2.get()), "stage3_on": bool(self.v_stage3.get()), "stage_strengths": [round(float(v.get()), 2) for v in self.v_sstr], "detail": req.detail, "loras": self._lora_saved(), "loras_by_model": self._lora_lists(), "lora_strength": req.lora_strength if req.lora_strength is not None else self.state.get("lora_strength", 1.0),
             "runs": dict(self.state.get("runs", {})),
             "model_by_mode": dict(getattr(self, "_mode_model", None) or self.state.get("model_by_mode") or {}),
             "mode_by_model": dict(getattr(self, "_model_mode", None) or self.state.get("mode_by_model") or {}),

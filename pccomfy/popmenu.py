@@ -21,7 +21,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import hostos
-from .gui_common import ACCENT, DISABLED, FG, MUTED, ON_ACCENT, PANEL, cancel_later, font, idle, later, tip_window
+from .gui_common import (ACCENT, DISABLED, FG, MUTED, ON_ACCENT, PANEL, cancel_later, focus_back, focus_owner, font, holds_focus, idle,
+                         later, tip_window)
 
 BORDER = "#5c5c5c"
 SEP_COLOR = "#454545"
@@ -72,6 +73,7 @@ class PopMenu:
         self._font = None
         self._tip_job = None
         self._tip_win = None
+        self._back = None                          # the widget that gets the keys back when the menu closes
 
     # ---- tk.Menu-like API -------------------------------------------------------------------------------------------
     def __str__(self):
@@ -207,6 +209,10 @@ class PopMenu:
         except tk.TclError:
             return False
 
+    def _acc_size(self) -> int:
+        """The shortcut beside an entry is a bit smaller than its label (user 29.11.)."""
+        return max(7, self.font_size - 1)
+
     def _measure(self):
         """Row boxes (top, bottom) inside the margin and the widths; fills self._rows and returns (row_w, content_h)."""
         fnt = self._font = tkfont.Font(root=self.master, font=font(self.font_size))
@@ -221,7 +227,8 @@ class PopMenu:
         self._icon_w = icon_w + px(self.icon_gap) if icon_w else 0
         self._arrow_w = px(16) if has_arrow else 0
         text_w = max([fnt.measure(e["label"]) for e in self.entries if e["type"] != "separator"] or [0])
-        acc_w = max([fnt.measure(str(e["accelerator"])) for e in self.entries if e["accelerator"]] or [0])
+        acc_fnt = tkfont.Font(root=self.master, font=font(self._acc_size()))
+        acc_w = max([acc_fnt.measure(str(e["accelerator"])) for e in self.entries if e["accelerator"]] or [0])
         self._acc_w = acc_w + (px(16) if acc_w else 0)
         row_w = px(self.pad_x) + self._check_w + self._icon_w + text_w + self._acc_w + self._arrow_w + px(self.pad_x)
         row_w = max(row_w, int(self.min_width or 0) - 2 * px(MARGIN_X) - 2)     # the window: rows + margins + 1 px border each side
@@ -299,7 +306,7 @@ class PopMenu:
                        tags=(f"r{i}", f"fg{i}"))
         if e["accelerator"]:
             cv.create_text(x1 - px(self.pad_x) - self._arrow_w, mid, text=str(e["accelerator"]), anchor="e", fill=arrow_fg,
-                           font=font(self.font_size), tags=(f"r{i}", f"acc{i}"))
+                           font=font(self._acc_size()), tags=(f"r{i}", f"acc{i}"))
         if e["type"] == "cascade":
             ax = x1 - px(self.pad_x) - px(3)
             h, w = px(4), px(3)
@@ -340,6 +347,8 @@ class PopMenu:
         if not self.entries:
             return
         self._parent = self._parent_row = None
+        if not self._chain:
+            self._back = focus_owner(self.master, self.master.winfo_toplevel())
         self._build()
         if anchor_w is not None:
             ax, ay, aw = anchor_w.winfo_rootx(), anchor_w.winfo_rooty(), anchor_w.winfo_width()
@@ -499,6 +508,7 @@ class PopMenu:
             self._parent._close_child()
             return
         self._cancel_jobs()
+        held = holds_focus(*[m._top for m in self._chain])
         try:
             if self._child is not None:
                 self._close_child()
@@ -511,6 +521,8 @@ class PopMenu:
             self._child = None
             self._grab_retry = 0
         self._set_active(None, redraw=False)
+        if held:
+            focus_back(self._back)
         if was:
             self._fire("<Unmap>")
 

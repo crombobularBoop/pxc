@@ -321,6 +321,7 @@ class ComfyUI:
             "preview": self._folder("vae_approx"),      # the live preview decoders (TAESD) have no loader node
             "bg_removal": self._choices("LoadBackgroundRemovalModel", "bg_removal_name"),
             "upscale_model": self._choices("UpscaleModelLoader", "model_name"),
+            "checkpoint": self._choices("CheckpointLoaderSimple", "ckpt_name"),     # SAM 3 for Pick object (25.11.)
         }
         out["nodes"] = NodeProbe(self, classes)
         return out

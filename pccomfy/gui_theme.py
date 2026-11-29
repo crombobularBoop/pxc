@@ -177,6 +177,14 @@ class ThemeMixin:
         # "Advanced settings" (closed row): without the 2 px above and below, 20 % less room around its text (user 12.11.,
         # the first try only trimmed the outer gaps, which was not visible)
         s.configure("Adv.Link.TButton", padding=(0, 0))
+        # the name box of a custom LoRA and its list arrow look like one drop-down field (user 28.11.): the field colour,
+        # the arrow right inside it; greyed out both take the window grey like the other fields
+        s.configure("Field.TEntry", fieldbackground=FIELD_BG, foreground=FG, lightcolor=FIELD_BG, darkcolor=FIELD_BG,
+                    insertcolor=FG)
+        s.map("Field.TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],
+              foreground=[("disabled", DISABLED)], fieldbackground=[("disabled", BG)])
+        # "Save settings" / "Load defaults": a little lower than the usual 6 px around (user 28.11.)
+        s.configure("Page.TButton", padding=(6, 4))
         # Advanced settings in groups (user 20.11.): small grey headings, "Reset" in blue text in the head row
         s.configure("Group.TLabel", foreground=MUTED, font=font(8, bold=True))
         s.configure("Copy.Link.TButton", padding=(0, 0))     # the copy icon beside "Enhance my Prompt with LLM": no 2 px above and below, or at 150 % it is taller than the checkbox and the row leaves a larger gap than two LoRA rows (user 13.11.)
@@ -226,12 +234,16 @@ class ThemeMixin:
         # set by the row's height (_fit_go_row) and the icon sits in its middle
         s.configure("Square.TButton", background=ACCENT, foreground=ON_ACCENT, padding=0, width=0, anchor="center", **flat_edge(ACCENT))
         s.map("Square.TButton", foreground=[("disabled", DISABLED)], **flat_edge_map([("disabled", PANEL), ("active", "#5ba3f5")]))
-        s.configure("TCombobox", fieldbackground=PANEL, background=PANEL, foreground=FG, arrowcolor=FG)
-        s.map("TCombobox", fieldbackground=[("readonly", PANEL)], foreground=[("readonly", FG)],
-              selectbackground=[("readonly", PANEL)], selectforeground=[("readonly", FG)])
+        # every drop-down in the field colour, not dark like the buttons (user 28.11.: "auch die dropdowns überall");
+        # clam's inner ring takes light/darkcolor, the dark PANEL of ".": in the field's colour no dark ring shows
+        s.configure("TCombobox", fieldbackground=FIELD_BG, background=FIELD_BG, foreground=FG, arrowcolor=FG,
+                    lightcolor=FIELD_BG, darkcolor=FIELD_BG)
+        s.map("TCombobox", fieldbackground=[("readonly", FIELD_BG)], foreground=[("readonly", FG)],
+              selectbackground=[("readonly", FIELD_BG)], selectforeground=[("readonly", FG)])
         s.configure("TCheckbutton", indicatorbackground=PANEL, indicatorforeground=FG)
         s.configure("TRadiobutton", indicatorbackground=PANEL)
-        s.configure("TSpinbox", fieldbackground=PANEL, foreground=FG, arrowcolor=FG, arrowsize=self._px(18))   # up/down arrows 50 % larger
+        # the boxes to type into are a little darker than the window, not dark like the buttons (user 28.11.)
+        s.configure("TSpinbox", fieldbackground=FIELD_BG, lightcolor=FIELD_BG, darkcolor=FIELD_BG, foreground=FG, arrowcolor=FG, arrowsize=self._px(18))   # up/down arrows 50 % larger
         s.configure("Horizontal.TProgressbar", background=ACCENT)
         # the run bar of the main window half as high (user 16.11.): clam draws it arrowsize + 4 px high, 14 + 4 = 18 by
         # default, so 5 gives 9 px
@@ -266,16 +278,16 @@ class ThemeMixin:
                   indicatorforeground=[("disabled", DISABLED), ("selected", "#1b1b1b")])
         s.map("TSpinbox", foreground=[("disabled", DISABLED)], fieldbackground=[("disabled", BG)],
               arrowcolor=[("disabled", DISABLED)])
-        s.map("TCombobox", foreground=[("disabled", DISABLED), ("readonly", FG)], fieldbackground=[("disabled", BG), ("readonly", PANEL)],
+        s.map("TCombobox", foreground=[("disabled", DISABLED), ("readonly", FG)], fieldbackground=[("disabled", BG), ("readonly", FIELD_BG)],
               arrowcolor=[("disabled", DISABLED)])
         # the value of a slider (Slider, gui_common.py) sits in a small dark box on its right, as in PhotoCraft
-        s.configure("Value.TLabel", background=PANEL, foreground=FG, padding=(4, 1), font=font(9))
-        s.configure("Value.TEntry", fieldbackground=PANEL, foreground=FG, padding=(4, 1), bordercolor=PANEL,
-                    lightcolor=PANEL, darkcolor=PANEL, insertcolor=FG)       # the same box, and you can type into it (ValueBox)
+        s.configure("Value.TLabel", background=FIELD_BG, foreground=FG, padding=(4, 1), font=font(9))
+        s.configure("Value.TEntry", fieldbackground=FIELD_BG, foreground=FG, padding=(4, 1), bordercolor=FIELD_BG,
+                    lightcolor=FIELD_BG, darkcolor=FIELD_BG, insertcolor=FG)       # the same box, and you can type into it (ValueBox)
         s.map("Value.TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],
               foreground=[("disabled", DISABLED)], fieldbackground=[("disabled", BG)])
         s.map("TButton", foreground=[("disabled", DISABLED)])
-        self.root.option_add("*TCombobox*Listbox.background", PANEL)
+        self.root.option_add("*TCombobox*Listbox.background", FIELD_BG)     # the open list in the same colour (user 28.11.)
         self.root.option_add("*TCombobox*Listbox.foreground", FG)
         self._spin_arrows(s)
         self._checkbox_look(s)
@@ -367,15 +379,23 @@ class ThemeMixin:
         except Exception:
             pass
 
-    def _icon(self, kind: str, color: str = FG, px: int = ICON_PX):
+    def _icon(self, kind: str, color: str = FG, px: int = ICON_PX, gap: int = 0):
         """A button icon (icons.py) at px before the display scaling, as a ttk image spec: `color`, grey when the button is
-        greyed out, orange under the mouse (like the slot icons)."""
+        greyed out, orange under the mouse (like the slot icons). gap: px of empty room on its right, before the text (ttk
+        has no gap option)."""
         cache = self.__dict__.setdefault("_icon_cache", {})
 
         def img(c):
-            if (kind, c, px) not in cache:
-                cache[(kind, c, px)] = icons.photo(self.root, kind, c, self._px(px))
-            return cache[(kind, c, px)]
+            k = (kind, c, px) if not gap else (kind, c, f"{px}+{gap}")
+            if k not in cache:
+                if not gap:
+                    cache[k] = icons.photo(self.root, kind, c, self._px(px))
+                else:
+                    n = self._px(px)
+                    wide = Image.new("RGBA", (n + self._px(gap), n), (0, 0, 0, 0))
+                    wide.paste(icons.render(kind, c, n), (0, 0))
+                    cache[k] = icons.photo(self.root, None, c, n, image=wide)
+            return cache[k]
         return (img(color), "disabled", img(DISABLED), "active", img(ACCENT))
 
     def _icon_on_accent(self, kind: str, px: int = SMALL_ICON_PX):

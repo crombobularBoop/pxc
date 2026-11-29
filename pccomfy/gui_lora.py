@@ -3,12 +3,15 @@ from __future__ import annotations
 
 from .gui_common import *  # noqa: F401,F403
 from .gui_common import __all__ as _ALL  # noqa: F401
+from .gui_theme import ICON_PX
+
+LORA_SEARCH_TIP = "Type to search, click a LoRA to take it."      # the name box's tooltip while it is empty
 
 
 class LoraMixin:
     # ---------- extra LoRAs ----------
 
-    LORA_MAX = 4
+    LORA_MAX = 6     # 4 -> 6 (user 29.11.)
 
     LORA_HINTS = {"qwen": ("qwen",), "flux2": ("flux 2", "flux2", "flux_2"), "flux3": ("flux 3", "flux3", "flux_3"),
                   "moss": ("moss",), "fibo": ("fibo", "bria")}
@@ -34,13 +37,15 @@ class LoraMixin:
         cb.grid(row=0, column=0, padx=(0, 2))
         rec["cb"] = cb
         Tooltip(cb, "Use this LoRA. Untick to switch it off without removing it.")
-        ent = ttk.Entry(row, textvariable=v_name)
+        # the name box in the field colour like a drop-down (user 28.11.)
+        ent = ttk.Entry(row, textvariable=v_name, style="Field.TEntry")
         ent.grid(row=0, column=1, sticky="ew")
         rec["entry"] = ent
+        # the arrow only white, without a background of its own (user 28.11.: "braucht keinen hintergrund")
         btn = ttk.Button(row, image=self._icon("chevron-down", MUTED), style="Link.TButton", command=lambda: self._lora_toggle(rec))
         btn.grid(row=0, column=2, padx=(2, 0))
         rec["btn"] = btn
-        sp = ttk.Spinbox(row, textvariable=v_str, from_=0.0, to=1.5, increment=0.05, width=5)
+        sp = ttk.Spinbox(row, textvariable=v_str, from_=0.0, to=1.5, increment=0.05, width=4)     # 5 -> 3 (user 28.11.: "ca. 1/3"), then 15 % wider again: 4 (45 -> 51 px)
         sp.grid(row=0, column=3, padx=4)
         rec["spin"] = sp
         try:      # numbers only, comma or point (user 28.10.); the arrows and Up/Down step from the typed value
@@ -49,7 +54,7 @@ class LoraMixin:
             pass
         for ev in ("<FocusOut>", "<Return>", "<Up>", "<Down>", "<ButtonPress-1>"):
             sp.bind(ev, lambda e, r=rec: self._lora_strength_text(r), add="+")
-        rm = ttk.Button(row, image=self._icon("remove", MUTED), style="Link.TButton", command=lambda: self._remove_lora_row(rec))
+        rm = ttk.Button(row, image=self._icon("remove", MUTED, px=round(ICON_PX * 0.85)), style="Link.TButton", command=lambda: self._remove_lora_row(rec))   # 85 % of the usual icon (user 29.11.)
         rm.grid(row=0, column=4)
         # typing opens a list under the row that narrows with every key; a click (or Down, Enter) takes the entry
         ent.bind("<KeyRelease>", lambda e: self._lora_key(rec, e))
@@ -57,7 +62,12 @@ class LoraMixin:
         ent.bind("<Escape>", lambda e: (self._lora_hide(rec), "break")[1])
         Tooltip(rm, "Remove this LoRA")
         Tooltip(btn, "Show all LoRAs")
-        Tooltip(ent, "Type to search, click a LoRA to take it.")
+        # hovering shows the LoRA's full name, which the narrow box cuts off (user 27.11.); an empty box keeps the hint
+        tip = rec["tip"] = Tooltip(ent, "")
+        def name_tip(*_a, t=tip, v=v_name):
+            t.text = v.get().strip() or LORA_SEARCH_TIP
+        v_name.trace_add("write", name_tip)
+        name_tip()
         self.lora_rows.append(rec)
         self._lora_on_changed(rec)
         self.b_addlora.configure(state="normal" if len(self.lora_rows) < self.LORA_MAX else "disabled")
@@ -96,7 +106,7 @@ class LoraMixin:
             box = rec.get("box")
             if box is None:
                 box = ttk.Frame(self.f_xl_rows)
-                lb = tk.Listbox(box, height=8, exportselection=False, activestyle="none", bg=PANEL, fg=FG,
+                lb = tk.Listbox(box, height=8, exportselection=False, activestyle="none", bg=FIELD_BG, fg=FG,
                                 selectbackground=ACCENT, selectforeground="#1b1b1b", relief="flat", highlightthickness=1,
                                 highlightbackground="#454545", font=font(9))
                 sb = ttk.Scrollbar(box, orient="vertical", command=lb.yview)
@@ -195,6 +205,38 @@ class LoraMixin:
             if v != text:
                 rec["strength"].set(v)
 
+    def _lora_init(self):
+        """Each model keeps its own custom LoRAs (issue pxc #3, user 27.11.): the list of every model is kept in the window
+        state ("loras_by_model"), through function changes, Save settings, Load defaults and a restart; switching the model
+        shows that model's list. No check whether a LoRA fits the model. The first start after the update gives the one old
+        list ("loras") to the model chosen then; the other models start empty."""
+        by = self.state.get("loras_by_model")
+        if isinstance(by, dict):
+            self._lora_by_model = {str(k): list(v) for k, v in by.items() if isinstance(v, list)}
+        else:
+            self._lora_by_model = {}
+            if self.state.get("loras"):
+                self._lora_by_model[str(self.state.get("model") or "")] = list(self.state["loras"])
+        self._lora_model = None
+        self.v_model.trace_add("write", lambda *_: self._lora_follow_model())
+        self._lora_follow_model()
+
+    def _lora_follow_model(self):
+        """The model changed: the rows shown go to the list of the model before, the new model's list is shown."""
+        key = self.v_model.get()
+        if key == getattr(self, "_lora_model", key):
+            return
+        if self._lora_model is not None:
+            self._lora_by_model[self._lora_model] = self._lora_saved()
+        self._lora_model = key
+        self._set_loras(self._lora_by_model.get(key, []))
+
+    def _lora_lists(self) -> dict:
+        """What the window state keeps: {model: rows} for every model with at least one LoRA, the rows shown included."""
+        if getattr(self, "_lora_model", None) is not None:
+            self._lora_by_model[self._lora_model] = self._lora_saved()
+        return {k: v for k, v in getattr(self, "_lora_by_model", {}).items() if v}
+
     def _set_loras(self, items):
         for r in list(self.lora_rows):
             self._remove_lora_row(r)
@@ -216,27 +258,26 @@ class LoraMixin:
         """The box with the workflow's LoRA / stage switches is shown only when there is something in it: under the prompt,
         or (see _opts_in_advanced) in the Advanced settings, below Sampler and Scheduler."""
         m = self._model()
-        # MOSS (user 20.11.): its Turbo LoRA alone at the top of the Advanced settings, UltraReal stays under the prompt
-        turbo_post = bool(has_lora and m is not None and m.key == "moss")
+        # the LoRA row in the switch box: row 1 above the stages, for MOSS row 6 under its stages, so the Turbo LoRA sits
+        # under the UltraReal LoRA, under the prompt (user 26.11., issue pxc #2; until then alone in the Advanced settings)
+        row = 6 if m is not None and m.key == "moss" else 1
         turbo = getattr(self, "f_turbo", None)
         if turbo is not None and hasattr(turbo, "winfo_manager"):
             now_t = turbo.winfo_manager()
-            if turbo_post and now_t != "pack":
-                turbo.grid_forget()
-                turbo.pack(in_=self.f_samp, fill="x", pady=(2, 0))      # under "Sampling" (user 20.11., B)
-                turbo.lift()           # a child of the window body: without this it hides behind the Advanced settings
-            elif has_lora and not turbo_post and now_t != "grid":
-                turbo.pack_forget()
-                turbo.grid(in_=self.f_opts, row=1, column=1, columnspan=2, sticky="ew", pady=(2, 0))
+            try:
+                now_row = int(turbo.grid_info().get("row", -1)) if now_t == "grid" else -1
+            except (AttributeError, TypeError, ValueError, tk.TclError):
+                now_row = -1
+            if has_lora and (now_t != "grid" or now_row != row):
+                turbo.grid(in_=self.f_opts, row=row, column=1, columnspan=2, sticky="ew", pady=(2, 0))
                 turbo.lift()
             elif not has_lora and now_t:
-                turbo.pack_forget()
                 turbo.grid_forget()
             if now_t != turbo.winfo_manager():
                 self._sync_post_box()
                 if getattr(self, "_sized", False):
                     self.root.after_idle(self._fit_height)
-        want = bool((has_lora and not turbo_post) or stages)
+        want = bool(has_lora or stages)
         # Qwen (user 17.11.): at the top of the Advanced settings, under "Sampling" since 20.11. (f_samp)
         place = (("post" if m is not None and m.key == "qwen" else "adv") if self._opts_in_advanced() else "main") if want else ""
         now = {"pack": "main", "grid": "adv"}.get(self.f_opts.winfo_manager(), "")      # read from Tk

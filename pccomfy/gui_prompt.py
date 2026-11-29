@@ -922,6 +922,7 @@ class PromptMixin:
         ttk.Button(row, text="Save", command=ok, style="TipOk.TButton").pack(side="right", padx=(0, self._keep(8)))
         win.protocol("WM_DELETE_WINDOW", close)
         win.bind("<Escape>", lambda ev: close())
+        focus_on_click(win)           # Escape works after a click into another window and back (user 25.11.)
         if t is None:
             win.bind("<Return>", ok)
         self._cp_win = win
@@ -1055,8 +1056,7 @@ class PromptMixin:
             tip = tk.Toplevel(self.root, **hostos.TOP_KW)
             tip.withdraw()
             tip.wm_overrideredirect(True)
-            tk.Label(tip, text=text, justify="left", wraplength=340, background="#ffffe0", foreground="#000000",
-                     relief="solid", borderwidth=1, padx=6, pady=4, font=font(9)).pack()
+            tip_label(tip, text)
             tip.update_idletasks()
             vx0, vy0, vx1, vy1 = self._monitor_at(mx, my)
             if x + tip.winfo_reqwidth() > vx1:

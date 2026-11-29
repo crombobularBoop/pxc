@@ -206,7 +206,8 @@ class Inventory:
     def additional_rows(self) -> list[tuple]:
         """The helpers several models share ("Additional models"): (file, found, what it is for, model keys using it)."""
         return [(f, self.found(f.name), manifest.ADDITIONAL_KINDS[f.kind], manifest.used_by(f.name))
-                for f in manifest.FILES.values() if f.kind in manifest.ADDITIONAL_KINDS and manifest.used_by(f.name)]
+                for f in manifest.FILES.values()
+                if f.kind in manifest.ADDITIONAL_KINDS and (manifest.used_by(f.name) or f.name in manifest.TOOL_FILES)]
 
 
 # ---------- reading ComfyUI ----------

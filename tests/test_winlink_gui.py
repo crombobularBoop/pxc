@@ -79,11 +79,24 @@ def main():
     # the next start uses it (when it is on a screen); one in PhotoCraft's menu bar is moved just below it
     app.state = {"win_pos": [40, 10]}
     wl.on_screen = lambda x, y, api=None: True
+    # a fixed work area: the fake root has no screen size, and on Linux _monitor_at asks the root (29.11., laptop gate)
+    app._monitor_at = lambda x, y, work=False: (0, 0, 1920, 1040) if work else (0, 0, 1920, 1080)
     geo.clear()
     app._place_window()
     assert geo == ["+40+10"] and app._placed
     app._place_at_owner()
     assert geo[-1] == f"+40+{wl.MENU_BAND + 16}"
+    # on the screen but under the taskbar (user 25.11.: y 2108, work area to 2076; PxC seemed not to start): back into it
+    app._monitor_at = lambda x, y, work=False: (0, 0, 3840, 2076) if work else (0, 0, 3840, 2160)
+    app.state = {"win_pos": [931, 2108]}
+    geo.clear()
+    app._place_window()
+    px = app._px
+    assert geo == [f"+931+{2076 - px(40) - px(10)}"] and app._win_pos[1] + px(10) < 2076, geo
+    assert gui.into_work_area(100, 200, (0, 0, 3840, 2076), 40, 10, 120, 40) == (100, 200)        # inside: unchanged
+    assert gui.into_work_area(-500, -50, (0, 0, 3840, 2076), 40, 10, 120, 40) == (-40, -10)       # off the left and top edge
+    assert gui.into_work_area(3900, 900, (0, 0, 3840, 2076), 40, 10, 120, 40) == (3680, 900)      # off the right edge
+    assert gui.into_work_area(2000, 1500, (1920, 0, 3840, 1040), 40, 10, 120, 40) == (2000, 990)  # a second monitor
     wl.on_screen = lambda x, y, api=None: False                              # the monitor is gone: placed at PhotoCraft again
     app._place_window()
     assert app._placed is False

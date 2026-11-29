@@ -163,6 +163,8 @@ class QueueWinMixin:
             b = ttk.Button(row, text=text, style="SetSmall.TButton", command=lambda k=key: self._queue_do(k))
             b.pack(side="left", padx=(0, 4))
             self.q_buttons[key] = b
+        # the picture ComfyUI computes finishes (decision 26.11.: "Keep as built")
+        Tooltip(self.q_buttons["pause_all"], "Pauses every waiting picture. The picture that is running finishes.")
         # "Clear finished" takes only Done, "Clear all" Done, Cancelled and Error too (user 24.11.); waiting rows stay
         b = ttk.Button(row, text="Clear all", style="SetSmall.TButton", command=lambda: self._queue_do("clear_all"))
         b.pack(side="right")
@@ -384,9 +386,13 @@ class QueueWinMixin:
             return self._seq_actions(rows[k - 1] if 1 <= k <= len(rows) else None)
         if iid.startswith("j:"):
             j = self._q_jobs.get(iid[2:])
-            return self._job_actions(j) if j else {}
+            acts = self._job_actions(j) if j else {}
+            if acts.get("x") == "retry" and not self._job_retry_alive(j):
+                acts.pop("x")           # ↻ only until this window's next run (user 28.11.)
+            return acts
         if iid.startswith("o:"):
-            return self._own_actions(self._own_row(iid))
+            d = self._own_row(iid)
+            return self._own_actions(d) if self._retry_alive(d) else {}
         if iid.startswith("c:"):
             e = next((x for x in getattr(self, "_q_entries", None) or () if x.get("prompt_id") == iid[2:]), None)
             return self._entry_actions(e)
@@ -432,7 +438,7 @@ class QueueWinMixin:
                     fn = f"{BATCH_WINDOW_MODES.get(j['mode'], j['mode'])} · batch {n}/{len(mine)}"    # user 19.11.
                 rows.append([k, "j:" + j["id"], q_values(idx_text, you, str(j["source"].get("name") or "?"),
                                                          self._job_status_text(j, entries), fn, ""),
-                             glyphs(self._job_actions(j)), (), ("job", j)])
+                             glyphs(self._row_actions("j:" + j["id"])), (), ("job", j)])   # ↻ only while alive (F3, 28.11.)
         gone = {pid for d in getattr(self, "_q_own_done", None) or () for pid in d.get("pids") or ()}
         seq = self._seq_rows()
         own_live = [k for k, e in enumerate(entries, 1) if me and e.get("client_id") == me
@@ -471,7 +477,7 @@ class QueueWinMixin:
                          glyphs(self._entry_actions(e)), () if ours else ("other",), ("entry", e)])
         for d in getattr(self, "_q_own_done", None) or ():         # the window's own runs that ended (user 23.11.)
             rows.append([-far, "o:" + str(d["id"]), q_values("", you, d["doc"], d["status"], d["fn"], d["took"]),
-                         glyphs(self._own_actions(d)), (), ("own", d)])
+                         glyphs(self._row_actions("o:" + str(d["id"]))), (), ("own", d)])   # ↻ only while alive, as a click (F3, 28.11.)
         for d in getattr(self, "_q_foreign_done", None) or ():     # Paket 3 (user 19.11., choice A): others' runs PxC saw
             took = duration_text(d["finished"] - d["started"]) if d.get("started") else ""
             rows.append([-far, "d:" + d["prompt_id"], q_values("", d.get("owner") or "unknown", self._foreign_what(d), "Done", "", took),
@@ -621,7 +627,14 @@ class QueueWinMixin:
             keep.pop("capture", None)
         seq = list(getattr(self.bridge, "seq_rows", None) or []) if getattr(self, "_run_seq", 0) else []
         self._run_seq, self._seq_base = 0, None
-        if seq:         # ×n one after the other: each variant keeps its own row (user 24.11. evening, choice C); no ↻ (it would run all n)
+        epoch = getattr(self, "_run_epoch", getattr(self, "_retry_epoch", 0))
+        plan = self._own_plan()
+        base = str(getattr(self, "_run_fn_base", "") or getattr(self, "_run_fn", "") or "")
+        model = base.split(" · ", 1)[1] if " · " in base else ""
+
+        def plan_keep(k):          # ↻ of variant k: a job of its own from the run's plan (user 28.11.)
+            return {"plan": plan, "k": k, "label": base, "model": model} if plan is not None else None
+        if seq:         # ×n one after the other: each variant keeps its own row (user 24.11. evening, choice C) and its own ↻ (28.11.)
             fn = str(getattr(self, "_run_fn", "") or "")
             for v, r in enumerate(seq, 1):
                 vst = {"done": jobqueue.DONE, "error": jobqueue.ERROR}.get(r["status"], jobqueue.CANCELLED)
@@ -630,15 +643,29 @@ class QueueWinMixin:
                 done.append({"id": self._q_own_n, "doc": str(getattr(self, "_run_doc", "") or ""), "fn": f"{fn} · {v}/{len(seq)}",
                              "status": STATUS_TEXT.get(vst, vst), "pids": pids if v == 1 else [],
                              "took": duration_text(r["t1"] - r["t0"]) if r.get("t0") and r.get("t1") else "",
-                             "t0": t0 + v * 1e-6, "retry": None})      # in the order 1/n ... n/n (a skipped one has no start)
+                             "t0": t0 + v * 1e-6, "epoch": epoch,      # in the order 1/n ... n/n (a skipped one has no start)
+                             "retry": plan_keep(v - 1) if vst != jobqueue.DONE else None})
         else:
+            # ↻ like a queued picture (window test 23.11. late); a function that can't wait in the queue (Fill, Remove,
+            # Expand, Sketch, Scribble, Multi Edit, Insert reference) from the run's plan (user 28.11.)
+            again = keep if keep is not None else plan_keep(0)
             done.append({"id": self._q_own_n, "doc": str(getattr(self, "_run_doc", "") or ""), "fn": str(getattr(self, "_run_fn", "") or ""),
                          "status": STATUS_TEXT.get(st, st), "took": duration_text(time.time() - t0), "pids": pids, "t0": t0,
-                         "retry": keep if st != jobqueue.DONE else None})      # ↻ like a queued picture (window test 23.11. late)
+                         "epoch": epoch, "retry": again if st != jobqueue.DONE else None})
         del done[:-Q_FOREIGN_DONE_MAX]
         for old in done[:-Q_OWN_RETRY_MAX]:         # a picture per row: only the newest rows keep their ↻
             old["retry"] = None
         self._queue_dirty()
+
+    def _own_plan(self) -> dict | None:
+        """The plan of the direct run that just ended (Bridge.last_plan), for ↻ of its variants; none for a comparison
+        series and for Text to image (its ↻ takes the document in front, as before)."""
+        if not getattr(self, "_run_single", True):
+            return None
+        plan = getattr(self.bridge, "last_plan", None)
+        if not isinstance(plan, dict) or getattr(plan.get("req"), "mode", "") == "txt2img":
+            return None
+        return plan
 
     def _queue_note_foreign_done(self, old: list | None, new: list | None) -> None:
         """Paket 3 (user 19.11., choice A): a run of another participant that PxC saw running and that has left ComfyUI's
@@ -818,6 +845,16 @@ class QueueWinMixin:
             if b is None:
                 return
             getattr(r, action)(b["id"])
+        elif j is not None and action == "retry" and (getattr(self, "_batch_epoch", None) or {}).get(j["batch_id"]) is not None:
+            # ↻ of a queued Generate of this window: only while it is still alive and its document is as it was (user 28.11.)
+            src = j.get("source") or {}
+            if not self._job_retry_alive(j):
+                ok = True
+            elif not self._doc_still_there(src.get("name", ""), src.get("size")):
+                self._batch_epoch[j["batch_id"]] = -1        # its ↻ goes
+                self._status(jobqueue.PLAN_CHANGED, error=True)
+            else:
+                ok = r.retry(j["id"])
         elif j is not None:
             ok = getattr(r, action)(j["id"])
         self._queue_fill()

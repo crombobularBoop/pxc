@@ -47,7 +47,9 @@ def main():
     try:
         app._icon_cache = {}
         normal, _sel, selected, _dis, disabled = app._function_icon("inpaint")
-        assert asked == ["fn-inpaint"] * 3 and (normal, selected, disabled) == (gui.FG, gui.ON_ACCENT, gui.DISABLED)
+        # one picture per colour; since 28.11. the text (FG) is white like ON_ACCENT, so the two share one
+        assert asked == ["fn-inpaint"] * len({gui.FG, gui.ON_ACCENT, gui.DISABLED}), asked
+        assert (normal, selected, disabled) == (gui.FG, gui.ON_ACCENT, gui.DISABLED)
         px = app._px(gui_theme.ICON_PX)
         assert shown[0].size == (px + app._px(gui_theme.FN_GAP), px) and gui_theme.FN_GAP == 8
         assert shown[0].crop((px, 0, shown[0].width, px)).getbbox() is None          # the gap is empty

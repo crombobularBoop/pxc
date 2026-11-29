@@ -69,10 +69,9 @@ def llm_gap_checks(app):
     app.v_mode.set("txt2img")
     app._on_model()
     app.root.update()
-    # (the Turbo LoRA sits in the Advanced settings since 20.11.: UltraReal is the one row under the LLM row; the gap
-    # between two rows is measured in Qwen's switch box, Turbo LoRA over the next row)
-    rows = [w for w in [app.cb_turbo] + app.stage_cbs if w.winfo_ismapped()]
-    assert app.f_enh.winfo_ismapped() and len(rows) == 1 and rows[0] is not app.cb_turbo, ([str(w) for w in rows])
+    # (since 26.11. the Turbo LoRA sits under UltraReal again, user: UltraReal is the row under the LLM row, Turbo the next)
+    rows = sorted((w for w in [app.cb_turbo] + app.stage_cbs if w.winfo_ismapped()), key=lambda w: w.winfo_rooty())
+    assert app.f_enh.winfo_ismapped() and len(rows) == 2 and rows[0] is app.stage_cbs[0] and rows[1] is app.cb_turbo, ([str(w) for w in rows])
     below_llm = rows[0].winfo_rooty() - bottom(app.f_enh)
     pady = rows[0].grid_info()["pady"]
     gap = int(str(pady[0] if isinstance(pady, (tuple, list)) else str(pady).split()[0]))      # the rows' own gap above each row

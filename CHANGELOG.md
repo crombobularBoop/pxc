@@ -6,6 +6,99 @@ entry here.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
+### Updating from 1.1.x
+- **Installed with git:** press **Update now** in gear ▸ Other settings, then restart PxC.
+- **Installed from the ZIP:** download **Source code (zip)** below, *not* the portable ZIP. Open it, go into its folder
+  `pxc-<version>` and copy everything in it over your PxC folder (replace the files), then restart PxC. Unpacking the
+  ZIP into your folder only adds a new folder and keeps the old version. Your settings stay; the setup script need
+  not run again.
+- **The portable ZIP** (`pxc-<version>-windows-portable.zip`) is for new installs on Windows; you don't need to switch. It starts with its own, fresh settings.
+
+### Added
+- **A** opens and closes the Advanced settings (not while you type in a field); the tooltip of **Advanced settings** names it.
+- **Ctrl+C** copies the canvas (in a text field it copies the text as before); the ⋯ menu shows both shortcuts, a little smaller, at the right.
+- **Section PxC version in Other settings:** your current PxC version and the PhotoCraft version it is connected to,
+  **Check for updates** and **Check now** (the answer stands right beside it), and the update note when there is one.
+- The update note's **What's new** button is now **Open release page**.
+- **Denoise in Text to image** (every model): a slider right above the Advanced settings. 1.0 makes a new picture as
+  before; lower values start from the picture open in PhotoCraft and keep more of it (image to image).
+- **Pick object:** a footer button opens a window that selects an object with SAM 3: click it (right-click takes a
+  part away, or removes a point) or type its name in Find, then **Use as selection**. With a selection, only that part is shown. Needs
+  the SAM 3 file (listed under Additional in the gear window and in the model downloads).
+- **Portable version (Windows only for now):** a ZIP with its own Python inside: unpack it anywhere (also a USB stick)
+  and double-click **Start PxC.bat**; no setup script, no Python install. Your settings stay in the folder's `data`.
+  Other settings names the steps to update it. On Linux PxC installs with `setup-linux.sh` as before.
+
+### Changed
+- **Fill, Remove and Expand ×n** make the pictures one after the other, like Sketch: each has its own row in the
+  queue window and can be cancelled on its own; the first one arrives sooner and 8 GB cards need the memory of one
+  picture only. ×1 is unchanged.
+- **↻ for every picture:** each picture of a ×n that you cancel (or that fails) gets its own ↻ in the queue window,
+  for every function; it makes just that picture again, with its own seed, as a new layer. ↻ works until you start
+  your next run, and only while the picture is open at the same size.
+- **Custom LoRAs per model:** each model keeps its own list of custom LoRAs (with their strength and tick), through
+  function changes and restarts; switching the model shows that model's list. Save settings no longer keeps LoRAs and
+  Load defaults no longer clears them; whether a LoRA fits the model is up to you. The one list you had goes to the model
+  chosen at the first start; the other models start empty. Up to six custom LoRAs per model (before: four).
+- The Advanced settings row **Original size, up to** is now **Send canvas in original size, up to**, next to the row for the
+  reference images; their tooltips are short and say which picture they mean.
+- Closing PxC with X when nothing runs asks **Are you sure?** (**Keep open** is the default, **Close** next to it).
+- Closing PxC during a run asks in a small PxC window with clear buttons: **Keep open** (the default), **Close & let
+  it finish**, **Stop run & close**.
+- The close question opens next to the PxC window (right of it, else where there is room), not on it.
+- The update steps in Other settings say to copy what is in the folder of the release ZIP over your PxC folder
+  (replace the files), instead of unpacking the ZIP into it.
+- **Save image** is now Ctrl+Shift+S: Ctrl+S belongs to PhotoCraft and does nothing in PxC.
+- The update note names your PxC folder (where to copy the new files) and has an **Open PxC folder** button.
+- PxC now needs **PhotoCraft 0.23.1** or newer (before: 0.20.2); with an older one it shows a hint.
+- Windows takes **Python 3.10** too (as Linux does); before, it needed 3.11 or newer.
+- The Advanced settings start with Steps, CFG and Seed: the small heading SAMPLING is gone.
+- A line sits above Custom LoRAs; hovering over a custom LoRA shows its full name.
+- Text to Image lists Pixel art under Pixel & glitch again.
+- The tooltips of **Batch: open images** and **Batch: folder…** name the functions a batch can run.
+- **Undo after Expand** hides the result (the group for ×n) like after Fill and Remove; the larger canvas stays. Redo shows it again.
+- **Batch** no longer runs Multi image edit (Refine Image, Upscale and Edit canvas remain).
+- MOSS Image: the **Turbo LoRA** sits under the UltraReal LoRA, under the prompt (it was in the Advanced settings);
+  it still starts off.
+- MOSS Image: the **UltraReal LoRA** starts at strength 0.5 (before 1.0), at every start and model switch; before, the
+  slider kept the value of your last run.
+- The open **Sampler** list is as wide as the longest sampler name, so every name can be read.
+- The remove icon (×) of a custom LoRA and the **Use last seed** icon are a little smaller.
+- Runs that closing PhotoCraft or PxC stops stay in the queue as Cancelled after the restart, the direct run too.
+- A calmer look: the boxes you type into and every drop-down are a little darker than the window, so they no longer
+  look like buttons; all text is white; the slider knobs are smaller; tooltips are white on dark like the buttons.
+- Fibo Upscale: the tooltips of **Tiles** and **4x UltraSharp first** are short; Tiles names no other model.
+- MiniMax H3 Image: the size is a **Size** drop-down, with **Downsize to canvas** right beside it.
+- Model settings: the size of a file shows only while it is missing; a needed LoRA says which functions use it; ↺
+  shows only when another file than the expected one is chosen. What a file is for stands in one bracket after its
+  kind, “(for: …)”, and SAM 3 is listed as a segmentation model.
+- Other settings: **Save image** shows its shortcut; Appearance and Maintenance are one section.
+- Multi image edit: the tip “Type @ in the prompt to pick from your reference images” stands under the prompt; the
+  longer @ tip under the image slots is gone.
+- MiniMax and Flux 3 Edit: no empty gap above **Steps** in the Advanced settings.
+- The windows **Pick object**, **Batch mode** and **Dry run** move with the PxC window, like the queue.
+
+### Fixed
+- **Minimise with PhotoCraft's own button** (top right) now takes PxC along, as the taskbar did; before, PxC stayed
+  open on the desktop.
+- **PhotoCraft 0.24:** every run with a selection (Fill, Remove, Edit with a selection, the edge preview, Pick
+  object) stopped with "no selection"; it works again, with 0.23.1 as before. PxC also reads the version of 0.24.
+- Windows setup with only Python 3.10 (or without 3.13 and with an old py launcher): it took the launcher's version
+  list as the Python and failed at the virtual environment. It now says when no Python 3.10 or newer is there and
+  offers to install Python 3.13; a failed virtual environment stops the setup with a clear message.
+- PxC started under the taskbar when its saved place was there; it now starts inside the visible screen area.
+- Escape closes the settings and the other windows again after a click elsewhere or after a list or menu was used.
+- The gear window no longer slips behind PhotoCraft: it stays above the PxC window.
+- Sending cancelled pictures again with ↻ no longer reorders the queue: each keeps its place.
+- Edit with Variants ×2 or more shows **Stop batch** from the start, not only after Stop run.
+- PhotoCraft started by PxC saves a new picture into your Pictures folder, not into the PxC folder.
+- Switching the Turbo LoRA, or loading a Turbo run from History, no longer marks Steps and CFG as changed (blue dots) in the Advanced settings.
+- Check now said "No connection to GitHub" on Windows when Windows did not yet hold the root certificate GitHub now
+  uses; PxC then asks through Windows' own curl, which loads it. PxC also tries a second time, and the message names
+  the reason (for example "timed out").
+
 ## [1.1.1] - 2026-11-25
 
 ### Added

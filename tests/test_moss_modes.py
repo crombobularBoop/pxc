@@ -88,7 +88,7 @@ def main():
         _, b, _ = run(wf=wf, mode="inpaint" if wf == FILL else "txt2img", stage_strengths={"5": 0.6})
         g = b.comfy.graphs[0]
         assert g["5"]["inputs"]["strength_model"] == 0.6 and g["6"]["inputs"]["strength_model"] == 1.0
-    assert [s["strength"] for s in workflows.stage_info(workflows.load_template(T2I))] == [1.0, None]
+    assert [s["strength"] for s in workflows.stage_info(workflows.load_template(T2I))] == [0.5, None]   # UltraReal starts at 0.5 (user 29.11.)
 
     # typed steps / CFG reach the sampler
     _, b, _ = run(sampler_override={"steps": 12, "cfg": 2.0})

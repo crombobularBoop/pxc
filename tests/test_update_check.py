@@ -20,7 +20,7 @@ os.environ["PCCOMFY_HOME"] = TMP
 os.environ["PCCOMFY_NO_UPDATE_CHECK"] = "1"       # no start check by itself; the test calls the check
 sys.path.insert(0, str(ROOT))
 
-from pccomfy import update  # noqa: E402
+from pccomfy import config, update  # noqa: E402
 
 ANSWER = {"status": 200, "body": {}}
 
@@ -28,6 +28,10 @@ ANSWER = {"status": 200, "body": {}}
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         ANSWER["agent"] = self.headers.get("User-Agent")
+        if ANSWER.get("drop", 0) > 0:                 # hang up without an answer (F10: the retry)
+            ANSWER["drop"] -= 1
+            self.close_connection = True
+            return
         body = ANSWER["body"]
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(ANSWER["status"])
@@ -67,7 +71,31 @@ def check_pure():
     # own clones count. CLAUDE.md is never exported, so it marks the working repo; a folder without .git is a ZIP.
     if (ROOT / "CLAUDE.md").exists() or not (ROOT / ".git").exists():
         assert update.install_kind(ROOT) == "zip"
-    assert set(update.UPDATE_STEPS) == {"zip", "git"}
+    assert set(update.UPDATE_STEPS) == {"zip", "git", "portable"}
+    # the portable ZIP (26.11.): portable.txt makes it "portable", whose steps name the portable ZIP and no setup script
+    with tempfile.TemporaryDirectory() as d:
+        folder = Path(d)
+        assert update.install_kind(folder) == "zip"
+        (folder / config.PORTABLE_MARKER).write_text("PxC portable")
+        assert update.install_kind(folder) == "portable"
+    steps = update.UPDATE_STEPS["portable"]
+    assert "portable ZIP" in steps and "setup" not in steps.lower() and "data" in steps
+    # the ZIP holds one folder: its content goes over this folder (user 26.11.: "ja, genauer")
+    assert "folder PxC into your PxC folder {folder}" in steps and "replace the files" in steps
+    assert "Source code (zip)" in update.UPDATE_STEPS["zip"] and "pxc-<version> into your PxC folder" in update.UPDATE_STEPS["zip"]
+    # the folder written out (user 28.11., F9: "mach es klarer, was ist this folder"); no setup step (the CHANGELOG says
+    # when the setup must run again)
+    for kind in update.UPDATE_STEPS:
+        text = update.steps_text(kind, Path("D:/somewhere/PxC"))
+        assert str(Path("D:/somewhere/PxC")) in text and "{" not in text and "this folder" not in text, (kind, text)
+    assert "setup" not in update.steps_text("zip").lower()
+    # Open PxC folder: Explorer on Windows, xdg-open elsewhere, False when it cannot start
+    from pccomfy import hostos
+    calls = []
+    assert hostos.open_folder("X", popen=calls.append) and calls == [["explorer" if hostos.IS_WINDOWS else "xdg-open", "X"]]
+    def boom(cmd):
+        raise OSError("no file manager")
+    assert hostos.open_folder("X", popen=boom) is False
 
 
 def check_fetch(url):
@@ -82,16 +110,97 @@ def check_fetch(url):
             raise AssertionError(f"no error for {status} {body!r}")
         except update.UpdateError as e:
             assert want in str(e), e
+    log = Path(config.EXCHANGE_DIR) / update.LOG_NAME
+    log.unlink(missing_ok=True)
     try:
-        update.fetch_latest("http://127.0.0.1:1/x", timeout=2)
+        update.fetch_latest("http://127.0.0.1:1/x", timeout=2, retry_wait=0)
         raise AssertionError("no error without a server")
     except update.UpdateError as e:
-        assert "No connection" in str(e)
+        assert str(e) == "No connection to GitHub (refused).", e     # the reason in the text (F10, user 28.11. choice B)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and "try 1 failed" in lines[0] and "try 2 failed" in lines[1], lines   # tried twice, both logged
+    assert "refused" in lines[0] and "ConnectionRefusedError" in lines[0], lines
+    # the first try gets no answer, the second works: the window sees the release, the log keeps the failed try
+    log.unlink()
+    ANSWER.update(status=200, body={"tag_name": "v1.2.4"}, drop=1)
+    assert update.fetch_latest(url, retry_wait=0).version == "1.2.4"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert ANSWER["drop"] == 0 and len(lines) == 2 and "try 1 failed" in lines[0] and "try 2 ok" in lines[1], lines
+    assert update.TIMEOUT_S == 10 and update.RETRY_WAIT_S == 1.0
+    # the reasons in a few words
+    import socket
+    import ssl
+    import urllib.error
+    for err, want in ((urllib.error.URLError(socket.timeout("timed out")), "timed out"), (TimeoutError(), "timed out"),
+                      (urllib.error.URLError(ssl.SSLCertVerificationError("bad")), "certificate check failed"),
+                      (urllib.error.URLError(ssl.SSLError("x")), "secure connection failed"),
+                      (urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")), "github.com not found, DNS"),
+                      (ConnectionResetError(), "connection broken off"), (OSError("x"), "OSError")):
+        assert update.short_reason(err) == want, (err, update.short_reason(err))
+    check_cert_fallback(url, log)
+    # the log stays small: past LOG_MAX_BYTES the older half goes, whole lines only
+    log.write_text("old line\n" * (update.LOG_MAX_BYTES // 9 + 10), encoding="utf-8")
+    update.log_line("new")
+    data = log.read_text(encoding="utf-8")
+    assert len(data.encode()) <= update.LOG_MAX_BYTES // 2 + 200 and data.startswith("old line\n") and data.rstrip().endswith("new")
     try:                                                     # a test never asks the real GitHub
         update.fetch_latest()
         raise AssertionError("the real GitHub was asked")
     except update.UpdateError as e:
         assert "Blocked" in str(e)
+
+
+def check_cert_fallback(url, log):
+    """F10 (user 28.11. choice A): Python lacks a root Windows loads only on demand (GitHub, Sectigo E46). After a
+    certificate failure on Windows PxC asks with curl.exe; elsewhere, or without curl, the message names the reason."""
+    import ssl
+    import urllib.error
+    import urllib.request
+    real_urlopen, real_win, real_curl = urllib.request.urlopen, update.IS_WINDOWS, update.curl_exe
+
+    def cert_fails(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed: unable to get issuer certificate"))
+    urllib.request.urlopen = cert_fails
+    try:
+        # Windows with curl.exe: the answer comes through curl (the real curl.exe against the test's own server)
+        ANSWER.update(status=200, body={"tag_name": "v1.2.5", "html_url": "https://example.invalid/r5"}, drop=0)
+        update.IS_WINDOWS = True
+        if update.curl_exe():
+            log.unlink(missing_ok=True)
+            r = update.fetch_latest(url, retry_wait=0)
+            assert (r.version, r.url) == ("1.2.5", "https://example.invalid/r5"), r
+            assert ANSWER["agent"] == f"PxC/{update.__version__}", ANSWER["agent"]
+            lines = log.read_text(encoding="utf-8").splitlines()
+            assert len(lines) == 2 and "certificate check failed" in lines[0] and "curl ok" in lines[1], lines
+            ANSWER.update(status=404, body={"message": "Not Found"})       # an HTTP error through curl: as with urllib
+            try:
+                update.fetch_latest(url, retry_wait=0)
+                raise AssertionError("no error for 404 through curl")
+            except update.UpdateError as e:
+                assert str(e) == "GitHub answered 404.", e
+        elif os.name == "nt":
+            raise AssertionError("Windows without curl.exe")
+        # no curl.exe: two tries, both logged, the reason in the text
+        update.curl_exe = lambda: None
+        log.unlink(missing_ok=True)
+        try:
+            update.fetch_latest(url, retry_wait=0)
+            raise AssertionError("no error without curl")
+        except update.UpdateError as e:
+            assert str(e) == "No connection to GitHub (certificate check failed).", e
+        assert log.read_text(encoding="utf-8").count("no curl.exe") == 2
+        # not Windows (Linux has its roots): curl is never asked
+        update.curl_exe = lambda: (_ for _ in ()).throw(AssertionError("curl asked off Windows"))
+        update.IS_WINDOWS = False
+        try:
+            update.fetch_latest(url, retry_wait=0)
+            raise AssertionError("no error off Windows")
+        except update.UpdateError as e:
+            assert "certificate check failed" in str(e), e
+    finally:
+        urllib.request.urlopen, update.IS_WINDOWS, update.curl_exe = real_urlopen, real_win, real_curl
+    if os.name == "nt":
+        assert update.curl_exe() and update.curl_exe().lower().endswith(r"system32\curl.exe"), update.curl_exe()
 
 
 def git(cwd, *args):
@@ -176,16 +285,32 @@ def check_window(url):
         app._settings_win.update()
         assert app.cb_update_check.cget("text") == "Check for updates" and app.v_update_check.get()   # ticked from the factory
         assert not app.f_update_note.winfo_manager()
+        # the version line on top (user 28.11., choice A): this PxC and the PhotoCraft of the last connection
+        from pccomfy import __version__
+        # the section PxC version (user 29.11.): its heading, the version line, the row Check for updates / Check now / answer
+        box = app.lbl_versions.master
+        assert str(box.pack_slaves()[0].cget("text")) == "PxC version"
+        assert box.pack_slaves()[1:3] == [app.lbl_versions, app.f_update_check]
+        assert app.cb_update_check.master is app.f_update_check and app.b_update_check.master is app.f_update_check
+        assert app.lbl_update_status.master is app.f_update_check            # the answer right beside Check now
+        assert app.f_update_check.pack_slaves() == [app.cb_update_check, app.b_update_check, app.lbl_update_status]
+        assert not app.f_update_check.winfo_ismapped() or app.f_update_check.winfo_toplevel() is app._settings_win
+        assert str(app.lbl_versions.cget("text")) == f"Current version: PxC {__version__} · PhotoCraft unknown"
+        app._pc_version_seen = "0.23.1"
+        app._versions_sync()
+        assert str(app.lbl_versions.cget("text")) == f"Current version: PxC {__version__} · PhotoCraft 0.23.1"
         ANSWER.update(status=200, body={"tag_name": "v99.0.0", "html_url": "https://example.invalid/r99", "body": ""})
         run_check()
         assert app._update_found == {"version": "99.0.0", "url": "https://example.invalid/r99"}
         assert app.lbl_update_dot.winfo_manager() == "place"              # H2: the blue dot on the gear
         assert app.f_update_note.winfo_manager() == "pack"
-        assert app.f_update_note.master.pack_slaves()[0] is app.f_update_note      # at the very top of Other settings
-        assert str(app.b_update_news.cget("text")) == "What's new" and str(app.b_update_skip.cget("text")) == "Skip this version"
+        assert box.pack_slaves()[1:4] == [app.lbl_versions, app.f_update_check, app.f_update_note]   # right under Check now
+        assert str(app.b_update_news.cget("text")) == "Open release page" and str(app.b_update_skip.cget("text")) == "Skip this version"
         # the steps for this folder: B1 "unpack it over this folder" in the working repo (zip, pinned in check_pure), git
         # pull in a clone of pxc on main (install matrix of pxc)
-        assert str(app.lbl_update_steps.cget("text")) == update.UPDATE_STEPS[update.install_kind()]
+        assert str(app.lbl_update_steps.cget("text")) == update.steps_text(update.install_kind())
+        if update.install_kind() != "git":
+            assert str(app.b_update_folder.cget("text")) == "Open PxC folder"
         assert cfgmod.load_state()[update.KEY_FOUND]["version"] == "99.0.0"      # the dot survives a restart
         app._update_skip()
         assert cfgmod.get_setting(update.KEY_SKIP) == "99.0.0" and not app.lbl_update_dot.winfo_manager()
@@ -199,6 +324,7 @@ def check_window(url):
         ANSWER.update(status=500, body={})
         run_check()
         assert "500" in str(app.lbl_update_status.cget("text"))
+        assert app.lbl_update_status.master is app.f_update_check and not app.f_update_note.winfo_manager()   # no note
         app.cb_update_check.invoke()                                        # untick: the start check is off
         assert cfgmod.get_setting(update.KEY_OFF) is True
         app.state[update.KEY_LAST] = 0
@@ -215,6 +341,22 @@ def check_window(url):
             app.state[update.KEY_LAST] = 0
             app._update_check_auto()
             assert not app._update_busy
+            # a release folder, ticked, not checked today: the start check really runs (user 29.11.: "prüfen ob check for
+            # updates wirklich greift"); unticked it stays off
+            update.__version__ = "1.2.0"
+            app.cb_update_check.invoke()
+            assert cfgmod.get_setting(update.KEY_OFF) is True
+            app.state[update.KEY_LAST] = 0
+            app._update_check_auto()
+            assert not app._update_busy
+            app.cb_update_check.invoke()
+            app._update_check_auto()
+            assert app._update_busy, "ticked and due: the start check must run"
+            end = time.time() + 10
+            while app._update_busy and time.time() < end:
+                app.root.update()
+                time.sleep(0.05)
+            assert not app._update_busy and app.state[update.KEY_LAST] > 0     # answered; today counts as checked
         finally:
             update.__version__ = real_version
         app._settings_close()

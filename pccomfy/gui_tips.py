@@ -202,6 +202,7 @@ class TipsMixin:
         win.protocol("WM_DELETE_WINDOW", lambda: close("window closed"))
         win.bind("<Return>", lambda e: close("Return"))
         win.bind("<Escape>", lambda e: close("Escape"))
+        focus_on_click(win)           # Escape works after a click into another window and back (user 25.11.)
         win.bind("<Destroy>", destroyed, add="+")
         win.bind("<Left>", lambda e: self._tip_step(-1))
         win.bind("<Right>", lambda e: self._tip_step(1))

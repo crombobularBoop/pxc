@@ -8,6 +8,9 @@ name: Install matrix
 on:
   push:
     branches: [main]
+    # a README or picture change alone (through the API between releases, user 25.11.) installs nothing new: no run
+    # (user 29.11.: "den roten test auf dem public release wegbekommen"); the Monday run still checks everything
+    paths-ignore: ["**.md", "readme-images/**"]
   schedule:
     - cron: "17 4 * * 1"      # every Monday 04:17 UTC, also without an export: a new package version that breaks something shows up within a week
   workflow_dispatch:
@@ -24,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.13", "3.14"]
+        python: ["3.10", "3.11", "3.13", "3.14"]
         own_pick: [false]
         include:
           - python: "3.13"

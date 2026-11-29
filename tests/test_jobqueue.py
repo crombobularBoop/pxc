@@ -513,6 +513,73 @@ def test_pause_cancel_reorder():
         srv.server_close()
 
 
+def test_resume_while_another_runs():
+    """⏸ after ▶ (window test 25.11.: "pause only appears once"): a picture paused and resumed while another one runs at
+    ComfyUI waits again, so its row offers ⏸ again; only a picture that went to ComfyUI has none."""
+    from pccomfy.gui_queuewin import QueueWinMixin as Q
+    srv, fake = server()
+    try:
+        tmp = tempfile.mkdtemp()
+        src = pictures(Path(tmp) / "in", ["a.png", "b.png", "c.png"])
+        fake.hold.clear()                       # the first picture stays "running" at ComfyUI
+        r, got, b = runner(f"http://127.0.0.1:{srv.server_port}", tmp=tmp)
+        bid = r.start_batch(JQ.BatchSpec(refine_request(), JQ.SOURCE_FOLDER, folder=str(src), dry_run=False,
+                                         save_settings=settings(tmp)))
+        wait_until(lambda: any(j["status"] == JQ.RUNNING and j["prompt_id"] for j in r.jobs(bid)), what="first at ComfyUI")
+        a, bb, c = [j["id"] for j in r.jobs(bid)]
+        for _ in range(3):                      # more than once (the bug: ⏸ came only once)
+            assert r.pause(bb) and Q._job_actions(r.job(bb))["pr"] == "resume"
+            assert r.resume(bb) and r.job(bb)["status"] == JQ.WAITING
+            assert Q._job_actions(r.job(bb))["pr"] == "pause", r.job(bb)
+        assert r.pause_batch(bid) == 2 and r.resume_batch(bid) == 2
+        assert all(Q._job_actions(r.job(x)).get("pr") == "pause" for x in (bb, c))
+        assert "pr" not in Q._job_actions(r.job(a)), "a picture at ComfyUI offers no ⏸"
+        fake.hold.set()
+        wait_until(lambda: any(k == "batch-done" for k, _ in got), what="batch over")
+        assert [j["status"] for j in r.jobs(bid)] == [JQ.DONE] * 3
+    finally:
+        fake.hold.set()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_note_ended():
+    """The direct run stopped by closing stays as Cancelled, after a restart too (window test 26.11.: "Both as Cancelled")."""
+    tmp = tempfile.mkdtemp()
+    r, got, b = runner("http://127.0.0.1:9", tmp=tmp, gate=lambda: False)
+    jid = r.note_ended("edit", "Edit · Flux 2", "photo.png", 100.0)
+    r2, _, _ = runner("http://127.0.0.1:9", tmp=tmp, gate=lambda: False)
+    j = r2.job(jid)
+    assert j["status"] == JQ.CANCELLED and j["source"]["name"] == "photo.png" and j["created"] == 100.0, j
+    bt = r2.batch(j["batch_id"])
+    assert bt["state"] == JQ.B_CANCELLED and bt["kind"] == JQ.K_GENERATE and bt["label"] == "Edit · Flux 2", bt
+    assert not r2.retry(jid), "its settings are gone"
+
+
+def test_retry_keeps_the_place():
+    """↻ on two cancelled pictures, the later one first: they run in their old order (window test 26.11.: "wird umgereiht")."""
+    srv, fake = server()
+    try:
+        tmp = tempfile.mkdtemp()
+        src = pictures(Path(tmp) / "in", ["a.png", "b.png", "c.png"])
+        gate = {"open": False}
+        r, got, b = runner(f"http://127.0.0.1:{srv.server_port}", tmp=tmp, gate=lambda: gate["open"])
+        bid = r.start_batch(JQ.BatchSpec(refine_request(), JQ.SOURCE_FOLDER, folder=str(src), dry_run=False,
+                                         save_settings=settings(tmp)))
+        wait_until(lambda: len(r.jobs(bid)) == 3, what="jobs created")
+        a, bb, c = [j["id"] for j in r.jobs(bid)]
+        assert r.cancel(bb) and r.cancel(c)
+        assert r.retry(c) and r.retry(bb)
+        assert [j["id"] for j in r.jobs(bid)] == [a, bb, c], "the rows keep their order"
+        gate["open"] = True
+        wait_until(lambda: any(k == "batch-done" for k, _ in got), what="batch over")
+        names = [Path(p["source"]["name"]).stem for p in sorted(r.jobs(bid), key=lambda j: j["started"])]
+        assert names == ["a", "b", "c"], names
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_jobs_ahead_events():
     srv, fake = server()
     try:

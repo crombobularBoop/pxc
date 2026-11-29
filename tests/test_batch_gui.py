@@ -189,12 +189,19 @@ def main():
     menu = shown[0]
     # "History" took the place of "Open queue", the queue has its own symbol in the footer (user 24.11. evening); the two
     # resets of the page went to the Advanced settings as "Save settings" / "Load defaults" (user 25.11.)
-    assert [e["label"] for e in menu.entries] == ["Save image (Ctrl+S)", "Copy canvas", "Batch: open images", "Batch: folder…",
+    assert [e["label"] for e in menu.entries] == ["Save image", "Copy canvas", "Batch: open images", "Batch: folder…",
                                                   "History"]
     cmds = [e for e in menu.entries if e["type"] != "separator"]
-    assert all(e["icon"] is not None and e["icon_hot"] is not None and e["icon_hot"] is not e["icon"] for e in cmds)
+    # white on the blue hover; since 28.11. the normal icon is white too (FG), then both are one picture
+    assert all(e["icon"] is not None and e["icon_hot"] is not None
+               and (e["icon_hot"] is not e["icon"]) == (gui.FG != gui.ON_ACCENT) for e in cmds)
     assert len({str(e["icon"]) for e in cmds}) == 5
     assert all(e["state"] == "normal" for e in cmds)
+    # the batch tooltips name the functions a batch can run (user 27.11.)
+    tips = {e["label"]: e["tip"] for e in cmds}
+    for label in ("Batch: open images", "Batch: folder…"):
+        assert all(w in tips[label] for w in ("Refine Image", "Upscale", "Edit canvas")) and "Multi image edit" not in tips[label], tips[label]   # no Multi image edit since 28.11.
+    assert "need not be open" in tips["Batch: folder…"]
     app.reset_settings = lambda factory=False: calls.append(("reset", factory))
     real_hist, app._history_menu = app._history_menu, lambda: calls.append("history")
     for e in cmds[2:]:
@@ -236,7 +243,11 @@ def main():
     assert "focus_force" in inspect.getsource(gui_batch.BatchMixin._raise_small)
     app.b_batch_cancel.invoke()
     assert app._batch_dlg is None
-    app.v_mode.set("multi_edit")
+    app.v_mode.set("multi_edit")         # not a batch function (user 28.11.)
+    app.open_batch("open")
+    assert app.lbl_batch_msg.cget("text") == gui_batch.BATCH_NO_MULTI and app.b_batch_start is None
+    app._batch_close()
+    app.v_mode.set("edit")
     app._bbox_on = lambda: True
     app.open_batch("open")
     assert app.lbl_batch_msg.cget("text") == gui_batch.BATCH_NO_BBOX and app.b_batch_start is None, (app.lbl_batch_msg.cget("text"), app._run_mode(), app.v_model.get())
@@ -929,6 +940,19 @@ def main():
     app._queue_follow()
     app.root.update()
     assert (win.winfo_x() - qx, win.winfo_y() - qy) == (app.root.winfo_x() - rx, app.root.winfo_y() - ry), (win.winfo_x(), qx)
+    # every other small window (Pick object, Batch mode, Dry run) moves with it too (user 29.11.)
+    small, _body = app._small_window("Pick object", lambda: None, at="settings")
+    app._pick_win = small
+    app.root.update()
+    sx, sy = small.winfo_x(), small.winfo_y()
+    rx, ry = app.root.winfo_x(), app.root.winfo_y()
+    app.root.geometry(f"+{rx + 30}+{ry + 15}")
+    app.root.update()
+    app._small_follow()
+    app.root.update()
+    assert (small.winfo_x() - sx, small.winfo_y() - sy) == (app.root.winfo_x() - rx, app.root.winfo_y() - ry), (small.winfo_x(), sx)
+    small.destroy()
+    app._pick_win = None
     app.root.withdraw()
     # "Clear finished" takes only Done; "Clear all" Cancelled and Error too (user 24.11.)
     app._q_own_done = [{"id": 91, "doc": "a.png", "fn": "Edit", "status": "Done", "took": "", "pids": [], "t0": 1.0},
@@ -1126,19 +1150,19 @@ def main():
     app.v_owner_name.set("  ")
     assert cfgmod.get_setting(jobqueue.OWNER_SETTING) is None and runner.owner == jobqueue.owner_name()
     assert "_owner_name_row" in ui_settings.SettingsMixin._other_settings.__code__.co_names
-    # order of "Other settings" (sections since 20.11.): the update line and the answer of Check now on top, Connection
-    # (address, queue name), Save image, Appearance (scale, tips), Maintenance, one line between two sections; "Check for
-    # updates" sits in the chip row (user 20.11.)
+    # order of "Other settings" (sections since 20.11.): the section PxC version (user 29.11.: version line, Check for updates
+    # with Check now and its answer, the update line), Connection (address, queue name), Save image, Appearance (scale, tips),
+    # Maintenance, one line between two sections
     import inspect
     src = inspect.getsource(ui_settings.SettingsMixin._other_settings)
     seq = [ln.strip().split("#")[0].strip() for ln in src.splitlines() if ln.strip().startswith("self._") and "(parent" in ln]
-    assert seq == ["self._update_note_row(parent)", "self._update_status_row(parent)",
-                   'self._other_head(parent, "Connection", first=True)', "self._comfy_address_row(parent)",
+    assert seq == ['self._other_head(parent, "PxC version", first=True)', "self._versions_row(parent)",
+                   "self._update_check_row(parent)", "self._update_note_row(parent)", "self._other_sep(parent)",
+                   'self._other_head(parent, "Connection")', "self._comfy_address_row(parent)",
                    "self._owner_name_row(parent)", "self._other_sep(parent)", "self._save_image_row(parent)",
-                   "self._other_sep(parent)", 'self._other_head(parent, "Appearance")', "self._ui_scale_row(parent)",
-                   "self._tips_setting_row(parent, pady=(10, 0))", "self._other_sep(parent)",
-                   'self._other_head(parent, "Maintenance")', "self._maintenance_row(parent)"], seq
-    assert not any("_update_check_row" in c for c in seq) and [m[0] for m in ui_settings.SettingsMixin.MAINTENANCE][-1] == "Copy report"
+                   "self._other_sep(parent)", 'self._other_head(parent, "Appearance & Maintenance")', "self._ui_scale_row(parent)",
+                   "self._tips_setting_row(parent, pady=(10, 0))", "self._maintenance_row(parent)"], seq     # one section (user 28.11.)
+    assert [m[0] for m in ui_settings.SettingsMixin.MAINTENANCE][-1] == "Copy report"
 
     # ---- closing the window stops the runner; a batch job at ComfyUI is not cancelled ----
     runner.running_job = {"id": "j2"}

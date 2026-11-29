@@ -114,7 +114,7 @@ def main():
         assert app.v_steps.get() != 77 and abs(app.v_cfg.get() - 9.5) > 1e-6 and app.v_sampler.get() != "dpmpp_2m"
         assert app.v_detail.get() == 1.0
         assert app.v_context.get() != 0.9 and app.v_grow.get() != 40 and app.v_blur.get() != 33
-        assert app._loras() == [], app._loras()
+        assert app._loras() == [["x/y.safetensors", 0.5]], app._loras()   # the old one list goes to the model chosen (27.11.)
         assert app.v_status.get() == ""          # no "Ready" (21.11.)
     finally:
         app.root.destroy()

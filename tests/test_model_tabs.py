@@ -83,10 +83,12 @@ def main():
     assert app.v_stage.get() and not app.v_stage2.get()      # Lenovo on, SLG off (user 29.10.)
     r = app._request()
     assert r.stage_on is True and r.stages_off == ["7"] and r.turbo is False
-    assert r.stage_strengths == {"5": 1.0}                                             # the Lenovo LoRA has a strength slider
+    assert r.stage_strengths == {"5": 0.5}                                             # the Lenovo LoRA has a strength slider, starts at 0.5 (user 29.11.)
     app.v_sstr[0].set(0.6)
     assert app._request().stage_strengths == {"5": 0.6}
-    app.v_sstr[0].set(1.0)
+    app.v_sstr[0].set(0.47)
+    app._start_fresh()                                                                  # a start: back to the workflow's 0.5, not the last run's 0.47 (user 29.11.)
+    assert app.v_sstr[0].get() == 0.5 and app.v_stage.get()
     assert r.sampler_override == {} and (app.v_steps.get(), app.v_cfg.get()) == (25, 3.0)  # without DMD2: the full recipe
     app.v_turbo.set(True)
     app._on_workflow()
@@ -183,6 +185,9 @@ def main():
     assert row0["box"] is not None
     app._lora_hide(row0)
     row0["name"].set("qwen\\style_a.safetensors")
+    assert row0["tip"].text == "qwen\\style_a.safetensors"           # hovering shows the full name (user 27.11.)
+    from pccomfy.gui_lora import LORA_SEARCH_TIP
+    assert app.lora_rows[1]["tip"].text == LORA_SEARCH_TIP            # an empty box keeps the hint
     assert app._request().loras == [("qwen\\style_a.safetensors", 0.6)]
     assert app._collect()["loras"] == [["qwen\\style_a.safetensors", 0.6]]
     for _ in range(6):
@@ -280,7 +285,7 @@ def main():
     assert not [n for n in names for tip in models.FUNCTION_TIPS.values() if n.lower() in tip.lower()]
     assert {m.key: m.modes["remove"].prompt_tip for m in models.MODELS if "remove" in m.modes} == {
         "qwen": models.REMOVE_TIP, "flux3": models.REMOVE_AGAIN, "flux2": models.REMOVE_AGAIN, "fibo": models.REMOVE_AGAIN}   # user 16.11.: the placeholder names it
-    assert models.REMOVE_TIP == "Name what to remove (e.g. “car”). If the first try doesn't work, try removing it a second time."
+    assert models.REMOVE_TIP == "Name what to remove (e.g. “car”). If unsuccessful, try removing a second time."
     assert all(k in models.SHORT for k in models.BY_KEY)      # no ranking anywhere (removed 7.11.)
     # "Sharpen result" removed everywhere (user 17.11.; Fibo Refine had 10 %): no function brings a value of its own
     assert not [m.key for m in models.MODELS for s in m.modes.values() if "sharpen" in s.settings]

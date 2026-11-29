@@ -19,23 +19,43 @@ from .gui_common import __all__ as _ALL  # noqa: F401
 
 class OtherSettingsMixin:
     def _other_settings(self, parent):
-        """The tab "Other settings" (user 1.11.; sections since 20.11.): the update line on top (only while one is known) and the
-        answer of Check now, then Connection, Save image, Appearance and Maintenance, one line between two sections.
-        "Check for updates" and "Check now" sit at the right end of the chip row (_update_check_row, user 20.11.)."""
-        self._update_note_row(parent)         # "Update X available" at the very top, only while one is known (user 19.11., H2)
-        self._update_status_row(parent)       # the answer of Check now, only while it has text
-        self._other_head(parent, "Connection", first=True)
+        """The tab "Other settings" (user 1.11.; sections since 20.11.): the section PxC version (user 29.11.: the version line,
+        "Check for updates" and "Check now" with the answer beside it, then "Update X available" while one is known), then
+        Connection, Save image, Appearance & Maintenance (one section, user 28.11.), one line between two sections."""
+        self._other_head(parent, "PxC version", first=True)     # its own section (user 29.11.; the tick and Check now sat in the chip row)
+        self._versions_row(parent)            # "Current version: PxC 1.2.0 · PhotoCraft 0.23.1" (user 28.11., choice A)
+        self._update_check_row(parent)        # Check for updates, Check now and its answer right beside it (user 29.11.)
+        self._update_note_row(parent)         # "Update X available" under it, only while one is known (user 19.11., H2)
+        self._other_sep(parent)
+        self._other_head(parent, "Connection")
         self._comfy_address_row(parent)
         self._owner_name_row(parent)
         self._other_sep(parent)
         self._save_image_row(parent)
         self._other_sep(parent)
-        self._other_head(parent, "Appearance")
+        self._other_head(parent, "Appearance & Maintenance")      # one section (user 28.11.)
         self._ui_scale_row(parent)
         self._tips_setting_row(parent, pady=(10, 0))
-        self._other_sep(parent)
-        self._other_head(parent, "Maintenance")
         self._maintenance_row(parent)
+
+    def versions_text(self) -> str:
+        """The line on top of Other settings (user 28.11., choice A): this PxC and the PhotoCraft it talks to; the PhotoCraft
+        version is the one the last connection read (gui_state.refresh), "unknown" before that or when PhotoCraft does not say."""
+        from . import __version__
+        return f"Current version: PxC {__version__} · PhotoCraft {getattr(self, '_pc_version_seen', None) or 'unknown'}"
+
+    def _versions_row(self, parent):
+        self.lbl_versions = ttk.Label(parent, text=self.versions_text(), style=SET_STYLES["note"])
+        self.lbl_versions.pack(side="top", anchor="w", padx=14, pady=(4, 0))
+
+    def _versions_sync(self):
+        """After a connection: the PhotoCraft version may be new (another PhotoCraft started, or the first connection)."""
+        lbl = getattr(self, "lbl_versions", None)
+        try:
+            if lbl is not None and lbl.winfo_exists():
+                lbl.configure(text=self.versions_text())
+        except tk.TclError:
+            pass
 
     @staticmethod
     def _other_sep(parent):
@@ -80,7 +100,7 @@ class OtherSettingsMixin:
         box.bind("<Configure>", flow, add="+")
         flow()
 
-    # ---- Save image: folder, format and file name (the hamburger menu and Ctrl+S, savefile.py) ----
+    # ---- Save image: folder, format and file name (the hamburger menu and Ctrl+Shift+S, savefile.py) ----
 
     SAVE_CUSTOM = "Custom…"
     SAVE_FORMATS = {"png": "PNG", "jpg": "JPG", "webp": "WebP"}
@@ -91,7 +111,12 @@ class OtherSettingsMixin:
         cur = savefile.load_settings()
         box = ttk.Frame(parent)
         box.pack(side="top", fill="x", padx=14, pady=(10, 0))
-        ttk.Label(box, text="Save image", style=SET_STYLES["head"]).pack(anchor="w")
+        head = ttk.Frame(box)
+        head.pack(anchor="w", fill="x")
+        ttk.Label(head, text="Save image", style=SET_STYLES["head"]).pack(side="left")
+        # its shortcut right of the heading (user 28.11.)
+        self.lbl_save_key = ttk.Label(head, text=SAVE_IMAGE_KEY, style=SET_STYLES["muted"])
+        self.lbl_save_key.pack(side="left", padx=(8, 0))
         grid = ttk.Frame(box)
         grid.pack(fill="x", pady=(4, 0))
         ttk.Label(grid, text="Folder", style="SetText.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=2)

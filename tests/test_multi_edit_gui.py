@@ -34,7 +34,7 @@ def main():
             assert "multi_edit" not in m.modes, m.key
     # no tip under the prompt in Multi image edit since 23.11. (user): the @ tip under the slots replaced it
     assert not hasattr(gui.models, "MULTI_TIP")
-    assert all(not x.modes["multi_edit"].prompt_tip for x in gui.models.MODELS if "multi_edit" in x.modes)
+    assert all(x.modes["multi_edit"].prompt_tip == gui.models.MULTI_EDIT_TIP for x in gui.models.MODELS if "multi_edit" in x.modes)   # the @ tip (user 28.11.)
     # the window: the request runs as an edit, carries no mask use, and the mode is kept in the state
     app.cb_workflow["values"] = [gui.BUILTIN, "qwen-image-21-edit.json"]
     app.v_workflow.set("qwen-image-21-edit.json")

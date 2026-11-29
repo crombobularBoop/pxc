@@ -31,16 +31,22 @@ KINDS = {
     "preview": ("", "", "vae_approx"),       # live preview decoders (TAESD): no loader node, ComfyUI lists /models/vae_approx
     "bg_removal": ("LoadBackgroundRemovalModel", "bg_removal_name", "background_removal"),   # "Cut out" in the reference slots
     "upscale_model": ("UpscaleModelLoader", "model_name", "upscale_models"),               # 4x UltraSharp in Flux 3 Upscale
+    "checkpoint": ("CheckpointLoaderSimple", "ckpt_name", "checkpoints"),                    # SAM 3 for Pick object (25.11.)
 }
 # helpers several models share, listed apart in the settings window as "Additional models" (user 30.10.), with their use
 # Own use line of a file under "Additional" with no model list behind it (the scissors work with every model, so no "...: Flux 3, Flux 2 ..."; user 6.11.)
 ADDITIONAL_USE = {
-    "birefnet.safetensors": "Remove background (scissors), Cut out in Multi Image Edit",
-    "rmbg-2.0.safetensors": "Remove background (scissors), second model",
+    "birefnet.safetensors": "Remove background, Cut out in Multi image edit",      # shown as "(for: ...)", one pair of brackets (user 29.11.)
+    "rmbg-2.0.safetensors": "Remove background, second model",
+    "sam3.1_multiplex_fp16.safetensors": "Pick object",
 }
-ADDITIONAL_KINDS = {"bg_removal": "Remove background (scissors), Cut out in Multi Image Edit", "preview": "Live preview"}
+ADDITIONAL_KINDS = {"bg_removal": "Remove background, Cut out in Multi image edit", "preview": "Live preview",
+                    "checkpoint": "Pick object"}
+# files of a tool that works with every model and belongs to no model's list (Pick object, 25.11.): the "Additional" page
+# lists them although no model names them
+TOOL_FILES = ("sam3.1_multiplex_fp16.safetensors",)
 KIND_LABEL = {"unet": "Diffusion model", "clip": "Text encoder", "vae": "VAE", "lora": "LoRA", "preview": "Preview decoder",
-              "bg_removal": "Background removal", "upscale_model": "Upscale model"}
+              "bg_removal": "Background removal", "upscale_model": "Upscale model", "checkpoint": "Segmentation model"}   # only SAM 3 is a checkpoint (user 29.11.)
 
 
 @dataclass(frozen=True)
@@ -289,7 +295,7 @@ DESCRIBE_NAMES = {            # short names of the text models (tests/live_remov
 # MODE_LABELS and the LoRA switch of the workflow. tests/test_settings_ui.py wants a phrase for every such file.
 _DESCRIBES = "Describe Canvas, Describe Multi Image Slot"
 _ENHANCE_DESCRIBE = f"Enhance my Prompt with LLM, {_DESCRIBES}"
-_SKETCHES = "Sketch to image, Scribble on photo"
+_SKETCHES = "Sketch to image, Scribble on photo, Scribble with reference"   # Scribble with reference: the same files (user 28.11., README check W6)
 FEATURE_USE_BY_MODEL = {
     "flux3": {
         _UPSAMPLER: f"{_ENHANCE_DESCRIBE}, {_SKETCHES}",          # a standard file since Remove needs it (16.11.); README: also "Remove"
@@ -312,6 +318,7 @@ FEATURE_USE = {
     DESCRIBE_FALLBACK: _DESCRIBES,
     "birefnet.safetensors": "Cut out, remove background",
     "rmbg-2.0.safetensors": "Remove background (second model)",
+    "sam3.1_multiplex_fp16.safetensors": "Pick object (select by click)",
 }
 
 

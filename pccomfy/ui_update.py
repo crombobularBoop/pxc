@@ -1,13 +1,13 @@
 """Update check in the window (docs/plan/update.md, user 19.11.): the check at the start (A1, once a day, the tick "Check for
 updates" in Other settings, ticked from the factory) and the button "Check now" (A2); a newer release shows as a blue dot on
-the gear and a line at the top of Other settings with "What's new" and "Skip this version" (H2). Installing: the release page
+the gear and a line at the top of Other settings with "Open release page" (What's new until 28.11.) and "Skip this version" (H2). Installing: the release page
 and the steps (B1), or "Update now" (git pull) in a clone of the public repo (B3). The network part is pccomfy/update.py."""
 from __future__ import annotations
 
 import tkinter.font as tkfont
 import webbrowser
 
-from . import update
+from . import hostos, update
 from .gui_common import *  # noqa: F401,F403
 
 CHECK_TEXT = "Check for updates"
@@ -122,15 +122,17 @@ class UpdateMixin:
             if not found:
                 box.pack_forget()
                 return
-            kids = list(box.master.pack_slaves() or ())
-            box.pack(side="top", fill="x", padx=14, pady=(10, 0), **({"before": kids[0]} if kids and kids[0] is not box else {}))
-            # one line (user 20.11.): a blue circle with "!", "Update X available", then What's new and Skip this version
+            kids = [k for k in (box.master.pack_slaves() or ()) if k is not box]
+            top = self._update_anchor(box.master)
+            where = {"after": top} if top is not None else ({"before": kids[0]} if kids else {})
+            box.pack(side="top", fill="x", padx=14, pady=(10, 0), **where)
+            # one line (user 20.11.): a blue circle with "!", "Update X available", then Open release page and Skip this version
             row = ttk.Frame(box)
             row.pack(fill="x")
             self._update_bang(row).pack(side="left", padx=(0, 6))
             ttk.Label(row, text=f"Update {found['version']} available", style="SetHead.TLabel").pack(side="left", padx=(0, 10))
             kind = update.install_kind()
-            b = self.b_update_news = ttk.Button(row, text="What's new", style="SetSmall.TButton",
+            b = self.b_update_news = ttk.Button(row, text="Open release page", style="SetSmall.TButton",
                                                 command=lambda: webbrowser.open(found.get("url") or update.RELEASES_PAGE))
             b.pack(side="left")
             Tooltip(b, "Opens the release page: what changed and the ZIP to download.")
@@ -141,10 +143,15 @@ class UpdateMixin:
             b = self.b_update_skip = ttk.Button(row, text="Skip this version", style="SetSmall.TButton", command=self._update_skip)
             b.pack(side="left", padx=(6, 0))
             Tooltip(b, "Hides this version; a newer one is shown again.")
-            self.lbl_update_steps = ttk.Label(box, text=update.UPDATE_STEPS[kind], style="SetMuted.TLabel",
+            self.lbl_update_steps = ttk.Label(box, text=update.steps_text(kind), style="SetMuted.TLabel",
                                               wraplength=self._px(380), justify="left")
             self.lbl_update_steps.pack(anchor="w", pady=(4, 0))
-            ttk.Frame(box, style="Sep.TFrame", height=1).pack(fill="x", pady=(12, 0))      # a line under it (user 20.11.)
+            if kind != "git":           # the ZIP ways: the folder to copy into, one click away (user 28.11., F9 choice B)
+                b = self.b_update_folder = ttk.Button(box, text="Open PxC folder", style="SetSmall.TButton",
+                                                      command=lambda: hostos.open_folder(update.ROOT))
+                b.pack(anchor="w", pady=(6, 0))
+                Tooltip(b, "Opens your PxC folder: copy the files from the downloaded ZIP into it.")
+            # no line of its own under it any more: the line after the section PxC version follows (user 29.11.)
         except tk.TclError:
             pass
 
@@ -160,10 +167,12 @@ class UpdateMixin:
         self.cv_update_bang = cv
         return cv
 
-    def _update_check_row(self, row):
-        """The tick "Check for updates" (A1, ticked from the factory) and "Check now" (A2) in a frame for the right end of the chip
-        row of the settings window, shown while Other settings is open (user 20.11.); not packed here."""
-        box = self.f_update_check = ttk.Frame(row)
+    def _update_check_row(self, parent):
+        """The tick "Check for updates" (A1, ticked from the factory), "Check now" (A2) and its answer right beside it, in the
+        section PxC version under the version line (user 29.11.; from 20.11. they sat at the right end of the chip row and the
+        answer stood above Connection, "zu weit unten")."""
+        box = self.f_update_check = ttk.Frame(parent)
+        box.pack(side="top", fill="x", padx=14, pady=(6, 0))
         self.v_update_check = tk.BooleanVar(value=not cfgmod.get_setting(update.KEY_OFF))
         cb = self.cb_update_check = ttk.Checkbutton(
             box, text=CHECK_TEXT, variable=self.v_update_check, style="SetText.TCheckbutton",
@@ -173,25 +182,27 @@ class UpdateMixin:
         b = self.b_update_check = ttk.Button(box, text="Check now", style="SetSmall.TButton", command=self._update_check)
         b.pack(side="left", padx=(8, 0))
         Tooltip(b, "Asks GitHub now whether a newer PxC is out.")
+        # the answer of Check now right of the button (Checking…, "is the latest version", an error in red; user 29.11.)
+        self.lbl_update_status = ttk.Label(box, text="", style="SetMuted.TLabel", wraplength=self._px(240), justify="left")
+        self.lbl_update_status.pack(side="left", padx=(10, 0))
         return box
 
-    def _update_status_row(self, parent):
-        """The answer of Check now, at the top of Other settings, packed only while it has text."""
-        self.lbl_update_status = ttk.Label(parent, text="", style="SetMuted.TLabel")
+    def _update_anchor(self, master):
+        """The row of Check now (else the version line) when it is packed in `master`: "Update X available" goes right
+        under it, never above (user 28.11., 29.11.)."""
+        for w in (getattr(self, "f_update_check", None), getattr(self, "lbl_versions", None)):
+            try:
+                if w is not None and w.winfo_exists() and w.master is master and w.winfo_manager():
+                    return w
+            except tk.TclError:
+                pass
+        return None
 
     def _update_status(self, text: str, error: bool = False):
         lbl = getattr(self, "lbl_update_status", None)
         try:
             if lbl is not None and lbl.winfo_exists():
                 lbl.configure(text=text, style="SetRed.TLabel" if error else "SetMuted.TLabel")
-                if not text:
-                    lbl.pack_forget()
-                elif not lbl.winfo_manager():
-                    note = getattr(self, "f_update_note", None)
-                    after = {"after": note} if note is not None and note.winfo_manager() else {}
-                    kids = [k for k in lbl.master.pack_slaves() if k is not note]
-                    where = after or ({"before": kids[0]} if kids else {})
-                    lbl.pack(side="top", anchor="w", padx=14, pady=(10, 0), **where)
         except tk.TclError:
             pass
 

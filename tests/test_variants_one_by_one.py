@@ -104,9 +104,10 @@ def main():
     b.run(B.Request(mode="edit", params=GenParams(prompt="x", seed=5), variants=1, one_by_one=True))
     assert b.calls == [(1, 1, 5, None)], b.calls
 
-    # the window sets the mark for exactly these three functions
+    # the window sets the mark for exactly these functions (Fill, Remove, Expand since 28.11.: tests/test_variants_fill_seq.py)
     src = (Path(__file__).resolve().parent.parent / "pccomfy" / "gui_run.py").read_text(encoding="utf-8")
-    assert 'req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit")' in src
+    assert ('req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit", "inpaint", "remove", "outpaint")'
+            in src)
 
     print("test_variants_one_by_one: ok")
 

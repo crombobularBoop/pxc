@@ -217,6 +217,15 @@
    "sha256": "566ed80c3d95f87ada6864d4cbe2290a1c5eb1c7bb0b123e984f60f76b02c3a7"
   },
   {
+   "name": "sam3.1_multiplex_fp16.safetensors",
+   "kind": "checkpoint",
+   "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+   "note": "optional: Pick object (select a thing by clicking it, footer); SAM 3.1 by Meta, SAM License",
+   "aliases": ["sam3.1_multiplex_int8_convrot_selective_fp16clip_fp32source.safetensors"],
+   "size": 1745546848,
+   "sha256": "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03"
+  },
+  {
    "name": "taef2_decoder.pth",
    "kind": "preview",
    "url": "https://raw.githubusercontent.com/madebyollin/taesd/main/taef2_decoder.pth",

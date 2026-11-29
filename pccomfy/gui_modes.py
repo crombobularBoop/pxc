@@ -9,6 +9,9 @@ from .workflows import writer_samples as workflows_writer_samples
 from . import variants
 
 
+TURBO_BASE_KEYS = ("steps", "cfg", "sampler", "scheduler")      # what the Turbo switch sets (_turbo_baseline)
+
+
 class ModeMixin:
     def _switch_context(self, mode: str):
         """Keep each mode's own Context value: store the old one, show the new one's."""
@@ -50,6 +53,7 @@ class ModeMixin:
         else:
             self.f_native.pack_forget()
         self.w_denoise.configure(state="disabled" if mode == "txt2img" or self._ignores_mask() else "normal")   # an editor always runs at 1.0
+        self._sync_start_denoise()
         expand = mode == "outpaint"        # Expand image: the plugin's own defaults, none of the finishing options
         if self._run_mode() in ("txt2img", "edit") + SCALE_MODES or expand:    # nothing to blend into / a new document / the whole picture: no layer mask
             self.f_lm.pack_forget()
@@ -167,7 +171,7 @@ class ModeMixin:
             self.lbl_canvas.pack_forget()
             self.cb_native.pack(side="left", before=self.w_native_mp)
         for tt in self.tt_native:
-            tt.text = (NATIVE_TIP_CANVAS if t2i else NATIVE_TIP) + NATIVE_TIP_END
+            tt.text = NATIVE_TIP_CANVAS + NATIVE_TIP_END if t2i else NATIVE_TIP     # the short canvas tip has its own VRAM words (user 29.11.)
 
     def _native_mp(self) -> float:
         if self.v_mode.get() == "outpaint":      # fixed cap of Expand: a saved value (My settings, old state) is ignored
@@ -367,8 +371,7 @@ class ModeMixin:
                                      ("native_mp", self.v_native_mp))}
         for i, v in enumerate(self.stage_vars):
             out[f"stage{i}"], out[f"sstr{i}"] = g(v), g(self.v_sstr[i])
-        out["loras"] = tuple((str(r["name"].get()), str(r["strength"].get()), bool(r["on"].get())) for r in getattr(self, "lora_rows", []))
-        return out
+        return out          # no LoRAs: they are not page settings, each model keeps its own list (user 27.11.)
 
     def _adv_baseline(self, later: bool = True):
         """The startup values of this model and function, taken right after they were set (a switch, Reset, the start)."""
@@ -420,7 +423,7 @@ class ModeMixin:
         changed = {k for k, v in now.items() if v != base.get(k)}
         a = self._adv_anchor
         anchors = {k: [a[k]] for k in ("steps", "cfg", "seed", "sampler", "scheduler", "detail", "context", "feather",
-                                         "density", "lmask", "loras")}
+                                         "density", "lmask")}
         anchors["turbo"] = anchors["lora_str"] = [self.cb_turbo]
         anchors["native"] = anchors["native_mp"] = [self.cb_native, self.lbl_canvas]
         for i in range(len(self.stage_vars)):
@@ -694,6 +697,7 @@ class ModeMixin:
         elif not force:
             s.pop("enhance", None)       # same workflow: the "Enhance my Prompt with LLM" checkbox keeps what you set (Expand ignores it)
         saved = {} if getattr(self, "_factory", False) else cfgmod.saved_page(m.key, mode)   # Shift + "Reset page": not the saved ones
+        saved = {k: v for k, v in saved.items() if k != "loras"}    # an old save's LoRA rows: the model's own list wins (user 27.11.)
         s.update(saved)                                   # settings the user saved for this page (chip menu) replace the starting ones
         self._switch_context(mode)   # first: the context memory belongs to the mode, the defaults below overwrite its value
         self._apply_settings(s)
@@ -868,6 +872,23 @@ class ModeMixin:
         if self.v_adv_open.get():
             self._scroll_into_view(self.f_adv)
 
+    def _adv_key(self, e=None):
+        """A opens and closes the Advanced settings (user 29.11.), like Q the queue: typed into a field it is just a letter;
+        with Ctrl or Alt held, or while the window is minimised to its header, it does nothing."""
+        from .gui_queuewin import TYPING
+        try:
+            w = self.root.focus_get()
+            cls = w.winfo_class() if w is not None else ""
+        except (tk.TclError, KeyError):
+            cls = ""
+        state = int(getattr(e, "state", 0) or 0)
+        # Alt: 0x20000 on Windows (there 0x8 is NumLock), Mod1 0x8 on X11
+        alt = 0x8 if str(self.root.tk.call("tk", "windowingsystem")) == "x11" else 0x20000
+        if cls in TYPING or state & 0x4 or state & alt or getattr(self, "_minimized", False):
+            return None
+        self._toggle_advanced()
+        return "break"
+
     def _scroll_into_view(self, w):
         """When the body scrolls (screen too small for the whole window), brings `w` into view: all of it, or its top
         when it is taller than the view (user 3.11.: Advanced settings opened under the status line, out of sight)."""
@@ -922,7 +943,7 @@ class ModeMixin:
 
     def reset_settings(self, factory: bool = False):
         """Everything in the window back to what a fresh start has: this tab and function stay, their starting settings come back,
-        the prompt, the negative prompt, extra LoRAs, seed and the finishing sliders are cleared. Also while a run is on
+        the prompt, the negative prompt, seed and the finishing sliders are cleared; the custom LoRAs stay (each model's own list, 27.11.). Also while a run is on
         (user 30.10.): the run took its own copy of the settings at Generate, Generate stays grey until it is done."""
         if factory:        # the standard settings are kept after the next start too: forget the startup settings of this page
             cfgmod.set_saved_page(self.v_model.get(), self.v_mode.get(), None)
@@ -935,7 +956,7 @@ class ModeMixin:
             self._status("Loaded the PxC standard settings; your saved settings for this function and model are forgotten.")
 
     def _start_fresh(self):
-        """At every start the sliders, sampler, steps, LoRAs and the other starting settings are the standard ones of the
+        """At every start the sliders, sampler, steps and the other starting settings (not the custom LoRAs: each model keeps its own list, 27.11.) are the standard ones of the
         function and model, not what the last run left; "Set current settings as my standard settings" is loaded, as before (user 4.11., evening: the factory
         start had ignored it). Model, function, prompt, the number of variants and the chosen workflow stay as they were. The
         settings window is not touched."""
@@ -968,6 +989,7 @@ class ModeMixin:
         self.v_gen_mp.set(models.GEN_MP_STEPS[0])
         self.v_downsize.set(False)
         self.v_denoise.set(1.0)       # as a new window has it; the workflow's own value and the function's rule follow below
+        self.v_start_denoise.set(1.0)  # Denoise in Text to image starts at 1.0: a new picture (user 26.11.)
         self.v_feather.set(2.0)
         self.v_density.set(100)
         self.v_live.set(True)
@@ -980,7 +1002,7 @@ class ModeMixin:
         if str(self.t_prompt.cget("state")) != "disabled":
             self.t_prompt.delete("1.0", "end")
         self._prompt_kept = ""
-        self._set_loras([])
+        # the custom LoRAs stay: each model keeps its own list, Load defaults and the start do not clear it (user 27.11.)
         # what the tab's settings may leave as they were: back to a fresh start too (the panels you opened stay open)
         self.v_enhance.set(False)          # off like every start value (user 30.10.)
         self.v_turbo.set(True)
@@ -996,6 +1018,9 @@ class ModeMixin:
         self.v_context.set(self._ctx.get(self.v_mode.get(), d["context"]))
         self._ctx_mode = self.v_mode.get()
         self._vals_key = None                    # steps / CFG / sampler / scheduler are read from the workflow again
+        # a LoRA stage's slider (MOSS UltraReal) starts at the strength the workflow ships with, not at the last run's
+        # value (user 29.11.: "still starts at 0.47, it should start at 0.5"); saved page settings go on top below
+        self._sstr_wf = None
         if self.v_model.get():
             self._apply_model_mode(force=True)
         self._on_mode_ui()
@@ -1003,13 +1028,14 @@ class ModeMixin:
         self._mode_denoise()
         self._on_feather()
         self._on_density()
+        self._on_start_denoise()    # the Denoise box shows the value again, not the old one (Fenstertest 27.11.)
         self._fit_height()
         self._status("Reset to the startup settings.")
         self._adv_baseline()
 
     def _pack_post(self, frame):
-        """Show one of the finishing rows in its place: Mix source/new, Context, Edge feather, Layer mask (Qwen's and MOSS'
-        Turbo LoRA sit under "Sampling" since 20.11., f_samp)."""
+        """Show one of the finishing rows in its place: Mix source/new, Context, Edge feather, Layer mask (Qwen's switch box
+        with its Turbo LoRA sits under "Sampling" since 20.11., f_samp)."""
         def shown(f):
             if not hasattr(f, "winfo_manager"):
                 return False
@@ -1199,8 +1225,11 @@ class ModeMixin:
 
     def _update_stage_scales(self, reset: bool = False):
         """The strength slider of a stage that is a LoRA: shown beside its checkbox, usable while the stage is on.
-        `reset`: another workflow, the slider starts at the strength the workflow ships with."""
+        `reset`, or another workflow than the sliders were last set for (`_sstr_wf`; a model switch to MOSS included, user
+        29.11.): the slider starts at the strength the workflow ships with."""
         stages = self._stages()
+        if self.v_workflow.get() != getattr(self, "_sstr_wf", None):
+            self._sstr_wf, reset = self.v_workflow.get(), True
         for i, (sf, sc, lb) in enumerate(self.stage_scales):
             st = stages[i] if i < len(stages) else None
             if st is None or st.get("strength") is None:
@@ -1249,6 +1278,42 @@ class ModeMixin:
         if v != self.v_density.get():
             self.v_density.set(v)
         self.lbl_density.configure(text=f"{v} %")
+
+    def _on_start_denoise(self, _value=None):
+        """Denoise in Text to image: kept on steps of 0.1 (user 26.11.), the box shows it."""
+        try:
+            raw = float(self.v_start_denoise.get())
+        except (tk.TclError, ValueError):
+            raw = 1.0
+        v = min(1.0, max(0.1, round(raw * 10) / 10))
+        if abs(v - raw) > 1e-9:
+            self.v_start_denoise.set(v)
+        self.lbl_i2i_val.configure(text=f"{v:.1f}")
+
+    def _sync_start_denoise(self):
+        """The Denoise row: only in Text to image, directly above the Advanced settings; never grey (user 27.11.: Text to image runs only on an
+        open picture anyway, like every function but the folder batch)."""
+        f = getattr(self, "f_i2i", None)
+        if f is None:
+            return
+        want = self.v_mode.get() == "txt2img"
+        if want and not f.winfo_manager():
+            f.pack(fill="x", padx=10, pady=(4, 2), before=self.f_adv)
+            if getattr(self, "_sized", False):
+                self.root.after_idle(self._fit_height)
+        elif not want and f.winfo_manager():
+            f.pack_forget()
+            if getattr(self, "_sized", False):
+                self.root.after_idle(self._fit_height)
+
+    def _start_denoise_value(self) -> float:
+        """What the run gets: below 1.0 only in Text to image."""
+        if self.v_mode.get() != "txt2img":
+            return 1.0
+        try:
+            return min(1.0, max(0.1, round(float(self.v_start_denoise.get()) * 10) / 10))
+        except (tk.TclError, ValueError):
+            return 1.0
 
     def _on_feather(self, _value=None):
         v = round(float(self.v_feather.get()) * 2) / 2
@@ -1350,7 +1415,7 @@ class ModeMixin:
         """The finishing rows' box (``f_post``, first row of the Advanced settings) is in the grid only while a row is packed in it.
         Tk keeps the last size of a box that lost all its rows, so MiniMax (no Context, Edge feather, layer mask or Original size
         row) showed an empty line before Steps (user 18.11.)."""
-        for f in (getattr(self, "f_post", None), getattr(self, "f_samp", None)):     # f_samp: Turbo LoRA under "Sampling"
+        for f in (getattr(self, "f_post", None), getattr(self, "f_samp", None)):     # f_samp: Qwen's switch box under "Sampling"
             try:
                 used = bool(f.pack_slaves())
                 if used and not f.winfo_manager():
@@ -1359,6 +1424,14 @@ class ModeMixin:
                     f.grid_remove()
             except (AttributeError, tk.TclError):
                 pass
+        steps = getattr(self, "f_steps", None)       # Steps as the first row: no gap under the head row (user 29.11.: MiniMax)
+        try:
+            row = int(steps.grid_info()["row"])
+            above = any(w.winfo_manager() == "grid" and int(w.grid_info()["row"]) < row
+                        for w in self.adv_body.grid_slaves() or ())
+            steps.grid_configure(pady=(STEPS_GAP if above else 0, 0))
+        except (AttributeError, KeyError, TypeError, ValueError, tk.TclError):     # before the rows exist, or a test's stand-in
+            pass
 
     def _update_negative_box(self):
         """No model shows a "Negative prompt" row (user 2.11.; a workflow keeps its own negative text). The frame stays packed,
@@ -1461,6 +1534,22 @@ class ModeMixin:
         case (pc_no_lora: e.g. 25 steps instead of 8), and its strength slider follows the checkbox."""
         self._sync_sampler_fields()
         self.w_lora_str.configure(state="normal" if self._has_lora_switch() and self.v_turbo.get() else "disabled")
+        self._turbo_baseline()
+
+    def _turbo_baseline(self):
+        """The values the Turbo switch put into Steps, CFG, Sampler and Scheduler count as their startup values: no blue dot
+        beside them for the switch alone, only when you change them afterwards (user 27.11., Wahl A: "Turbo = Startwert").
+        The switch itself keeps its dot where it sits in the Advanced settings (Qwen). The startup values are the workflow's
+        own for the switch's state, so a run loaded from History with Turbo on gets no dots for them either, only for what
+        that run changed afterwards (window test 27.11. noon)."""
+        base = getattr(self, "_adv_base", None)
+        if base is None:
+            return
+        now, own = self._adv_values(), getattr(self, "_wf_vals", None) or {}
+        for k in TURBO_BASE_KEYS:
+            v = own.get(k, now.get(k))
+            base[k] = round(float(v), 4) if isinstance(v, float) else v
+        self._adv_dots(later=True)
 
     def _on_stage(self, i: int):
         """A stage checkbox was clicked: stages that exclude each other switch the others off, the strength sliders follow."""

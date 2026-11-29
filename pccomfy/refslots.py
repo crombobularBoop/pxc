@@ -423,7 +423,7 @@ class RefSlotsMixin:
             return
         import tkinter as tk
         from tkinter import ttk
-        from .gui_common import ACCENT, BG, FG, MUTED, Tooltip
+        from .gui_common import ACCENT, BG, FG, MUTED, REF_NATIVE_TIP, Tooltip
         self.refslots = RefSlots()
         self._ref_photos: list = []
         self._ref_busy: set[int] = set()
@@ -447,16 +447,14 @@ class RefSlotsMixin:
         self.w_refpx.pack(side="left", padx=6)
         self.lbl_refpx = ttk.Label(self.f_refsize, text="MP", style="Muted.TLabel")
         self.lbl_refpx.pack(side="left")
-        for w in (self.cb_refsize, self.w_refpx, self.lbl_refpx):
-            Tooltip(w, "Off: the reference images are scaled down to the model's usual size (1024 px on the longer side, "
-                       "Flux 3 1536 px). On: each one keeps its own size and is only scaled down when it has more than this many "
-                       "megapixels. Never scaled up. Larger images take more VRAM and time.")
+        # the text names the chosen model's side only (_refs_update sets it, user 29.11.)
+        self.tt_refsize = [Tooltip(w, REF_NATIVE_TIP.format(side=MAX_SIDE)) for w in (self.cb_refsize, self.w_refpx, self.lbl_refpx)]
         self.v_ref_native.trace_add("write", lambda *a: self._refs_size_changed())
         self._refs_size_changed()
         self.f_refgrid = ttk.Frame(self.f_refbody)
         self.f_refgrid.pack(fill="x", pady=(4, 0))
         self.lbl_refnames = ttk.Label(self.f_refbody, text="", style="Muted.TLabel", wraplength=self._px(333 - 24), justify="left")
-        self.lbl_refnames.pack(fill="x", pady=(4, 0))
+        # not shown since 28.11. (user): the @ tip went under the prompt of Multi image edit (models.MULTI_EDIT_TIP)
         # spot XY: the last description (Describe, or a click on a described picture), white, with a copy icon on its right;
         # only packed while it shows one
         self.f_refxy = ttk.Frame(self.f_refbody)
@@ -796,6 +794,9 @@ class RefSlotsMixin:
         self.f_refhead2.pack_forget()
         self._refs_bbox_changed()
         self.refslots.set_model(self._refs_max(m), m.tag_style)
+        from .gui_common import REF_NATIVE_TIP
+        for tt in getattr(self, "tt_refsize", ()):
+            tt.text = REF_NATIVE_TIP.format(side=getattr(m, "ref_side", MAX_SIDE) or MAX_SIDE)
         self.f_refs.pack(fill="x", padx=10, pady=(6, 0), before=self.f_neg)
         self.f_refsize.pack(fill="x", pady=(2, 0))
         self._refs_redraw()
@@ -873,8 +874,6 @@ class RefSlotsMixin:
                          ).place(relx=0.5, rely=1.0, anchor="s", y=-self._px(4))
         self._refs_xy()                 # the description in spot XY follows its slot (new tag, removed picture)
         over = len(rs.overflow)
-        from .atpick import TIP as AT_TIP
-        self.lbl_refnames.configure(text=AT_TIP)       # the one tip under the slots in every reference tab (user 23.11.)
         if over:
             self._refs_say(f"The last {over} image(s) are kept but not sent.")
         elif not self._refs_dnd and not getattr(self, "_ref_dnd_told", False):
@@ -1018,7 +1017,7 @@ class RefSlotsMixin:
         tall as it) in a borderless window beside the plugin, level with the slot. The X, Esc, a click on the picture or a
         click elsewhere closes it; the eye again too."""
         import tkinter as tk
-        from .gui_common import ACCENT, FG, PANEL
+        from .gui_common import ACCENT, FG, PANEL, focus_owner
         was = getattr(self, "_ref_preview", None)
         self._refs_preview_close()
         if was is not None and was[0] == k:
@@ -1038,6 +1037,7 @@ class RefSlotsMixin:
         except (AttributeError, KeyError, TypeError, ValueError, tk.TclError):
             top = None
         x, y = preview_position(win, (w, h), vx, vx + root.winfo_vrootwidth(), top=top)
+        back = focus_owner(root, root)      # the keys go back there when the view closes
         top = tk.Toplevel(root, **hostos.TOP_KW)
         top.wm_overrideredirect(True)
         top.configure(bg=PANEL, highlightthickness=1, highlightbackground="#5c5c5c")
@@ -1058,7 +1058,7 @@ class RefSlotsMixin:
             wd.bind("<Button-1>", lambda e: self._refs_preview_close())
         top.bind("<Escape>", lambda e: self._refs_preview_close())
         top.bind("<FocusOut>", lambda e: root.after(150, self._refs_preview_lost_focus))
-        self._ref_preview = (k, top)
+        self._ref_preview = (k, top, back)
         top.focus_force()
 
     def _refs_preview_lost_focus(self):
@@ -1074,13 +1074,17 @@ class RefSlotsMixin:
         self._refs_preview_close()
 
     def _refs_preview_close(self):
+        from .gui_common import focus_back, holds_focus
         p = getattr(self, "_ref_preview", None)
         self._ref_preview = None
         if p is not None:
+            held = holds_focus(p[1])
             try:
                 p[1].destroy()
             except Exception:
                 pass
+            if held:
+                focus_back(p[2] if len(p) > 2 else None)
 
     def _refs_copy_text(self, k: int):
         items = self.refslots.items

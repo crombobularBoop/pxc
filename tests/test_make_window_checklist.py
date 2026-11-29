@@ -86,9 +86,10 @@ def main():
     assert '<span class="exp">→ Es startet kein Lauf; die Zeile sagt „A“.</span>' in page2
     assert 'braucht: GPU-Lauf, Flux 3' in page2 and '<p class="ibody">Kurz vorweg.</p>' in page2
     assert 'id="badsec"' in page2 and 'id="reload"' in page2
-    # the real file is written that way (rule in CLAUDE.md, 23.11.): every point has its "braucht:" line and checks
+    # the real file is written that way (rule in CLAUDE.md, 23.11.): every point has its "braucht:" line and checks; the
+    # list may be empty when everything passed (28.11.)
     real = [it for g in mw.parse(mw.FENSTERTEST.read_text(encoding="utf-8"), "ab16") for it in g["items"]]
-    assert real and all(it["needs"] and it["checks"] for it in real), [it["short"] for it in real if not it["checks"]]
+    assert all(it["needs"] and it["checks"] for it in real), [it["short"] for it in real if not it["checks"]]
 
     # the real plan files: one item per bullet, all ids unique, the page is written where --out says; one sample point with
     # two checks is added to a copy, so the check marks below do not depend on what is open today (25.11.: one check each)

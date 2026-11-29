@@ -13,7 +13,7 @@ from __future__ import annotations
 from .refslots import spaced_tag
 
 PICTURE_TITLE = "Your picture in PhotoCraft"
-TIP = "Type @ in the prompt to pick a reference image, e.g. “Place the bag from @ on the table.”"   # under the slots (user 23.11.)
+TIP = "Type @ in the prompt to pick from your reference images"   # Multi image edit's tip under the prompt (user 28.11.; models.MULTI_EDIT_TIP)
 MAX_QUERY = 40          # an @ further back than this is not a search any more (an e-mail address, old text)
 LEADS = "([{\"'“‘"      # an @ right after one of these starts a search too; after a letter or digit it does not (name@mail)
 

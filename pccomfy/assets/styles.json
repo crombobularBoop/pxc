@@ -253,10 +253,6 @@
      "name": "Retro & vintage",
      "styles": [
       {
-       "name": "Pixel art",
-       "text": "16-bit pixel art, limited colour palette, crisp square pixels, dithered shading, nostalgic game look"
-      },
-      {
        "name": "Technicolor, 1950s print",
        "text": "saturated Technicolor palette, vintage 1950s halftone print, mid-century advertising look, warm sunlit colours, light grain"
       },
@@ -352,6 +348,10 @@
     {
      "name": "Pixel & glitch",
      "styles": [
+      {
+       "name": "Pixel art",
+       "text": "16-bit pixel art, limited colour palette, crisp square pixels, dithered shading, nostalgic game look"
+      },
       {
        "name": "VHS glitch",
        "text": "analog glitch art, CRT scanlines, chromatic aberration, VHS tracking error, pixelated decay, interlaced signal, retro digital distortion"

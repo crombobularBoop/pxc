@@ -187,7 +187,7 @@
       ]
      }
     },
-    "tip": "A model enlarges the picture first, then Fibo redraws it: sharper detail (best of the tests at 1.5x and 2x). Not together with Tiles."
+    "tip": "A model enlarges the picture first, then Fibo redraws it: sharper detail. Not together with Tiles."
    }
   }
  },
@@ -353,7 +353,7 @@
       "resolution_steps": 8
      }
     },
-    "tip": "Fibo redraws the picture in tiles, like Flux 3 Upscale: no limit from the size of one pass, and at 2x sometimes the better picture. Used by itself above 3 MP. Needs the ComfyUI-KJNodes pack (Color Match). Not together with 4x UltraSharp."
+    "tip": "Works in pieces of about 1280 px: for large results, but slower. On by itself above 3 MP; not together with 4x UltraSharp."
    }
   }
  },

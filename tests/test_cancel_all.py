@@ -91,6 +91,16 @@ def row_checks(app, gui, stop_all=False):
         assert app.b_stop_all.winfo_width() >= app.b_stop_all.winfo_reqwidth()
 
 
+def stop_batch_from_the_start():
+    """Edit ×3 (26.11.): picture 1 runs here, 2 and 3 wait in the queue; "Stop batch" shows from the start, not only after
+    Stop run ended picture 1."""
+    from pccomfy import gui
+    f = gui.App._stop_batch_for
+    assert f(1, False, 2), "×3 with the rest in the queue"
+    assert f(1, True, 0) and f(3, False, 0), "×n one after the other, a comparison"
+    assert not f(1, False, 0), "×1: only Stop run"
+
+
 def window_tests():
     try:
         import tkinter
@@ -289,5 +299,6 @@ def queue_row_checks(app, gui, Runner, done):
 
 if __name__ == "__main__":
     bridge_tests()
+    stop_batch_from_the_start()
     window_tests()
     print("ALL OK (cancel all)")

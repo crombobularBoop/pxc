@@ -38,7 +38,7 @@ def main():
     assert str(a["entry"].cget("state")) == "normal"
     assert app._loras() == [["a.safetensors", 0.8]]                       # only the ticked row is sent
     assert app._lora_saved() == [["a.safetensors", 0.8], ["b.safetensors", 1.0, False]]
-    assert app._collect()["loras"] == app._lora_saved()                   # saved with the page
+    assert app._collect()["loras"] == app._lora_saved()                   # in the run history (not in Save settings, 27.11.)
 
     b["on"].set(True)
     app._lora_on_changed(b)
@@ -48,7 +48,8 @@ def main():
 
     a["on"].set(False)
     app._lora_on_changed(a)
-    assert app._adv_values()["loras"][0][2] is False                      # the "changed" dot sees the tick
+    assert app._lora_saved()[0][2] is False                               # the tick is kept in the model's list
+    assert "loras" not in app._adv_values()                                # no "changed" dot: not a page setting (27.11.)
     app.root.destroy()
     print("ALL OK (LoRA row tick)")
 

@@ -2,6 +2,7 @@
 (.github/workflows/install-matrix.yml) with the Python the setup chose, on a fresh machine; not part of tests/run_all.py.
 
     <venv python> tests/ci_install_smoke.py [--expect-shortcut]
+    <folder>/python/python.exe tests/ci_install_smoke.py --portable      (the portable ZIP: tools/build_portable.py --check)
 
 FAIL = a new user could not use the plugin (exit code 1). WARN = it works, but with less (drag and drop, the Inter font).
 Needs a display (Windows: always; Linux: DISPLAY, the matrix starts Xvfb). Never talks to ComfyUI or PhotoCraft.
@@ -181,6 +182,19 @@ def python_txt():
     return text
 
 
+def portable_folder():
+    """--portable (the portable ZIP, docs/plan/portable.md): the marker is there, this is the Python of <folder>/python, and the
+    data folder is <folder>/data. Run it with PCCOMFY_ALLOW_REAL_HOME=1 (tools/build_portable.py --check does), else testguard
+    gives this script a throw-away data folder."""
+    from pccomfy import config, launcher
+    assert config.is_portable(), f"{config.PORTABLE_MARKER} is missing next to pxc.pyw"
+    own = launcher.bundled_python(windowed=False)
+    assert own and Path(own).resolve() == Path(sys.executable).resolve(), f"not the bundled Python: {sys.executable}"
+    assert config.CONFIG_DIR.resolve() == (ROOT / "data").resolve(), f"data folder is {config.CONFIG_DIR}, not {ROOT / 'data'}"
+    assert launcher.pythonw() == launcher.bundled_python(), "the shortcut would not use the bundled Python"
+    return f"{own}, data in {config.CONFIG_DIR}"
+
+
 def shortcut():
     from pccomfy.appname import APP_NAME
     if sys.platform == "win32":
@@ -199,7 +213,9 @@ def main(argv):
     check("requirements.txt met", requirements_met)
     check("All plugin modules import", import_all)
     check("Config and data folder", config_and_data)
-    if sys.platform == "win32":
+    if "--portable" in argv:
+        check("Portable folder", portable_folder)
+    elif sys.platform == "win32":
         check("data\\python.txt readable (UTF-8)", python_txt)
     check("Tk window opens", tk_window)
     check("Inter font", inter_font, warn_only=True)

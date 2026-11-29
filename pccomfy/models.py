@@ -86,9 +86,10 @@ FILL_TIP = "Draw a selection and prompt e.g. “add a red flower”."   # wordin
 QWEN_SMALL = "Small selections don't work well with Qwen."   # user 30.10.: small fills came out shifted (helikopter.psd)
 REMOVE_NAME_TIP = "Name what to remove (e.g. “car”)."
 REMOVE_PLACEHOLDER = "Name what to remove"   # grey in the empty field, Remove with remove_style (user 16.11.: the longer one was cut off)
-REMOVE_AGAIN = "If the first try doesn't work, try removing it a second time."   # idea of the user (28.10.), for all models since 3.11.
+REMOVE_AGAIN = "If unsuccessful, try removing a second time."   # idea of the user (28.10.), for all models since 3.11.; shorter so it fits one line (user 29.11.)
 REMOVE_TIP = REMOVE_NAME_TIP + " " + REMOVE_AGAIN    # Qwen; Flux 3, Flux 2 and Fibo only REMOVE_AGAIN (the placeholder names it, user 16.11.)
-# Multi image edit has no tip under the prompt since 23.11. (user): the @ tip under the slots replaced it (atpick.TIP)
+# Multi image edit: the @ tip under the prompt (user 28.11.; it stood under the slots since 23.11., atpick.TIP is the same text)
+MULTI_EDIT_TIP = "Type @ in the prompt to pick from your reference images"
 EDIT_TIP = "Example: “Make the person smile.”"   # the same for every model (user 3.11.; wording 21.11.)
 # Krea 2 / MOSS Expand (wording chosen by the user 29.10.; A/B test docs/tests/krea-moss-expand-ab.md)
 EXPAND_DESCRIBE_TIP = ("This model needs a prompt: describe the surroundings only (place, light, style), not the main subject. "
@@ -130,7 +131,7 @@ OLD_REF_MARKS = ("<WHAT IS IN THE REFERENCE>",)   # still read in saved prompts 
 REF_SCRIBBLE = ("Replace the coloured scribbles with " + REF_MARK + ", realistic and matching the light and perspective of the "
                 "photo. Remove every scribble line and keep everything else unchanged. It fills the scribbled area and looks like {tag}.")     # the user's sentence (window test 15.11.: Flux 3 and
 # Flux 2 "very good" with it and a pose in the object, "the man sitting on a rock")
-REF_SCRIBBLE_TIP = ("Put the reference picture into the slot. Replace " + REF_MARK + " with what it shows: “a beagle dog”.")
+REF_SCRIBBLE_TIP = "Replace " + REF_MARK + " with what the reference picture shows: “a beagle dog”."   # user 28.11. (option 2; the slot sentence dropped)
 REF_MARK_LEFT = "Replace " + REF_MARK + " with what the reference picture shows, e.g. “a beagle dog”."
 NO_REF_SCRIBBLE = "Scribble with reference needs a reference picture: drop, paste or add one in the slot."
 SCRIBBLE_PROMPTS = (
@@ -232,7 +233,7 @@ QWEN = Model(
     {
         "txt2img": Mode("qwen-image-21-t2i.json", dict(native=True, base_res=1024, turbo=False, layer_mask="none", enhance=False), prompt_tip=T2I_TIP),   # LLM off like the others (user 30.10.)
         "edit": Mode("qwen-image-21-edit.json", dict(base_res=1024, turbo=False, layer_mask="none"), prompt_tip=EDIT_TIP),
-        "multi_edit": Mode("qwen-image-21-edit.json", dict(base_res=1024, turbo=False, layer_mask="none"), run_as="edit"),
+        "multi_edit": Mode("qwen-image-21-edit.json", dict(base_res=1024, turbo=False, layer_mask="none"), run_as="edit", prompt_tip=MULTI_EDIT_TIP),
         "sketch": Mode("qwen-image-21-sketch.json", dict(base_res=1024, turbo=False, layer_mask="none", enhance=True), prompt_tip=SKETCH_TIP, run_as="edit"),   # Sketch to image: a style from Styles (plan B, 10.11.)
         "scribble": Mode("qwen-image-21-sketch.json", dict(base_res=1024, turbo=False, layer_mask="none", enhance=True), SKETCH_SCRIBBLE, SCRIBBLE_PROMPTS, SCRIBBLE_TIP, run_as="edit"),   # its own tab (plan B)
         # soft: opaque over the selection, fading out to the crop's side (Bridge: soft_layer_mask; Fill mask test round 30.10.)
@@ -257,7 +258,7 @@ FLUX2 = Model(
     {
         "txt2img": Mode("flux2-klein-t2i.json", dict(native=True, base_res=1024, layer_mask="none", enhance=False), prompt_tip=T2I_TIP),
         "edit": Mode("flux2-klein-edit.json", dict(base_res=1024, layer_mask="none"), prompt_tip=EDIT_TIP),
-        "multi_edit": Mode("flux2-klein-edit.json", dict(base_res=1024, layer_mask="none"), run_as="edit"),
+        "multi_edit": Mode("flux2-klein-edit.json", dict(base_res=1024, layer_mask="none"), run_as="edit", prompt_tip=MULTI_EDIT_TIP),
         "sketch": Mode("flux2-klein-sketch.json", dict(base_res=1024, layer_mask="none", enhance=True), prompt_tip=SKETCH_TIP, run_as="edit"),   # Sketch to image: a style from Styles (plan B, 10.11.)
         "scribble": Mode("flux2-klein-sketch.json", dict(base_res=1024, layer_mask="none", enhance=True), SKETCH_SCRIBBLE, SCRIBBLE_PROMPTS, SCRIBBLE_TIP, run_as="edit"),   # its own tab (plan B)
         # Fill (user 10.11.): the way its Remove runs, the edit graph with the red outline and the start values of Remove,
@@ -282,7 +283,7 @@ FLUX3 = Model(
     {
         "txt2img": Mode("flux3-klein-t2i.json", dict(native=True, base_res=1536, layer_mask="none", enhance=False), prompt_tip=T2I_TIP),
         "edit": Mode("flux3-klein-edit.json", dict(base_res=1536, layer_mask="none"), prompt_tip=EDIT_TIP),
-        "multi_edit": Mode("flux3-klein-edit.json", dict(base_res=1536, layer_mask="none"), run_as="edit"),
+        "multi_edit": Mode("flux3-klein-edit.json", dict(base_res=1536, layer_mask="none"), run_as="edit", prompt_tip=MULTI_EDIT_TIP),
         "sketch": Mode("flux3-klein-sketch.json", dict(base_res=1536, layer_mask="none", enhance=True), prompt_tip=SKETCH_TIP, run_as="edit"),   # Sketch to image: a style from Styles (plan B, 10.11.)
         "scribble": Mode("flux3-klein-sketch.json", dict(base_res=1536, layer_mask="none", enhance=True), SKETCH_SCRIBBLE, SCRIBBLE_PROMPTS, SCRIBBLE_TIP, run_as="edit"),   # its own tab (plan B)
         # Fill through the layout box (plan B step 4; Fill round 5, 11.11.: 16 of 16 good in the crop, "Place", user's choice):
@@ -357,7 +358,7 @@ FIBO = Model(
     {
         "txt2img": Mode("fibo2-t2i.json", dict(native=True, base_res=1224, layer_mask="none", enhance=False), prompt_tip=T2I_TIP),
         "edit": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), prompt_tip=EDIT_TIP),
-        "multi_edit": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), run_as="edit"),
+        "multi_edit": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), run_as="edit", prompt_tip=MULTI_EDIT_TIP),
         "sketch": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), prompt_tip=SKETCH_TIP, run_as="edit"),   # no writer (sketch round 2: best without)   # Sketch to image: a style from Styles (plan B, 10.11.)
         "scribble": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), SKETCH_SCRIBBLE, SCRIBBLE_PROMPTS, SCRIBBLE_TIP, run_as="edit", ref_scribble=False),   # its own tab (plan B)
         "refine": Mode("fibo2-edit.json", dict(base_res=1024, layer_mask="none", enhance=False), FLUX2_DEFAULT, run_as="edit",
@@ -399,7 +400,7 @@ MINIMAX = Model(
         # Edit and Multi image edit (step 4, user 11.11.): the size row as in Text to image, "Downsize to canvas" starts ON (a
         # layer in the canvas like every edit model; off = a new document in the chosen size)
         "edit": Mode("minimax-h3-image-edit.json", MINIMAX_EDIT, prompt_tip=EDIT_TIP, steps_tip=MINIMAX_STEPS_TIP),
-        "multi_edit": Mode("minimax-h3-image-edit.json", MINIMAX_EDIT, steps_tip=MINIMAX_STEPS_TIP, run_as="edit"),
+        "multi_edit": Mode("minimax-h3-image-edit.json", MINIMAX_EDIT, steps_tip=MINIMAX_STEPS_TIP, run_as="edit", prompt_tip=MULTI_EDIT_TIP),
         # Sketch to image and Scribble on photo (step 8, user 21.11.: "Ja, ohne Schreiber"; docs/tests/minimax-sketch-ergebnis.md:
         # without the writer 25 of 26 good at 27 s, like Flux 3): the Edit graph and its start values. Scribble with
         # reference is not offered yet (not probed with MiniMax)

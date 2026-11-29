@@ -27,7 +27,8 @@ assert u.update(doc) == doc, "docs/model-downloads.md is out of date: run python
 block = text[text.index(u.START):text.index(u.END)]
 for title in u.TITLES.values():
     assert f"<b>{title}</b>" in block, f"no menu for {title}"
-assert block.count("<details>") == block.count("</details>") == len(u.TITLES) + 1
+assert block.count("<details>") == block.count("</details>") == len(u.TITLES) + 2      # + Remove background, + Pick object (25.11.)
+assert "<b>Pick object</b>" in block and "sam3.1_multiplex_fp16.safetensors" in block
 
 # every file that has a link and belongs to a tab appears with its link
 used = {n for t in manifest.TABS.values() for n in (*t.required, *t.optional,

@@ -13,7 +13,8 @@ import tkinter as tk
 from collections.abc import Callable
 
 from . import hostos
-from .gui_common import ACCENT, DONE_GREEN, FG, MUTED, ON_ACCENT, PANEL, ThinScrollbar, bind_wheel, font, later, wheel_up
+from .gui_common import (ACCENT, DONE_GREEN, FG, MUTED, ON_ACCENT, PANEL, ThinScrollbar, bind_wheel, focus_back, focus_owner, font,
+                         holds_focus, later, wheel_up)
 from .popmenu import BORDER, MARGIN, PAD_X, PAD_Y   # the look of the menus: same border, margin, row padding
 
 LEGEND_IN_USE = "in use"
@@ -57,6 +58,7 @@ class LinkPicker:
         self.legend: list[tuple[str, str]] = []  # (colour, text) of the legend under the list, for the tests
         self.mapped, self.on_pick, self.closed, self.shown = mapped, on_pick, False, []
         px = lambda n: round(n * scale)  # noqa: E731
+        self._back = focus_owner(root, root.winfo_toplevel())      # gets the keys back when the list closes
         top = self.top = tk.Toplevel(root, **hostos.TOP_KW)
         top.wm_overrideredirect(True)
         top.configure(bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
@@ -267,7 +269,10 @@ class LinkPicker:
     def close(self):
         self.closed = True
         self._unwatch_clicks()
+        held = holds_focus(self.top)
         try:
             self.top.destroy()
         except Exception:  # noqa: BLE001
             pass
+        if held:
+            focus_back(self._back)

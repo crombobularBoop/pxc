@@ -203,6 +203,24 @@ def main():
     missing = [f for f in fields if f.field_text == ui_settings.FIELD_MISSING]
     assert missing and str(missing[0].cget("highlightbackground")) == gui.NA_RED
     assert any(f.field_text.endswith(".safetensors") for f in fields)
+    # the size (GB / MB) only beside a missing file (user 28.11.)
+    import re as _re
+    rows_ok = [w for w in all_w if any(str(c.cget("text")) == "✓" for c in w.winfo_children() if c.winfo_class() in ("TLabel", "Label"))]
+    sizes = [str(c.cget("text")) for w in rows_ok for c in w.winfo_children() if c.winfo_class() in ("TLabel", "Label")
+             and _re.search(r"\d\s*(GB|MB|KB)$", str(c.cget("text")))]
+    assert rows_ok and not sizes, sizes
+    # a LoRA the standard settings need: the functions that need it after its kind (user 28.11.)
+    from pccomfy import ui_settings_data
+    assert ui_settings_data.lora_use("flux3", r"Flux 3\flux-3-image-klein-outpaint.safetensors") == "Expand"
+    assert ui_settings_data.lora_use("moss", r"Moss\lenovo_moss.safetensors") == "Text to image"
+    # one pair of brackets after the kind, with "for:" (user 29.11.); SAM 3 is a segmentation model, not "Checkpoint"
+    from pccomfy.ui_settings import kind_text
+    assert kind_text({"kind": "LoRA", "feature": "Upscale, Refine"}) == "LoRA (for: Upscale, Refine)"
+    assert kind_text({"kind": "LoRA", "feature": "Turbo LoRA"}) == "LoRA (for: Turbo)"
+    assert kind_text({"kind": "VAE", "feature": ""}) == "VAE"
+    from pccomfy import manifest as _mf
+    assert _mf.KIND_LABEL["checkpoint"] == "Segmentation model"
+    assert not any("(" in t for t in list(_mf.ADDITIONAL_USE.values()) + list(_mf.ADDITIONAL_KINDS.values()))
 
     # the field's name wraps through _settings_wrap (no handler of its own, 19.11.): it has a wraplength once the page is shown
     names = [c for f in fields for c in f.winfo_children() if str(c.cget("text")) == f.field_text]
@@ -223,6 +241,13 @@ def main():
     flux2 = [w for w in widgets(app._set_pages["flux2"]["rows"]) if hasattr(w, "field_text")]
     linked = [f for f in flux2 if f.field_text == "my_vae.safetensors" + ui_settings.FIELD_LINKED]
     assert linked and str(linked[0].cget("highlightbackground")) == gui.ACCENT_TEXT, [f.field_text for f in flux2]
+    assert [c for c in linked[0].winfo_children() if str(c.cget("text")) == "↺"], "another file: the arrow back"
+    # ↺ only when another file than the expected one is chosen (user 28.11.): linked to the expected file itself, no arrow
+    probe = gui.tk.Frame(win)
+    same = app._link_field(probe, {"name": "a.safetensors", "path": "/vae/a.safetensors", "found": "a.safetensors",
+                                    "linked": True, "other": False})
+    assert not [c for c in same.winfo_children() if str(c.cget("text")) == "↺"]
+    probe.destroy()
     app._select_model_tab(key)              # back to the first page (drawn once: the same widgets as before)
     assert missing[0].winfo_exists()
 

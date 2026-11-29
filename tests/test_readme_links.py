@@ -27,16 +27,22 @@ for line in text.splitlines():
     if not fenced:
         body.append(line)
 headings = [re.sub(r"^#+\s*", "", l) for l in body if re.match(r"^#{1,6}\s", l)]
-headings += re.findall(r"<summary><h2>([^<]+)</h2></summary>", text)      # folded sections (Help, Technical details: user 18.11.)
+headings += re.findall(r"<summary><h2>([^<]+)</h2></summary>", text)      # folded sections (Help, Manual install and known limitations: user 18.11., renamed 29.11.)
 anchors = {slug(h) for h in headings}
 anchors |= set(re.findall(r'<a id="([^"]+)"></a>', text))      # HTML anchors, e.g. the Examples fold (17.11.)
 
 # 1. the sections a newcomer is sent to
-for want in ("Before you start", "How it fits together", "Install on Windows", "Install on Linux", "Functions", "Help",
-             "Technical details"):
+for want in ("Before you start", "Install on Windows", "Install on Linux", "Functions at a glance", "Help",
+             "Manual install and known limitations"):
     assert want in headings, f"heading missing: {want}"
-for gone in ("Licences of the models", "Credits", "First start", "Quick start"):      # removed 16.11. (user: absolute minimum); 17.11.: one full install section per system, Quick start became Before you start
+for gone in ("Licences of the models", "First start", "Quick start", "How it fits together", "Technical details"):      # removed 16.11. (user: absolute minimum); 17.11.: one full install section per system, Quick start became Before you start; How it fits together 28.11. (README check U1)
     assert gone not in headings, f"heading back: {gone}"
+# Credits came back 28.11. (issue #6, user: "B ... ganz unten credits"): the last heading, naming the upstream fork
+assert headings and re.findall(r"^## (.+)$", text, re.M)[-1] == "Credits", "Credits must be the last section"
+credits = text.split("## Credits", 1)[1]
+assert "photocraft-comfyui-bridge" in credits and "Peszemeszek" in credits, "Credits must name the upstream"
+assert "Photos: Magnific, Freepik, Pexels" in credits, "photo credit line missing"
+assert "every line of it was written" not in text, "PxC is not all new code: the upstream code is still in it"
 
 # 2. jump links
 links = re.findall(r"\]\(#([^)]+)\)", text)
@@ -48,13 +54,14 @@ assert not bad, f"jump links without a heading: {bad}"
 for target in re.findall(r"(?:\]\(|src=\")((?!https?:|#|mailto:|\.\./\.\./actions/)[^)\" ]+)", text):
     assert (ROOT / target).exists(), f"linked file missing: {target}"
 
-# 3b. badges (17.11.): the CI badge is a relative GitHub link (../../actions/...), so the README names no repository (check 5) and
+# 3b. badges (17.11.): a CI badge is a relative GitHub link (../../actions/...), so the README names no repository (check 5) and
 # works in whichever repo it is exported to; the workflow it points at must exist. No hard-coded test counts (a static number
-# drifts: the companion project's badge said 194 while its text said 152).
-assert "![Install matrix](../../actions/workflows/install-matrix.yml/badge.svg)" in text, "CI badge missing"
-assert (ROOT / ".github" / "workflows" / "install-matrix.yml").exists(), "the CI badge points at a workflow that is gone"
+# drifts: the companion project's badge said 194 while its text said 152). The Install matrix badge was taken out by the user
+# on pxc (25.11.); licence, platform and Python stay.
+if "../../actions/workflows/install-matrix.yml/badge.svg" in text:
+    assert (ROOT / ".github" / "workflows" / "install-matrix.yml").exists(), "the CI badge points at a workflow that is gone"
 badge_lines = [l for l in text.splitlines() if l.startswith("[![")]
-assert len(badge_lines) >= 4, "the badge block is incomplete"
+assert len(badge_lines) >= 3, "the badge block is incomplete"
 assert not re.search(r"badge/tests?-", text, re.I), "no static test-count badge"
 
 # 4. the window screenshots: the old ones were deleted (user 24.11.: "die alten readme screenshots kannst du inzwischen
@@ -75,15 +82,15 @@ ex = text[text.index("<!-- examples:start -->"):text.index("<!-- examples:end --
 assert '<a id="examples"></a>' in ex and "## Examples" in ex and "<details>" not in ex, "the Examples teaser is wrong"
 assert '<a href="EXAMPLES.md"><img src="readme-images/all-examples.svg"' in ex, "the button to EXAMPLES.md is missing"
 assert (ROOT / "readme-images" / "all-examples.svg").exists(), "the button picture is missing"
-assert text.index("<!-- examples:start -->") < text.index("## How it fits together"), "examples belong at the top"
+assert text.index("<!-- examples:start -->") < text.index("## Before you start"), "examples belong at the top"
 assert ex.index("<table>") < ex.index('<a href="EXAMPLES.md"><img src="readme-images/all-examples.svg"'), \
     "the button goes below the two main pictures (user 18.11.)"
 assert "Photos: Magnific" not in ex, "no photo credit in the README: the credited photos are only on EXAMPLES.md (user 18.11.)"
 assert "## Features" in text and "**Seven SOTA models:**" in text and "**Seven generation modes:**" in text, "Features list"   # Refine and Upscale apart again (22.11.)
-feat = text[text.index("## Features"):text.index("## How it fits together")]
+feat = text[text.index("## Features"):text.index("## Before you start")]
 assert feat.index("**Seven SOTA models:**") < feat.index("**Seven generation modes:**"), "the models come first (user 18.11.)"
 assert feat.index("**Seven generation modes:**") < feat.index("Style prompt examples"), \
-    "the style prompt examples stand right above How it fits together (user 18.11.)"
+    "the style prompt examples stand at the end of Features (user 18.11.)"
 page = (ROOT / "EXAMPLES.md").read_text(encoding="utf-8")
 pics = re.findall(r'<img src="(readme-images/examples/[^"]+)"', page)
 assert len(set(pics)) >= 10, "too few example pictures"
@@ -97,12 +104,23 @@ found = [h for h in re.findall(r"<b>([^<]+)</b>", page) if h in order]
 assert found == [h for h in order if h in found] and len(found) >= 8, f"order of the examples: {found}"
 assert not any(x in page for x in private), "private name on the examples page"
 
-# the logo and the function icons (user 18.11.): a dark and a light file each, both there (srcset is not caught above)
+# the logo and the function icons (user 18.11.): one blue file each since 29.11. (srcset is not caught above)
 for target in re.findall(r'srcset="([^"]+)"', text):
     assert (ROOT / target).exists(), f"dark-mode picture missing: {target}"
 assert 'src="readme-images/logo.png"' in text and (ROOT / "readme-images/logo.png").exists(), "logo"   # one picture on the window's grey (18.11.)
 for name in ("text-to-image", "expand", "fill", "remove", "edit", "refine", "upscale"):     # two functions again (22.11.)
-    assert f'srcset="readme-images/icons/{name}-dark.png"' in text, f"icon {name}"
+    assert f'<img src="readme-images/icons/{name}.png"' in text and (ROOT / f"readme-images/icons/{name}.png").exists(), f"icon {name}"
+    assert not (ROOT / f"readme-images/icons/{name}-dark.png").exists(), f"old dark icon left: {name}"
+assert '<img src="readme-images/icons/pick.png"' in text and (ROOT / "readme-images/icons/pick.png").exists(), "Pick object icon (29.11.)"
+# the button icons of More features and the gear steps (user 29.11.: "1,2,3"), each made by tools/make_readme_icons.py
+sys.path.insert(0, str(ROOT / "tools"))
+import make_readme_icons  # noqa: E402
+for name in make_readme_icons.BUTTONS:
+    assert f'<img src="readme-images/icons/{name}.png"' in text and (ROOT / f"readme-images/icons/{name}.png").exists(), f"icon {name}"
+table = text[text.index("## Functions at a glance"):text.index("Which model offers which function")]
+for name in make_readme_icons.FUNCTIONS:
+    assert f'icons/{name}.png' in table, f"function icon missing in the Functions table: {name}"
+assert text.count('icons/gear.png') >= 4, "gear icon in install step 4 and the update section"
 
 print("ALL OK (readme links)")
 sys.exit(0)

@@ -117,9 +117,12 @@ class RunMixin:
                        feather_pct=round(float(self.v_feather.get()) * 2) / 2,
                        mask_density=min(100, max(0, int(self.v_density.get()))),
                        seam_fixed=self._seam_mode() == "on" and self._run_mode() in ("inpaint", "remove", "outpaint"),
-                       preview=bool(self.v_live.get()), preview_method=m.preview if m else "taesd")
+                       preview=bool(self.v_live.get()), preview_method=m.preview if m else "taesd",
+                       start_denoise=self._start_denoise_value())
         req.scribble = self.v_mode.get() == "scribble"      # its own tab since plan B (10.11.)
-        req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit")   # ×n one after the other (user 24.11., A)
+        # ×n one after the other (user 24.11., A), Fill, Remove and Expand too (user 28.11.: "x3 dass 3 bilder erzeugt werden",
+        # each with its own row, ✕ and ↻)
+        req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit", "inpaint", "remove", "outpaint")
         req.scribble_object = bool(req.scribble and spec is not None and spec.scribble_object_mask)   # MiniMax (user 21.11.)
         req.fill_object = bool(spec is not None and spec.fill_object_mask and req.mode == "inpaint" and not req.remove)   # Qwen (user 21.11.)
         req.fill_box = bool(spec is not None and spec.fill_box and req.mode == "inpaint")    # Flux 3 Fill: the box <obj_1> (plan B step 4)
@@ -255,6 +258,9 @@ class RunMixin:
             self._save_state(req)
         except Exception:
             pass
+        if not rest:            # a Generate clicked while a run is on: a new run of this window (rest: the same click)
+            self._new_own_run()
+        self._mark_epoch(bid)
         self._batch_mine = getattr(self, "_batch_mine", set()) | {bid}
         try:            # the history entry of each job is written when it is done, with the prompt its writer wrote
             settings = self._collect()
@@ -334,12 +340,15 @@ class RunMixin:
                 self._fprev_after = None
             self._fprev_on, self._fprev_dirty = False, None
             self.b_fprev.configure(text="Show feather")
+        self._new_own_run()             # ↻ of earlier runs ends here (user 28.11.)
+        self._run_epoch = self._retry_epoch
         self._running = True
         self._status_stale = True      # the first progress of this run clears what the status line said before (_poll)
         self._run_req_mode = "remove" if req.remove else req.mode     # Undo after it: a history snapshot (not Upscale)
         self._other_pc = self._other_photocraft()       # a second PhotoCraft open: the hint after the run (gui.py, 16.11.)
         self._run_label = self._model_label()           # the bar names the model of this run, not one picked meanwhile (window test E)
         self._run_fn = self._fn_label()                 # the queue window's Function of this run (window test 23.11.)
+        self._run_fn_base = self._run_fn                # ... without "· 1/3": the label of a ↻ of one of its variants
         self._run_wmode = self.v_mode.get()             # only this function may wait in the queue meanwhile (user 23.11., D)
         self._run_doc, self._run_t0 = "", time.time()   # its Document (set by the worker) and start: the row stays when it ends
         self._run_placed = None                         # the result layer of this run, for Undo (set by the worker)
@@ -360,10 +369,11 @@ class RunMixin:
 
         # runs that follow one another (variants of Upscale / Refine, a comparison): Generate says "Stop run", "Stop batch" beside it
         seq = (req.mode in SCALE_MODES or req.one_by_one) and int(req.variants) > 1
-        if len(runs) > 1 or seq:
+        if self._stop_batch_for(len(runs), seq, rest):
             self._show_stop_all(True)
         # ×n one after the other: the queue window shows a row per variant at once (user 24.11. evening, choice C)
         self._run_seq = int(req.variants) if seq and len(runs) == 1 else 0
+        self._run_single = len(runs) == 1               # a comparison series keeps no ↻ (each value is a run of its own)
         self.bridge.seq_rows = []
         self._seq_base = None          # where the block of variant rows stands in the queue window (gui_queuewin.py)
 
@@ -423,7 +433,7 @@ class RunMixin:
         shared = None
         if rest:        # queued before the run starts: begin() of the check must not meet the run's own (Scribble layer)
             self._direct_pending = True         # the queue waits for this run (gate in gui.py)
-            if req.mode not in jobqueue.NO_PICTURE_MODES:
+            if jobqueue.needs_picture(req.mode, req):
                 # the variants take the picture this run exports, not one of their own: the run waited for that second
                 # export (window test 23.11. evening: "wenn ich 2 varianten starte, dann starten sie erst nach einer pause")
                 shared = {"done": threading.Event(), "pic": None, "index": None, "name": ""}
@@ -440,7 +450,7 @@ class RunMixin:
                 self._rest_of[self._run_rest_bid] = rest + 1
                 self._run_fn = f"{self._run_fn} · 1/{rest + 1}"
         self._run_retry = keep = self._retry_keep(req, runs)
-        if keep is not None and req.mode not in jobqueue.NO_PICTURE_MODES:
+        if keep is not None and jobqueue.needs_picture(req.mode, req):
             prev = self.bridge.on_taken         # the variants' hand-over (above) still gets the picture
 
             def capture(pic, index, name, keep=keep, prev=prev):
@@ -469,11 +479,64 @@ class RunMixin:
         except Exception:
             return None
 
+    # ---------- ↻ only for a short while (user 28.11.) ----------
+
+    def _new_own_run(self) -> None:
+        """A new run of this window starts (Generate, Add to queue, a batch; not ↻): ↻ of everything before ends, and the
+        pictures kept for it are let go (user 28.11.: "solang noch nichts weiteres in die queue geladen wurde")."""
+        self._retry_epoch = getattr(self, "_retry_epoch", 0) + 1
+        try:
+            self.runner.forget_plans()
+        except Exception:
+            pass
+        getattr(self, "_queue_dirty", lambda: None)()       # the open queue window drops the old ↻ at once (F3, 28.11.)
+
+    def _mark_epoch(self, bid: str, epoch: int | None = None) -> None:
+        """A queued batch of this window belongs to the run started last (its ↻ ends with the next one)."""
+        if bid:
+            self._batch_epoch = dict(getattr(self, "_batch_epoch", {}) or {})
+            self._batch_epoch[bid] = getattr(self, "_retry_epoch", 0) if epoch is None else epoch
+
+    def _retry_alive(self, d: dict | None) -> bool:
+        """↻ on the row of a direct run: only until this window starts its next run."""
+        return bool(d) and d.get("epoch", getattr(self, "_retry_epoch", 0)) == getattr(self, "_retry_epoch", 0)
+
+    def _job_retry_alive(self, j: dict | None) -> bool:
+        """↻ on a picture of a queued Generate of this window: only until its next run; a batch of the ⋯ menu keeps it."""
+        if not j:
+            return False
+        ep = (getattr(self, "_batch_epoch", None) or {}).get(j.get("batch_id"))
+        return ep is None or ep == getattr(self, "_retry_epoch", 0)
+
+    def _doc_still_there(self, name: str, size) -> bool:
+        """The run's document is open with the run's size (a ↻ result is placed with that size and place, user 28.11.).
+        True when PhotoCraft can't be asked: placing checks again."""
+        if not name or not size:
+            return True
+        try:
+            pc = self.bridge.pc.connect()
+            before = pc.session().get("active")
+            try:
+                return self.runner._find_open(name, None, list(size)) is not None
+            finally:
+                if before is not None and pc.session().get("active") != before:
+                    pc.activate(before)
+        except Exception:
+            return True
+
     def _own_retry(self, d: dict) -> bool:
         """↻ on a row of a direct run that was cancelled or failed: the same settings and the same picture of the same
-        document wait in the queue as a new job (as ↻ on a queued picture does). Text to image takes the document in front."""
+        document wait in the queue as a new job (as ↻ on a queued picture does). Text to image takes the document in front.
+        A variant of any function (keep["plan"], user 28.11.) waits as a job of its own made from its run's plan."""
         keep = d.get("retry")
-        if not keep:
+        if not keep or not self._retry_alive(d):
+            return False
+        if keep.get("plan") is not None:
+            return self._plan_retry(d, keep)
+        pic = keep.get("pic")
+        if pic is not None and not self._doc_still_there(keep.get("name", ""), pic.size):
+            d["retry"] = None
+            self._status(jobqueue.PLAN_CHANGED, error=True)
             return False
         req = copy.deepcopy(keep["req"])
         runs = dict(self.state.get("runs", {}))
@@ -493,12 +556,45 @@ class RunMixin:
             self._status(str(e), error=True)
             return False
         self.state["runs"] = runs
+        self._mark_epoch(bid, d.get("epoch"))
         self._batch_mine = getattr(self, "_batch_mine", set()) | {bid}
         d["retry"] = None           # its ↻ is used: the new job has its own row
         self._status(f"Added to the queue: {keep['label']}.")
         self._batch_sync()
         self._queue_dirty()
         return True
+
+    def _plan_retry(self, d: dict, keep: dict) -> bool:
+        """↻ on one variant (user 28.11.): it waits in the queue like a queued Generate, whatever the function, made from
+        the run's own picture, mask and scribble with its own seed; only while the run's document is open at its size."""
+        plan = keep["plan"]
+        if not self._doc_still_there(plan["doc"], plan["size"]):
+            d["retry"] = None
+            self._status(jobqueue.PLAN_CHANGED, error=True)
+            return False
+        spec = jobqueue.BatchSpec(request=plan["req"], source=jobqueue.SOURCE_ACTIVE, dry_run=False,
+                                  kind=jobqueue.K_GENERATE, label=keep.get("label", ""), model=keep.get("model", ""),
+                                  plan=plan, plan_k=int(keep.get("k", 0)))
+        try:
+            bid = self.runner.start_batch(spec)
+        except (ValueError, BridgeError) as e:
+            self._status(str(e), error=True)
+            return False
+        self._mark_epoch(bid, d.get("epoch"))
+        self._batch_mine = getattr(self, "_batch_mine", set()) | {bid}
+        d["retry"] = None           # its ↻ is used: the new job has its own row
+        self._status(f"Added to the queue: {keep.get('label', '')}.")
+        self._batch_sync()
+        self._queue_dirty()
+        return True
+
+    @staticmethod
+    def _stop_batch_for(n_runs: int, seq: bool, rest: int) -> bool:
+        """"Stop batch" beside "Stop run" from the start of a direct run: a comparison over several values, ×n one after
+        the other in this run (Upscale, Refine, Sketch, Scribble, Multi Edit), or ×n whose other pictures wait in the queue
+        (Edit ×3: picture 1 here, 2 and 3 queued; bug 26.11.: "only shows the stop run button, after i press this once it
+        shows stop batch too")."""
+        return n_runs > 1 or bool(seq) or rest > 0
 
     def _variants_rest(self, req) -> int:
         """A direct Generate with ×n of a function that can wait in the queue (user 23.11., choice A: "einzelne Einträge,
@@ -535,7 +631,7 @@ class RunMixin:
         snapshot entries no longer count (the bridge keeps one), and the redo chain ends. placed: the result layer of a
         function that can wait in the queue (user 23.11.), and of Fill and Remove (user 23.11. late: "wenn ich nach remove
         "undo" mache, wird die jüngste ebene nicht ausgeblendet sondern gelöscht"): Undo hides it like a queued result, no
-        snapshot step; Expand (it changes the canvas) and Cut out keep the snapshot (decision 22.11.)."""
+        snapshot step; Expand too since 28.11. (F2, choice B: the group is hidden, the larger canvas stays); Cut out keeps the snapshot."""
         undo, redo = self._stacks()
         undo[:] = [e for e in undo if self._is_layers(e)]
         redo.clear()
@@ -719,6 +815,7 @@ class RunMixin:
         s = runhistory.settings_to_load(e)
         prompt, negative = str(s.pop("prompt", "")), str(s.pop("negative", ""))
         notes = self._apply_settings(s)
+        self._turbo_baseline()      # the Turbo values of the run are startup values, like a click of the switch (27.11.)
         if str(self.t_prompt.cget("state")) == "disabled":      # Remove object: the field is empty, the text is kept aside
             self._prompt_kept = prompt
         else:
@@ -883,6 +980,7 @@ class RunMixin:
         busy = self._something_runs()
         b.configure(state="normal" if ok and not busy else "disabled")
         self.tt_cut.text = CUTOUT_TIP + ("\n\n" + CUTOUT_MISSING if not ok else "\n\n" + CUT_NOT_IN_RUN if busy else "")
+        self._update_pick_button()      # Pick object follows the same moments (a reading of ComfyUI, a run starts or ends)
 
     def _cut_lock_sync(self):
         """A run or a queue job starts or ends: the scissors and the Cut out icons of the slots follow (grey while

@@ -59,17 +59,29 @@ def expand_mp(model_key: str) -> float:
 
 
 NATIVE_MP = 4.0      # "Original size": the megapixels it sends at most (user 4.11.; each model gets its own value after the tests)
-NATIVE_TIP = ("The picture goes to the model as large as it is, up to this many megapixels, instead of at about 1 MP "
-              "(the model's usual size), and the result is not scaled up afterwards. A smaller picture is not enlarged "
-              "to the limit, only a bigger one is scaled down to it.")
-NATIVE_TIP_CANVAS = ("The picture is made in the size of your canvas, never larger and never enlarged, and at most this many "
-                     "megapixels (a bigger canvas is scaled down to it). The sides are rounded down to the multiple the "
-                     "model needs, so the size can differ from the canvas by a few pixels.")
+# the size rows of the Advanced settings, one build (user 29.11.: for what, Off, On, never enlarged, the cost; "Sinn erhalten")
+NATIVE_LABEL = "Send canvas in original size, up to"     # was "Original size, up to" (user 29.11.: which picture, as the ref. row)
+NATIVE_TIP = ("On: your canvas goes to the model at its own size (at most this many megapixels) instead of about 1 MP. "
+              "Sharper, but slower and needs more VRAM.")      # the short version C (user 29.11.: "viel zu lang")
+NATIVE_TIP_CANVAS = ("The picture is made in the size of your canvas, at most this many megapixels. A smaller canvas keeps "
+                     "its size: it is not scaled up to this value.")      # T1, without the rounding sentence (user 29.11.)
+REF_NATIVE_TIP = ("For the reference images in the slots, not the picture on your canvas. Off: each one goes to the model at "
+                  "its usual size, {side} px on the longer side. On: each one keeps its own size and is only scaled down "
+                  "when it has more than this many megapixels. A smaller image is never enlarged. Larger images take more "
+                  "VRAM and time.")      # {side}: the chosen model's Model.ref_side, no other model named (user 29.11.)
+COPY_CANVAS_KEY = "Ctrl+C"     # Copy canvas (user 29.11.): only while no field has the keys, there it copies text
+ADV_TIP = "Advanced settings (A): more settings for this model and function. A second click closes them."     # user 29.11.: "Mittel"
+STEPS_GAP = 8          # above Steps when a row stands over it; 0 when Steps is the first row (MiniMax, Flux 3 Edit; user 29.11.)
+SAVE_IMAGE_KEY = "Ctrl+Shift+S"     # Save image (Ctrl+S belongs to PhotoCraft, user 26.11.): the hamburger menu and Other settings
 GEN_MP_TIP = ("How large MiniMax H3 Image draws the picture, in megapixels, in the shape of your canvas. "
               "Bigger is slower; the model works from 4 to 20 MP and is best at about 16 MP.")
 DOWNSIZE_TIP = ("Off: the picture opens as a new document in the chosen size. On: it is drawn in the chosen size, "
                 "scaled down to your canvas and added as a layer.")
-NATIVE_TIP_END = " Bigger pictures are slower and need more VRAM; the models are made for about 1 MP, so test it per model."
+# Denoise in Text to image (user 26.11., issue pxc #2, docs/plan/image-to-image.md); wording still to be approved by the user
+START_DENOISE_TIP = ("1.0 makes a new picture from the prompt. Lower values start from the picture in PhotoCraft: the lower "
+                     "the value, the more of it stays (0.3 changes a little, 0.7 a lot).")   # wording confirmed by the user 27.11.;
+# "Greyed out while no picture is open" went with the grey (user 27.11.: never grey, Text to image needs an open picture)
+NATIVE_TIP_END = " Larger pictures take more VRAM and time; the models are made for about 1 MP, so test it per model."
 
 MODE_LABELS = [
     ("txt2img", "Text to Image"),     # English title case in the function list (user 24.11.)
@@ -324,6 +336,60 @@ def idle(widget, fn, *args):
     return _tk_root(widget).after_idle(_alive_call, widget, fn, args)
 
 
+def focus_on_click(win) -> None:
+    """A window without a title bar (overrideredirect) gets no keyboard focus from a click by itself, so Escape and its
+    other keys did nothing after a click into another window and back (the Pick window and the settings, user 25.11.).
+    A click anywhere in `win` takes the focus when it lies elsewhere; the clicked widget keeps it."""
+    def take(e):
+        try:
+            now = win.focus_get()
+            if now is None or now.winfo_toplevel() is not win:
+                win.focus_force()
+                e.widget.focus_set()
+        except (tk.TclError, AttributeError, KeyError):
+            pass
+    try:
+        win.bind("<ButtonPress>", take, add="+")
+    except (tk.TclError, AttributeError):
+        pass
+
+
+def focus_owner(widget, fallback=None):
+    """The widget that has the keyboard now, saved when a popup opens (list, menu, link list, style grid); `fallback`
+    (the window the popup belongs to) when the program has no focus. focus_back gives it back when the popup closes."""
+    try:
+        now = widget.focus_get()
+    except (tk.TclError, KeyError, AttributeError):
+        now = None
+    return now or fallback
+
+
+def holds_focus(*tops) -> bool:
+    """True when one of the popup windows `tops` has the keyboard (asked before they are destroyed): the user did not
+    click into another program, so the keys go back to the window below (focus_back)."""
+    for top in tops:
+        try:
+            now = top.focus_get() if top is not None else None
+            if now is not None and now.winfo_toplevel() is top:
+                return True
+        except (tk.TclError, KeyError, AttributeError):
+            pass
+    return False
+
+
+def focus_back(widget) -> None:
+    """A popup without a title bar closed: Windows then left no window of the plugin active, so Escape and the other
+    keys of the window below did nothing (the settings after a link list or the ⋯ menu, user 25.11.). `widget`
+    (from focus_owner) and its window get the keyboard again."""
+    try:
+        if widget is None or not widget.winfo_exists():
+            return
+        widget.winfo_toplevel().focus_force()
+        widget.focus_set()
+    except (tk.TclError, AttributeError):
+        pass
+
+
 def cancel_later(widget, job) -> None:
     """Cancel a timer from `later` / `idle` (on the root, where it was made)."""
     try:
@@ -332,14 +398,23 @@ def cancel_later(widget, job) -> None:
         pass
 
 
+def tip_label(tip, text: str):
+    """The text of a tooltip: white on the dark of the buttons (PANEL) with a thin grey frame (user 28.11.: "dieselbe
+    farbgebung wie auf schaltern (weiß auf dunkel)"; was black on yellow #ffffe0). Every tooltip goes through here."""
+    lab = tk.Label(tip, text=text, justify="left", wraplength=340, background=TIP_BG, foreground=TIP_FG, relief="flat",
+                   borderwidth=0, highlightthickness=1, highlightbackground=TIP_BORDER, highlightcolor=TIP_BORDER,
+                   padx=6, pady=4, font=font(9))
+    lab.pack()
+    return lab
+
+
 def tip_window(parent, text: str, x: int, y: int):
-    """The yellow tooltip window at screen (x, y); shared by Tooltip and the popup menu's entry tips (popmenu.py). It takes
+    """The tooltip window at screen (x, y); shared by Tooltip and the popup menu's entry tips (popmenu.py). It takes
     no focus and no grab (overrideredirect)."""
     tip = tk.Toplevel(parent, **hostos.TOP_KW)
     tip.wm_overrideredirect(True)
     tip.wm_geometry(f"+{x}+{y}")
-    tk.Label(tip, text=text, justify="left", wraplength=340, background="#ffffe0", foreground="#000000",
-             relief="solid", borderwidth=1, padx=6, pady=4, font=font(9)).pack()
+    tip_label(tip, text)
     return tip
 
 
@@ -485,7 +560,8 @@ class Slider(tk.Canvas):
     configure(state=...). A click on the track jumps there, dragging follows the mouse; greyed out it is grey and ignores
     the mouse."""
 
-    TRACK, KNOB = 4, 14                              # px before the display scaling
+    TRACK, KNOB = 4, 14 * 0.8                        # px before the display scaling; the knob 80 % of 14 (user 28.11.)
+    KNOB_ROOM = 14                                   # the slider's height still fits the old knob, so no row moves
     FILL, REST = "#e6e6e6", "#686868"                # the track up to the value / after it (PhotoCraft's grey)
     FILL_OFF, KNOB_OFF = "#6a6a6a", "#9a9a9a"        # greyed out
     _knobs: dict = {}                                # (colour, size) -> PhotoImage, shared by all sliders
@@ -497,7 +573,7 @@ class Slider(tk.Canvas):
             bg = ttk.Style().lookup("TFrame", "background") or BG
         except Exception:
             bg = BG
-        super().__init__(parent, height=round(self.KNOB * scale) + 2, width=length or round(120 * scale), bg=bg,
+        super().__init__(parent, height=round(self.KNOB_ROOM * scale) + 2, width=length or round(120 * scale), bg=bg,
                          highlightthickness=0, bd=0, cursor="hand2", **kw)
         self.bind("<Configure>", lambda e: self._draw())
         self.bind("<Button-1>", self._click)
@@ -557,7 +633,7 @@ class Slider(tk.Canvas):
             self.delete("all")
             x0, x1 = self._ends()
             h = self.winfo_height()
-            cy = (h if isinstance(h, int) and h > 1 else round(self.KNOB * self._s) + 2) / 2
+            cy = (h if isinstance(h, int) and h > 1 else round(self.KNOB_ROOM * self._s) + 2) / 2
             on, t = self._on(), max(2, round(self.TRACK * self._s))
             xv = x0 + (self._value() - self._lo) / ((self._hi - self._lo) or 1) * (x1 - x0)
             self.create_line(x0, cy, x1, cy, fill=self.REST, width=t, capstyle="round")
@@ -823,6 +899,42 @@ def sign_font() -> tuple:
     return f if "bold" in f else f + ("bold",)
 
 
+def widen_dropdown(cb, pad: int = 28):
+    """The open list of a ttk.Combobox as wide as its longest entry (never narrower than the field), its right edge on the
+    field's right edge (user 29.11.: the sampler names were cut off in the narrow list). Tk places the list in its own
+    Post after the postcommand ran, so the list is moved once it is shown (<Map>); `pad` (px at 100 %) is the room for the
+    list's inner margins and its scrollbar."""
+    def place(_e=None):
+        try:
+            pd = cb.tk.call("ttk::combobox::PopdownWindow", cb)
+            lb = f"{pd}.f.l"
+            f = cb.tk.call(lb, "cget", "-font")
+            vals = [str(v) for v in (cb.cget("values") or ())]
+            text_w = max([int(cb.tk.call("font", "measure", f, v)) for v in vals] or [0])
+            scale = float(cb.tk.call("tk", "scaling")) / (96 / 72)
+            fw = cb.winfo_width()
+            w = max(fw, text_w + round(pad * max(scale, 1.0)))
+            x = max(0, cb.winfo_rootx() + fw - w)
+            geo = str(cb.tk.call("wm", "geometry", pd))          # WxH+X+Y as Tk placed it
+            h, y = geo.split("x", 1)[1].split("+")[0], geo.split("+")[2]
+            if not geo.startswith(f"{w}x") or f"+{x}+" not in geo:
+                cb.tk.call("wm", "geometry", pd, f"{w}x{h}+{x}+{y}")
+        except (tk.TclError, ValueError, IndexError):
+            pass
+
+    def post():
+        try:
+            pd = cb.tk.call("ttk::combobox::PopdownWindow", cb)
+            if not getattr(cb, "_widen_bound", False):
+                cb.tk.call("bind", pd, "<Map>", "+" + cb.register(place))
+                cb._widen_bound = True
+        except tk.TclError:
+            pass
+        idle(cb, place)
+
+    cb.configure(postcommand=post)
+
+
 HEADER_GAP = 3           # px between the letters and the sign (5, then 4, now 3: 20 % less again; user 12.11.)
 # the Generate row fills the window's width (user 18.11., decisions 1a and 3): Generate and the variants piece together are as
 # wide as the tab "Edit canvas" (user 18.11., replaces Generate's cap of 1.5), the variants piece grows from its natural width
@@ -855,7 +967,7 @@ QUEUE_OTHER_FN = "While {run} runs, only {run} can wait in the queue. Wait until
 FN_NAMES = {**dict(MODE_LABELS), "edit": "Edit canvas", "multi_edit": "Multi image edit"}
 QUEUE_FN_NAMES = FN_NAMES      # the names in QUEUE_OTHER_FN and the queue window's Function column
 VARIANTS_QUEUED = "The first picture runs now; {n} more in the queue."   # ×n (user 23.11. evening: shorter)
-UNDO_HIDE_MODES = ("inpaint", "remove")   # Undo hides their result layer (user 23.11. late), like the queue modes
+UNDO_HIDE_MODES = ("inpaint", "remove", "outpaint")   # Undo hides their result layer (user 23.11. late; Expand since 28.11., F2 choice B), like the queue modes
 STOP_GUARD_S = 0.5       # s after Generate turned into Stop in which a click on Stop is ignored (a double click, user 20.11.)
 PL_GAP_OPEN = 6          # px above the progress row under open Advanced settings, before the display scaling
 PL_GAP_CLOSED = 3        # under the closed row: less (user 25.11.)
@@ -865,13 +977,15 @@ CLIP_DEFAULT = "(workflow default)"
 
 
 
-PAGE_NOT_SAVED = ("mode", "workflow", "clip", "checkpoint", "seed", "prompt", "negative", "variants", "edit_tabs", "writer_seed")   # what "Save settings" never keeps: the page itself, the text, the seeds, the number of variants
+PAGE_NOT_SAVED = ("mode", "workflow", "clip", "checkpoint", "seed", "prompt", "negative", "variants", "edit_tabs", "writer_seed", "loras")   # what "Save settings" never keeps: the page itself, the text, the seeds, the number of variants, the custom LoRAs (each model's own list, user 27.11.)
 # the two buttons at the bottom of the Advanced settings (user 25.11.)
-SAVE_PAGE_TIP = ("Saves what you changed on this page (this function with this model) as its start settings: the Advanced "
-                 "settings and the values above them. Not saved: prompt, seed, variants, reference images.")
-LOAD_STD_TIP = ("Loads the PxC standard settings of this function and model; your saved settings for it are forgotten.")
+# simpler wording (user 27.11.: "kann man das einfacher anführen?", Save: B, Load defaults: A)
+SAVE_PAGE_TIP = "Remembers these settings for this function and model, except prompt, seed, variants and references. Custom LoRAs are always kept per model."   # user 29.11.: B
+LOAD_STD_TIP = "Back to the PxC standard settings for this function and model. Your saved settings are deleted; custom LoRAs stay."
 ON_ACCENT = "#ffffff"       # text and icons on the blue fill (chosen function, Generate): white, bold (user 3.11.)
-BG, PANEL, FG, MUTED, ACCENT = "#535353", "#282828", "#eeeeee", "#cfcfcf", "#378ef0"   # PhotoCraft grey and blue (both measured from a screenshot); PANEL = inactive tab, fields, buttons, slots
+BG, PANEL, FG, MUTED, ACCENT = "#535353", "#282828", "#ffffff", "#ffffff", "#378ef0"   # PhotoCraft grey and blue (both measured from a screenshot); PANEL = inactive tab, buttons, slots; text pure white, also the labels (MUTED), user 28.11. (was #eeeeee / #cfcfcf); greyed out stays DISABLED
+TIP_BG, TIP_FG, TIP_BORDER = "#282828", "#ffffff", "#5c5c5c"   # tooltips like a button: white on PANEL, the window frame's grey round it (user 28.11.)
+FIELD_BG = "#474747"   # the boxes you type a number or name into (Steps, CFG, Seed, Sampler, slider values): a little darker than BG, so they no longer look like buttons (user 28.11.)
 SLOT_BG = "#e6e6e6"     # the reference-image slots: light grey, the same grey as the slider fill (user 12.11., was light blue); keep refslots.thumbnail_png's default in step
 SLOT_FG, SLOT_MUTED, SLOT_DISABLED = "#1f1f1f", "#555555", "#a0a0a0"     # text and icons on SLOT_BG: dark, because the slot is light
 HINT_TEXT = "#82b8f7"       # the tip under the prompt: a little brighter than ACCENT_TEXT, for reading (user 3.11.)
@@ -885,13 +999,22 @@ CUTOUT_TIP = ("Remove background: choose a model (BiRefNet, RMBG-2.0 or Both); a
 CUTOUT_MISSING = ("No background-removal model found: download birefnet.safetensors (or rmbg-2.0.safetensors) in the gear window, "
                   "Models, Additional.")
 CUTOUT_BOTH_LABEL = "Both"
+PICK_TIP = ("Pick object: click on a thing in the picture to select it (SAM 3). Left click adds what is under it, right click "
+            "takes it away, or type a word in Find. With a selection, only its area is shown. SAM 3 needs about 2 GB of GPU "
+            "memory: ComfyUI may unload the image model, the next run then loads it again.")
+PICK_MISSING = ("Pick object needs sam3.1_multiplex_fp16.safetensors (1.7 GB) in ComfyUI's models/checkpoints: download it in the "
+                "gear window, Models, Additional.")
+PICK_NO_NODE = "Pick object needs a newer ComfyUI with the SAM 3 nodes (SAM3_Detect): update ComfyUI."
 CUT_NOT_IN_RUN = "Not while a run is on."     # Cut out (scissors and slots) is grey during a run or a queue job (user 23.11.)
 HISTORY_UNDO_TIP = "Back to the state before the last generation."
 HISTORY_REDO_TIP = "Brings the AI edit back after an Undo."
-# closing PxC by hand while a run of the window is on (user 25.11., choice "Ask when closing PxC"); Yes / No / Cancel
-CLOSE_RUN_ASK = ("A run is still going in ComfyUI.\n\n"
-                 "Yes: stop it and close PxC.\nNo: let ComfyUI finish it and close PxC (the result is not placed).\n"
-                 "Cancel: keep PxC open.")
+# closing PxC by hand while a run of the window is on (user 25.11., choice "Ask when closing PxC"): a small PxC window
+# whose buttons say what they do, no explanation in the text (window test 26.11., choice A)
+CLOSE_RUN_TITLE = "Close PxC"
+CLOSE_RUN_ASK = "A run is still going in ComfyUI."
+CLOSE_RUN_STOP, CLOSE_RUN_FINISH, CLOSE_RUN_KEEP = "Stop run & close", "Close & let it finish", "Keep open"
+CLOSE_RUN_FINISH_TIP = "ComfyUI finishes the run; its result is not placed in PhotoCraft."
+CLOSE_SURE_ASK, CLOSE_SURE_CLOSE = "Are you sure you want to close PxC?", "Close"     # X with no run (user 26.11.)
 NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble") + SCALE_MODES   # no "Enhance my Prompt with LLM" row: fixed or ready-made prompts (user 30.10.);
 # Sketch: the upsampler always runs with Flux 3, Flux 2 and Qwen, Fibo never has one (user 10.11.)
 EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble")     # the window modes behind the one function button Edit (its tabs)
@@ -997,16 +1120,26 @@ MIN_W = 333  # the window's fixed width (it cannot be resized; the height follow
 
 
 __all__ = [
+    "PICK_TIP",
+    "PICK_MISSING",
+    "PICK_NO_NODE",
     "later",
     "idle",
+    "focus_back",
+    "focus_on_click",
+    "focus_owner",
+    "holds_focus",
     "cancel_later",
     "NO_NATIVE_MODELS",
+    "ADV_TIP",
+    "STEPS_GAP",
     "NATIVE_KEEP_MODES",
     "PROMPT_PADX",
     "PROMPT_PADY",
     "HEADER_PT",
     "HEADER_GAP",
     "sign_font",
+    "widen_dropdown",
     "VARIANTS_GROW_MAX",
     "PL_GAP_OPEN",
     "PL_GAP_CLOSED",
@@ -1039,6 +1172,7 @@ __all__ = [
     "ERR_BADGE_PX",
     "GEN_MP_TIP",
     "DOWNSIZE_TIP",
+    "SAVE_IMAGE_KEY",
     "REF_MP",
     "REF_MAX_MP",
     "NATIVE_MP",
@@ -1051,9 +1185,13 @@ __all__ = [
     "expand_mp",
     "EXPAND_MP",
     "NATIVE_MAX_MP",
+    "NATIVE_LABEL",
     "NATIVE_TIP",
+    "REF_NATIVE_TIP",
     "NATIVE_TIP_CANVAS",
+    "COPY_CANVAS_KEY",
     "NATIVE_TIP_END",
+    "START_DENOISE_TIP",
     "json",
     "os",
     "queue",
@@ -1141,6 +1279,11 @@ __all__ = [
     "CLIP_DEFAULT",
     "BG",
     "PANEL",
+    "FIELD_BG",
+    "TIP_BG",
+    "TIP_FG",
+    "TIP_BORDER",
+    "tip_label",
     "NA_RED",
     "FG",
     "MUTED",
@@ -1158,6 +1301,13 @@ __all__ = [
     "HISTORY_UNDO_TIP",
     "HISTORY_REDO_TIP",
     "CLOSE_RUN_ASK",
+    "CLOSE_RUN_TITLE",
+    "CLOSE_RUN_STOP",
+    "CLOSE_RUN_FINISH",
+    "CLOSE_RUN_KEEP",
+    "CLOSE_RUN_FINISH_TIP",
+    "CLOSE_SURE_ASK",
+    "CLOSE_SURE_CLOSE",
     "UNDO_HIDE_MODES",
     "LIVE_TIP",
     "LLM_TIP",

@@ -40,7 +40,12 @@ def main():
     native_hidden = rec(app.f_native, "pack_forget")
     pick("minimax", "txt2img")
     assert app._gen_wanted() and shown and native_hidden, "size row shown, canvas limit hidden"
-    assert sorted(app.rb_gen) == list(models.GEN_MP_STEPS) and app.cb_downsize["text"] == "Downsize to canvas"
+    assert list(app.cb_gen["values"]) == [f"{mp} MP" for mp in models.GEN_MP_STEPS] and app.cb_downsize["text"] == "Downsize to canvas"
+    assert app.v_gen_mp_text.get() == "4 MP"
+    app.v_gen_mp_text.set("12 MP")          # the drop-down sets the number, and the other way round (user 28.11.)
+    assert app.v_gen_mp.get() == 12
+    app.v_gen_mp.set(4)
+    assert app.v_gen_mp_text.get() == "4 MP"
     assert app.v_gen_mp.get() == 4 and app.v_downsize.get() is False          # the start values (user 10.11.)
     req = app._request()
     assert req.mode == "txt2img" and req.gen_mp == 4.0 and req.new_document is True and req.enhance is False

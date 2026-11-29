@@ -53,8 +53,10 @@ def pure():
     assert replacement("from ", " on the table.", "image 2") == "image 2"
     assert replacement("from ", "", "<image2>") == "<image2> "
     assert replacement("(", ").", "<image2>") == "<image2>"
-    # the tip under the slots, word for word (user 23.11.)
-    assert atpick.TIP == "Type @ in the prompt to pick a reference image, e.g. “Place the bag from @ on the table.”"
+    # the @ tip, word for word (user 23.11.; under the prompt of Multi image edit since 28.11.)
+    from pccomfy import models
+    assert atpick.TIP == "Type @ in the prompt to pick from your reference images" == models.MULTI_EDIT_TIP     # the prompt tip (user 28.11.)
+    assert all(models.BY_KEY[k].modes["multi_edit"].prompt_tip == models.MULTI_EDIT_TIP for k in models.BY_KEY if "multi_edit" in models.BY_KEY[k].modes)
 
 
 def with_tk():

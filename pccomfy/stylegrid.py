@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from .gui_common import ACCENT, BG, FG, MUTED, ON_ACCENT, PANEL, cancel_later, font, later, tip_window
+from .gui_common import ACCENT, BG, FG, MUTED, ON_ACCENT, PANEL, cancel_later, focus_back, focus_owner, font, holds_focus, later, tip_window
 
 COLS = 5             # five to a row, the box wider (user 25.11.; four since 21.11.)
 TILE = 88             # px of a thumbnail at 100 % (was 84 with GAP 8: the box keeps its width, user 21.11., choice 5A)
 GAP = 3
 NOTE_GAP = 6          # px above the grey line under the tiles (user 25.11.: "eine spur weiter runter"; was GAP)
 CUSTOM = -1           # the "group" number of Custom prompts
+CUSTOM_HOVER = "#cfcfcf"   # a saved prompt's line under the mouse (user 28.11.: "mach sie nur hellgrau", was ACCENT)
 PAD = 10
 BORDER = "#5c5c5c"
 EMPTY = "#3a3a3a"     # the square of a style without a picture
@@ -77,6 +78,7 @@ class StyleGrid:
     def open(self, below_w):
         """Opens under `below_w`, left-aligned with it (right-aligned when there is no room on the right)."""
         self.close()
+        self._back = focus_owner(self.master, below_w.winfo_toplevel())      # gets the keys back when the grid closes
         top = self.top = tk.Toplevel(self.master, bg=BORDER)
         top.withdraw()
         top.wm_overrideredirect(True)
@@ -145,12 +147,15 @@ class StyleGrid:
         self.menu_open = False
         self._hide_tip()
         top, self.top = self.top, None
+        held = holds_focus(top)
         if top is not None:
             try:
                 top.grab_release()
                 top.destroy()
             except tk.TclError:
                 pass
+        if held:
+            focus_back(getattr(self, "_back", None))
         self.chips, self.tiles, self.rows, self._imgs = [], [], [], []
 
     def _click(self, e):
@@ -336,8 +341,8 @@ class StyleGrid:
     # ---- the style text beside the popup ----
 
     def _hover(self, tile):
-        if tile.canvas is None:
-            tile.configure(fg=ACCENT)
+        if tile.canvas is None:          # a saved prompt's line: light grey, the blue was unreadable on the grey (user 28.11.)
+            tile.configure(fg=CUSTOM_HOVER)
         else:
             tile.canvas.configure(highlightbackground=ACCENT, highlightcolor=ACCENT)
         cancel_later(self.master, self._tip_job)

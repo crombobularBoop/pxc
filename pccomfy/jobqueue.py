@@ -58,7 +58,8 @@ from .comfy import Cancelled, ComfyError
 
 WAITING, RUNNING, PAUSED, DONE, ERROR, CANCELLED = "waiting", "running", "paused", "done", "error", "cancelled"
 STATUSES = (WAITING, RUNNING, PAUSED, DONE, ERROR, CANCELLED)
-ACTIVE = (WAITING, RUNNING, PAUSED)              # a job in one of these is not over yet
+ACTIVE = (WAITING, RUNNING, PAUSED)
+CLOSED_TEXT = "Cancelled: PxC was closed during the run."              # a job in one of these is not over yet
 FINISHED = (DONE, ERROR, CANCELLED)
 
 # batch states: "preparing" (the pictures are being collected), "running", "confirm" (dry run: the first result is
@@ -68,10 +69,21 @@ B_PREPARING, B_RUNNING, B_CONFIRM, B_DONE, B_CANCELLED = "preparing", "running",
 BATCH_MODES = ("refine", "upscale", "edit")      # Fill, Remove, Expand need a selection: no batch (plan step 4)
 SOURCE_OPEN, SOURCE_FOLDER = "open", "folder"
 SOURCE_ACTIVE = "active"      # a queued Generate (docs/plan/generate-queue.md): the document in front when it was clicked
-K_BATCH, K_GENERATE = "batch", "generate"       # Batch.kind: a batch of the ⋯ menu, or Generate clicked while a run is on
+K_BATCH, K_GENERATE = "batch", "generate"
+# ↻ of a variant whose document was closed or changed its size meanwhile (user 28.11.): it is not placed
+PLAN_CHANGED = "The picture changed since this run (closed or another size). Click Generate to make a new one."       # Batch.kind: a batch of the ⋯ menu, or Generate clicked while a run is on
 QUEUE_MODES = ("refine", "upscale", "edit", "txt2img")   # the run modes a Generate can queue (user 23.11., choice D;
                                                          # Multi Edit, Sketch, Scribble run as "edit" but never queue)
 NO_PICTURE_MODES = ("txt2img",)   # a queued Generate that takes only the canvas size, no picture (nothing stored)
+
+
+def needs_picture(mode: str, req=None) -> bool:
+    """Whether a queued job needs the picture: every mode but Text to image, and Text to image too when Denoise below 1.0
+    starts it from the picture (window test 27.11.: a queued run at 0.7 started from a white canvas, "fast weiß")."""
+    if mode not in NO_PICTURE_MODES:
+        return True
+    from .bridge import starts_from_image
+    return req is not None and starts_from_image(req)
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 MAX_AUTO_RETRIES = 2          # network / server errors and GPU out-of-memory (is_oom) only; never another graph error
 OOM_RETRY_DELAY_S = 5.0       # after a GPU out-of-memory error: wait this long times the retry's number (VRAM must be free)
@@ -326,6 +338,10 @@ class BatchSpec:
     copies: int = 1
     label: str = ""
     model: str = ""
+    # ↻ of one variant of a direct run that ended (user 28.11., every function): Bridge.last_plan of that run and the
+    # variant's index; the job takes the run's picture, mask and scribble, nothing is taken from PhotoCraft again
+    plan: dict | None = None
+    plan_k: int = 0
 
 
 class JobStore:
@@ -462,6 +478,7 @@ class QueueRunner:
         self._pc_lock = getattr(bridge, "pc_lock", None) or threading.RLock()
         self._shots: dict[str, dict] = {}         # batch id -> {"done": Event, "items": [...], "error": str}: the canvases at send time
         self._shared: dict[str, dict] = {}        # batch id -> BatchSpec.shared (the picture of the direct run it belongs to)
+        self._plans: dict[str, tuple] = {}        # batch id -> (plan, k): ↻ of a variant (BatchSpec.plan), only in memory
         self._current: Job | None = None
         self._cancel_running = False
         self._stop = threading.Event()
@@ -561,6 +578,8 @@ class QueueRunner:
         from .bridge import Bridge
         req = spec.request
         gen = spec.kind == K_GENERATE
+        if spec.plan is not None:
+            return self._start_plan(spec)
         if gen and (req.mode not in QUEUE_MODES or req.refs or req.scribble or req.bbox):
             # user 23.11. evening (choice D): Multi Edit, Sketch, Scribble, Insert reference never wait in the queue
             raise ValueError(f"Only Refine Image, Upscale, Edit and Text to Image can wait in the queue, not {req.mode}.")
@@ -602,6 +621,41 @@ class QueueRunner:
             self._kick()
         qlog(self.bridge, "q_batch_added", batch=bid)
         return bid
+
+    def _start_plan(self, spec: BatchSpec) -> str:
+        """↻ of one variant (BatchSpec.plan): a batch of one job, any function (the run has taken its picture already, so
+        choice D does not stand in the way, user 28.11.); it waits like any queued Generate."""
+        plan = spec.plan
+        req = plan["req"]
+        bid = uuid.uuid4().hex[:10]
+        qlog(self.bridge, "q_start_plan", mode=req.mode, k=spec.plan_k)
+        with self._lock:
+            b = Batch(id=bid, mode=req.mode, source=SOURCE_ACTIVE, dry_run=False, dry_pending=False, owner=self.owner,
+                      workflow=self._wf_stem(req), kind=K_GENERATE, label=str(spec.label or ""), model=str(spec.model or ""),
+                      created=time.time())
+            self.store.batches[bid] = b
+            self._requests[bid] = req
+            self._settings[bid] = spec.save_settings
+            self._plans[bid] = (plan, int(spec.plan_k))
+            self.store.save()
+            self._tasks.append(lambda: self._prepare(bid, spec))
+            self._emit("batch-progress", self._batch_dict(b))
+            self._kick()
+        return bid
+
+    def forget_plans(self) -> int:
+        """A new run of this window started: the pictures kept for ↻ of finished variants are let go (↻ only until then,
+        user 28.11.); a variant that still waits or runs keeps its own. Returns how many went."""
+        with self._lock:
+            busy = {j.batch_id for j in self.store.jobs if j.status in ACTIVE}
+            gone = [bid for bid in self._plans if bid not in busy]
+            for bid in gone:
+                del self._plans[bid]
+            return len(gone)
+
+    def has_plan(self, batch_id: str) -> bool:
+        with self._lock:
+            return batch_id in self._plans
 
     # ----- controls (own jobs only) -----
 
@@ -730,13 +784,13 @@ class QueueRunner:
             j = self._job(job_id)
             if j is None or j.status not in (ERROR, CANCELLED) or j.error.startswith(SKIPPED):
                 return False
-            needs_pic = j.mode not in NO_PICTURE_MODES
+            needs_pic = needs_picture(j.mode, self._requests.get(j.batch_id))
             if j.batch_id not in self._requests or (needs_pic and (not j.input_png or not Path(j.input_png).exists())):
                 return False
             b = self.store.batches.get(j.batch_id)
             if b is not None and b.state in (B_DONE, B_CANCELLED):
                 b.state, b.finished, b.stopped = B_RUNNING, 0.0, False
-            self._set(j, status=WAITING, error="", prompt_id="", auto_retries=0, finished=0.0, order=self._next_order())
+            self._set(j, status=WAITING, error="", prompt_id="", auto_retries=0, finished=0.0)   # its place stays (window test 26.11.)
             if b is not None:
                 self._changed_batch(b)
             self._kick()
@@ -754,6 +808,24 @@ class QueueRunner:
             self.store.jobs = [j for j in self.store.jobs if j.id not in ids]
             self.store.save()
             return len(gone)
+
+    def note_ended(self, mode: str, label: str, doc: str, started: float, error: str = CLOSED_TEXT) -> str:
+        """The window's direct run that closing PhotoCraft or PxC stopped: it stays in the list as Cancelled, like the
+        queued Generate clicks cancelled with it (window test 26.11.: "die läufe stehen lassen", choice "Both as
+        Cancelled"). Placed by its start; its ↻ says the settings are gone (they are not kept). Returns the job id."""
+        now = time.time()
+        started = float(started or now)
+        with self._lock:
+            bid = uuid.uuid4().hex[:10]
+            self.store.batches[bid] = Batch(id=bid, mode=mode, source=SOURCE_ACTIVE, total=1, dry_run=False, dry_pending=False,
+                                            owner=self.owner, kind=K_GENERATE, label=str(label or ""), state=B_CANCELLED,
+                                            stopped=True, created=started, finished=now)
+            jid = f"{time.strftime('%Y%m%d%H%M%S')}-{next(self._ids):03d}-{uuid.uuid4().hex[:6]}"
+            self.store.jobs.append(Job(id=jid, batch_id=bid, mode=mode, status=CANCELLED, owner=self.owner,
+                                       source={"kind": SOURCE_ACTIVE, "name": str(doc or "")}, error=error,
+                                       created=started, started=started, finished=now))
+            self.store.save()
+            return jid
 
     def recover(self) -> None:
         """At the start of the plugin ("nur Ergebnisse retten", 12.11.): a job that was at ComfyUI when the plugin ended is
@@ -992,6 +1064,9 @@ class QueueRunner:
                 with self._lock:
                     if b.state == B_CANCELLED:
                         break
+        elif spec.plan is not None:         # ↻ of a variant: the run's document, nothing taken from PhotoCraft now
+            items = [({"kind": SOURCE_ACTIVE, "name": spec.plan["doc"], "index": None, "size": list(spec.plan["size"])},
+                      None, "")]
         else:
             items = self._snapshot_items(b)
             if b.kind == K_GENERATE:        # ×n of a queued Generate: n jobs on the same picture (decision 22.11.)
@@ -1008,7 +1083,7 @@ class QueueRunner:
             run0 = int(getattr(req, "run_no", 0) or 0)
             if run0 and group.endswith(f" {run0}"):
                 group = group[: -len(f" {run0}")]
-            blank = req.mode in NO_PICTURE_MODES          # Text to image: the canvas size only, nothing stored
+            blank = not needs_picture(req.mode, req) or spec.plan is not None   # Text to image, ↻ of a variant: nothing stored
             for k, (src, pic, err) in enumerate(items):
                 jid = f"{time.strftime('%Y%m%d%H%M%S')}-{next(self._ids):03d}-{uuid.uuid4().hex[:6]}"
                 size = src.get("size") or [0, 0]
@@ -1017,7 +1092,10 @@ class QueueRunner:
                           client_id=getattr(self.bridge.comfy, "client_id", ""), workflow=b.workflow, source=src,
                           created=time.time(), mp=round(mp, 3), detail=float(getattr(req, "detail", 1.0)),
                           also_save=b.also_save)
-                if b.kind == K_GENERATE:
+                if spec.plan is not None:
+                    job.seed = (int(spec.plan["first_seed"]) + 7919 * int(spec.plan_k)) % (2**31)
+                    job.run_no, job.group = run0, str(getattr(req, "group_name", "") or "")
+                elif b.kind == K_GENERATE:
                     if base_seed is not None and int(base_seed) >= 0:      # a fixed seed: each copy its own, as with variants
                         job.seed = (int(base_seed) + 7919 * k) % (2**31)
                     if run0:
@@ -1072,7 +1150,7 @@ class QueueRunner:
                         return
                 with self._pc_lock:
                     if b.source == SOURCE_ACTIVE:
-                        shot["items"] = self._collect_active(b.mode)
+                        shot["items"] = self._collect_active(b.mode, self._requests.get(b.id))
                     else:
                         shot["items"] = self._collect_open(b)
             except Exception as e:
@@ -1095,7 +1173,7 @@ class QueueRunner:
             raise RuntimeError(shot["error"])
         return shot["items"]
 
-    def _collect_active(self, mode: str = "") -> list:
+    def _collect_active(self, mode: str = "", req=None) -> list:
         """A queued Generate: the document in front, exported like a run does (what is visible, flattened). The temporary
         files stay until the next run ends (Bridge.run cleans up): a run that is on may still need its own. Text to image
         takes only the canvas size (no picture: None with no error)."""
@@ -1107,7 +1185,7 @@ class QueueRunner:
                 return [({"kind": SOURCE_ACTIVE, "name": "", "index": None, "size": [0, 0]}, None,
                          "Open a document in PhotoCraft first.")]
             name = next((str(d.get("name") or "") for d in sess.get("documents") or [] if d.get("index") == idx), "")
-            if mode in NO_PICTURE_MODES:
+            if not needs_picture(mode, req):
                 info = pc.document()
                 size = [int(info.get("width") or 0), int(info.get("height") or 0)]
                 if not all(size):
@@ -1164,8 +1242,13 @@ class QueueRunner:
         if req0 is None:
             self._fail(job, "The settings of this batch are gone (PxC was restarted).", transient=False)
             return
+        with self._lock:
+            planned = self._plans.get(job.batch_id)
+        if planned is not None:
+            self._execute_plan(job, b, planned)
+            return
         try:
-            if job.mode in NO_PICTURE_MODES and not job.input_png:     # Text to image: only the canvas size counts
+            if not needs_picture(job.mode, req0) and not job.input_png:     # Text to image: only the canvas size counts
                 pic = Image.new("RGB", tuple(int(v) for v in job.source.get("size") or (0, 0)), "white")
             else:
                 with Image.open(job.input_png) as im:
@@ -1243,6 +1326,58 @@ class QueueRunner:
                 self._fail(job, msg, transient=is_transient(e), oom=is_oom(msg))
         finally:
             watch_stop.set()
+            try:
+                self.bridge._cleanup()
+            except Exception:
+                pass
+
+    def _execute_plan(self, job: Job, b: "Batch | None", planned: tuple) -> None:
+        """↻ of a variant (BatchSpec.plan): Bridge.process_plan makes it from the run's own picture and mask, then it is
+        placed like a queued Generate, only into the run's document at the run's size (else an error, user 28.11.)."""
+        plan, k = planned
+        comfy = self.bridge.comfy
+
+        def on_queued(pid, graph):
+            out_node = next((key for key, n in graph.items() if isinstance(n, dict)
+                             and str(n.get("_meta", {}).get("title", "")).startswith("pc:output")), "")
+            with self._lock:
+                job.prompt_id, job.out_node = str(pid), str(out_node)
+                self.store.save()
+                self._emit("queue-job", job.to_dict())
+
+        def progress(f, msg, phase="", phase_fraction=-1.0, elapsed=0.0, **kw):
+            self._emit("batch-step", (f, msg, phase, phase_fraction, elapsed))
+
+        tag = uuid.uuid4().hex[:8]
+        try:
+            with comfy.job_context(owner=self.owner, on_queued=on_queued, batch=None):
+                req, p, out = self.bridge.process_plan(plan, k, tag, progress)
+            job.seed = p.seed
+            job.written = str(getattr(self.bridge, "last_vgl", "") or "")
+            with self._lock:
+                cancelled = self._cancel_running
+            if cancelled:
+                raise Cancelled()
+            placed, paths, shown = self._deliver(job, b, req, p, out, tag, progress, tuple(plan["size"]))
+            with self._lock:
+                self._set(job, status=DONE, finished=time.time(), placed=placed, results=list(paths), error="")
+                self._plans.pop(job.batch_id, None)       # done: its ↻ is not needed any more
+                self._after_job(job, shown)
+        except Cancelled:
+            with self._lock:
+                self._set(job, status=CANCELLED, finished=time.time())
+                self._after_job(job, None)
+        except Exception as e:
+            with self._lock:
+                cancelled = self._cancel_running
+            if cancelled:
+                with self._lock:
+                    self._set(job, status=CANCELLED, finished=time.time())
+                    self._after_job(job, None)
+            else:
+                msg = str(e) or type(e).__name__
+                self._fail(job, msg, transient=is_transient(e), oom=is_oom(msg))
+        finally:
             try:
                 self.bridge._cleanup()
             except Exception:
@@ -1382,6 +1517,9 @@ class QueueRunner:
         try:
             new_doc = req.mode == "upscale" or (getattr(req, "gen_mp", 0) > 0 and getattr(req, "new_document", False))
             idx = self._find_open(name, index, size)
+            if idx is None and not new_doc and self.has_plan(job.batch_id):
+                from .bridge import BridgeError
+                raise BridgeError(PLAN_CHANGED)     # ↻ of a variant: its layer fits only the picture of its run
             if new_doc:
                 self.bridge._place(req, p, out, idx if idx is not None else 0, name, tag, progress)
                 return "document", ""
@@ -1395,10 +1533,12 @@ class QueueRunner:
                 # a queued Generate takes no history snapshot: the window's Undo hides its layer (docs/plan/generate-queue.md)
                 kept = getattr(self.bridge, "_scribble_layer", None)
                 self.bridge._scribble_layer = None          # the scribble layer of a direct run is not this job's
+                self.bridge._placing_plan = self.has_plan(job.batch_id)     # ↻ of a variant: the run's own mask
                 try:
                     res = self.bridge._place(req, p, out, idx, name, tag, progress) or {}
                 finally:
                     self.bridge._scribble_layer = kept
+                    self.bridge._placing_plan = False
                 layers = list(res.get("layers") or [])
                 top = res.get("group") or (layers[0] if layers else None)
                 if top is not None:

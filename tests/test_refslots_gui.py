@@ -67,7 +67,7 @@ def main():
         assert not app.refslots.items and ("no picture" in app.lbl_refmsg["text"] or "Windows" in app.lbl_refmsg["text"] or "wl-clipboard" in app.lbl_refmsg["text"])
         clipboard.read_image = lambda hwnd=0: img
         app._refs_paste()
-        assert len(app.refslots.items) == 1 and app.lbl_refnames["text"] == "Type @ in the prompt to pick a reference image, e.g. “Place the bag from @ on the table.”"   # user 23.11.
+        assert len(app.refslots.items) == 1 and not app.lbl_refnames.winfo_manager()   # no @ tip under the slots any more (user 28.11.): it is the prompt tip
         assert app._refs_ctrl_v() == "break" and len(app.refslots.items) == 2
         for _ in range(6):
             app._refs_ctrl_v()
@@ -416,7 +416,7 @@ def main():
     # BBOX: a Flux 3 Multi Image Edit switch; the request carries it only while it is ticked and the function is the right one
     pick("flux3", "multi_edit")
     assert not app.cb_bbox.winfo_manager()           # the tick is the tab "Insert reference" now (user 7.11.)
-    assert app._request().bbox is False and app._hint_text == ""      # no tip under the prompt: the @ tip under the slots (user 23.11.)
+    assert app._request().bbox is False and app._hint_text == gui.models.MULTI_EDIT_TIP      # the @ tip under the prompt (user 28.11.)
     assert not hasattr(app, "lbl_refbbox")          # no tip under the slots any more (user 3.11.)
     assert app.refslots.max_refs == 3 and app.lbl_refs["text"] == "Reference images (max. 3)"      # Flux 3 with BBOX off: its usual three
     app.v_edtab.set("bbox")                         # a click on the tab (the stubbed Tk has no invoke): it sets the mode and the tick

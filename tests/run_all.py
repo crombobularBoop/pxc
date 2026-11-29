@@ -32,7 +32,14 @@ CI_SKIP = {
     "test_cancel_all.py": "queue row buttons 2 px wider with the Fedora/Arch fonts",
     "test_ui_tweaks_16_11.py": "progress bar exactly half the button height, odd heights there",
     "test_atpick.py": "the Arch container cannot allocate a font",
+    # the README is changed on pxc through the API between releases (user 25.11.), but pxc keeps the tests of its last
+    # release: these pin the README text, so every such change turned the matrix red (user 29.11.: "den roten test auf dem
+    # public release wegbekommen"); they run here before every export
+    "test_readme_links.py": "pins the README text, which pxc changes between releases",
+    "test_readme_downloads.py": "pins the README text, which pxc changes between releases",
+    "test_readme_version.py": "pins the README text, which pxc changes between releases",
 }
+CI_RETRIES = 1      # GitHub only: a red file runs once more; the window tests sometimes miss a timing there (1.1.1: 1 of 10 jobs)
 
 
 def ci_skipped(files: list[Path], env=os.environ) -> tuple[list[Path], list[str]]:
@@ -49,7 +56,17 @@ def child_env(home: str) -> dict:
     return {**os.environ, "PYTHONIOENCODING": "utf-8", "PCCOMFY_NO_TIPS": "1", "PCCOMFY_NO_WATCH": "1", "PCCOMFY_NO_UPDATE_CHECK": "1", "PCCOMFY_HOME": home}
 
 
-def run_one(p: Path) -> tuple[Path, bool, str, float]:
+def run_one(p: Path, env=os.environ) -> tuple[Path, bool, str, float]:
+    """One file; on GitHub a red file runs again up to CI_RETRIES times and counts as green when a later run is."""
+    tries = 1 + (CI_RETRIES if env.get("GITHUB_ACTIONS") == "true" else 0)
+    for n in range(tries):
+        p, ok, out, secs = run_once(p)
+        if ok:
+            return p, ok, (f"(green in try {n + 1})\n" if n else "") + out, secs
+    return p, ok, out, secs
+
+
+def run_once(p: Path) -> tuple[Path, bool, str, float]:
     t0 = time.monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="pccomfy-test-home-") as home:
@@ -99,6 +116,7 @@ TAGS = {       # the topic tags of the first line "# tags: a, b" of every test f
     "prompt": "the prompt field, the prompt writer, custom prompts",
     "styles": "styles.json, the style picker and the styles overview",
     "mask": "selection, layer masks, feather, mask density, BBOX",
+    "pick": "Pick object: the SAM 3 click window and its selection",
     "save": "Save image",
     "t2i": "Text to image", "edit": "Edit canvas", "multiedit": "Multi image edit and reference slots",
     "fill": "Fill selection", "expand": "Expand", "remove": "Remove", "upscale": "Upscale", "refine": "Refine",
@@ -112,16 +130,16 @@ TAGS = {       # the topic tags of the first line "# tags: a, b" of every test f
 
 MODULE_TAGS = {   # every module of pccomfy/ and the tags of the tests that cover it (--changed; test_test_tags checks it, 24.11.)
     "__init__": ["tools"], "__main__": ["release", "photocraft"], "appinfo": ["release"], "appname": ["release"],
-    "atpick": ["prompt", "multiedit"], "bridge": ["workflows", "photocraft", "queue"], "bridge_tools": ["mask", "multiedit", "prompt"],
+    "atpick": ["prompt", "multiedit"], "bridge": ["workflows", "photocraft", "queue"], "bridge_tools": ["mask", "multiedit", "prompt", "pick"],
     "clipboard": ["photocraft"], "comfy": ["comfy", "queue"], "comfyaddr": ["comfy"], "comfydir": ["comfy", "linux"],
     "config": ["start", "settings"], "custom_prompts": ["prompt"], "downloads": ["models"], "fillmask": ["mask", "fill"],
     "fonts": ["window"], "gui": ["window"], "gui_batch": ["queue"], "gui_common": ["window"], "gui_lora": ["window", "workflows"],
-    "gui_modes": ["window", "start"], "gui_prompt": ["prompt", "styles"], "gui_queuewin": ["queue"], "gui_run": ["queue", "undo"],
+    "gui_modes": ["window", "start"], "gui_pick": ["pick", "window"], "gui_prompt": ["prompt", "styles"], "gui_queuewin": ["queue"], "gui_run": ["queue", "undo"],
     "gui_state": ["window", "comfy"], "gui_theme": ["window"], "gui_tips": ["window"], "history": ["queue", "undo"],
     "hostos": ["linux", "save"], "icons": ["window"], "imaging": ["mask", "photocraft"], "inventory": ["models", "settings"],
     "jobqueue": ["queue"], "launcher": ["release", "photocraft"], "linkpicker": ["settings"], "listpopup": ["settings", "window"],
     "manifest": ["models"], "models": ["models", "start"], "namematch": ["settings"], "photocraft": ["photocraft"],
-    "popmenu": ["window"], "portowner": ["photocraft"], "refslots": ["multiedit"], "savefile": ["save"], "scribble": ["sketch"],
+    "popmenu": ["window"], "portowner": ["photocraft"], "refslots": ["multiedit"], "sampick": ["pick", "mask"], "savefile": ["save"], "scribble": ["sketch"],
     "spacing": ["window"], "startlog": ["window"], "sthead": ["settings"], "stylegrid": ["styles"], "styles": ["styles"],
     "testguard": ["tools"], "tips": ["window"], "ui_downloads": ["settings", "models"], "ui_other_settings": ["settings", "comfy"],
     "ui_settings": ["settings"], "ui_settings_data": ["settings", "models"], "ui_update": ["release"], "uiscale": ["window", "linux"],

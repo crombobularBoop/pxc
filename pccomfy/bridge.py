@@ -180,6 +180,8 @@ class Request:
     #                                      ("[seam fix]" on top, "[raw]" hidden below it; imaging.seam_correct)
     seam_fixed: bool = False             # the same correction always on (Fibo, user 29.10.): one corrected layer, no A/B
     sampler_override: dict = field(default_factory=dict)   # {"steps": .., "cfg": .., "denoise": .., "sampler": .., "scheduler": ..} typed over the workflow's sampler
+    start_denoise: float = 1.0           # Text to image: below 1.0 the whole picture is the start (image to image; user 26.11.,
+    #                                      issue pxc #2, docs/plan/image-to-image.md); 1.0 = an empty latent, as always
     variant: str = ""                    # the file of a known model variant the run uses (pccomfy/variants.py, set by the window)
     doc_tag: str = ""                    # Upscale: model and options in the new document's name ("Flux3Klein x1.5 SeedVR2")
     label: str = ""                      # added to the layer names (a comparison run: "res 1024")
@@ -373,6 +375,25 @@ def soft_layer_mask(req: "Request", wf_paths: list, mask: "Image.Image", region:
         return imaging.auto_feather(mask.crop(region.pil()), radius)
     # the same soft mask the model got: the result blends exactly where the model blended it
     return imaging.prepare_mask(mask.crop(region.pil()), req.mask_grow, req.mask_blur)
+
+
+NO_START_IMAGE = "Image to image needs a picture: open one in PhotoCraft, or set Denoise to 1.0."
+NO_START_GRAPH = "This workflow cannot start from a picture (no sampler with a latent input): set Denoise to 1.0."
+
+
+def starts_from_image(req: "Request") -> bool:
+    """Text to image with Denoise below 1.0: the picture is the start (image to image, user 26.11.)."""
+    try:
+        return req.mode == "txt2img" and float(req.start_denoise) < 1.0 - 1e-6
+    except (TypeError, ValueError):
+        return False
+
+
+def gp_batch(p) -> int:
+    try:
+        return max(1, int(getattr(p, "batch", 1) or 1))
+    except (TypeError, ValueError):
+        return 1
 
 
 def is_editor(wf_paths: list) -> bool:
@@ -665,6 +686,9 @@ class Bridge(BridgeToolsMixin):
         # "t0", "t1"}; the queue window shows a row for each, and its ✕ on a waiting one skips that variant (skip_variant)
         self.seq_rows: list[dict] = []
         self._seq_written = ""   # what the writer wrote for variant 1: the later variants take it (user 24.11.: "nur 1x")
+        # variant 1's selection state for the later ones (Fill, Remove, Expand ×n, user 28.11.): its result is placed by then,
+        # Expand's empty area is covered and its selection gone: {"has_sel", "keep", "named"}
+        self._seq_take: dict | None = None
         self.pc = pc
         self.comfy = comfy
         try:     # the connection log (comfy.ComfyUI._log) lives next to runs.jsonl
@@ -745,6 +769,8 @@ class Bridge(BridgeToolsMixin):
         progress = progress or (lambda f, m, **kw: None)
         self._cancel.clear()
         req, p, tag = self.begin(req)
+        self._plan_take, self._plan_written, self.last_plan = None, "", None
+        first_seed, n = p.seed, max(1, int(req.variants or 1))
         try:
             if (req.mode in SCALE_MODES or req.one_by_one) and int(req.variants) > 1:
                 return self._run_sequence(req, p, tag, progress)
@@ -752,7 +778,39 @@ class Bridge(BridgeToolsMixin):
         except PhotoCraftError as e:
             raise BridgeError(str(e)) from None
         finally:
+            self.last_plan = self._make_plan(first_seed, n)
             self._cleanup()
+
+    def _make_plan(self, first_seed, n: int) -> dict | None:
+        """What ↻ needs to make one variant of the run that just ended again (user 28.11.): the request, the params and the
+        planned job (picture, mask, scribble, Expand area, region, canvas) the run took from PhotoCraft, its document and
+        canvas size, the first seed and the text the writer wrote. None when the run took nothing (an error before)."""
+        take = getattr(self, "_plan_take", None)
+        self._plan_take = None
+        if take is None:
+            return None
+        req, p, job = take
+        try:
+            size = tuple(int(v) for v in job.canvas)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        written = getattr(self, "_plan_written", "") or getattr(self, "last_vgl", "") or ""
+        return {"req": req, "p": p, "job": job, "doc": str(getattr(job, "orig_name", "") or ""), "size": size,
+                "first_seed": int(first_seed if first_seed is not None else p.seed), "n": max(1, int(n)), "written": written}
+
+    def process_plan(self, plan: dict, k: int, tag: str, progress: Progress | None = None):
+        """Variant k (from 0) of a run that ended, from its plan (_make_plan), ComfyUI only: its own seed (first + 7919 * k,
+        as _run_sequence gives it), the picture, mask and scribble of that run, the text its writer wrote. Placing is up to
+        the caller (the queue, jobqueue.QueueRunner). Returns (request, params, Processed)."""
+        req = dataclasses.replace(plan["req"], variants=1)
+        p = dataclasses.replace(plan["p"], seed=(int(plan["first_seed"]) + 7919 * int(k)) % (2**31), batch=1)
+        self._retry_written = str(plan.get("written") or "")
+        self._variant_no = (int(k) + 1, int(plan["n"])) if int(plan["n"]) > 1 else None
+        try:
+            return req, p, self.process_image(req, p, plan["job"].src, tag=tag, progress=progress, job=plan["job"])
+        finally:
+            self._retry_written = ""
+            self._variant_no = None
 
     def begin(self, req: Request) -> tuple[Request, workflows.GenParams, str]:
         """A run starts: the request checked and made ready (Remove as Fill, the prompt without the placeholder, a seed, the
@@ -813,6 +871,7 @@ class Bridge(BridgeToolsMixin):
         orig_name = sess["documents"][sess["active"]]["name"] if sess.get("active") is not None else ""
         self._seq_src = None
         self._seq_written = ""
+        self._seq_take = None
         rows = self.seq_rows = [{"status": "waiting", "t0": None, "t1": None} for _ in range(n)]
         results: list[dict] = []
         layers: list = []          # newest first (the top of the stack)
@@ -853,6 +912,7 @@ class Bridge(BridgeToolsMixin):
                 rows[v].update(status="done", t1=time.time())
                 if not self._seq_written:
                     self._seq_written = self.last_vgl or ""
+                    self._plan_written = self._seq_written
                 results.append(res)
                 if v and layers and res["layers"]:
                     self._try("layer.hideLayers", {"layer": layers[0]})    # the new result is the visible one on top
@@ -860,6 +920,7 @@ class Bridge(BridgeToolsMixin):
         finally:
             self._seq_src = None
             self._seq_written = ""
+            self._seq_take = None
             self._variant_no = None
             for r in rows:                  # an error ended the run: what had not started does not start any more
                 if r["status"] == "waiting":
@@ -867,6 +928,8 @@ class Bridge(BridgeToolsMixin):
             group = None
             if len(layers) > 1 and req.mode != "upscale":        # Upscale: new documents, nothing to group
                 group = self._group(layers, req.group_name or f"AI {req.mode} variants")
+            if req.mode == "outpaint" and getattr(self, "_last_expand", None) and layers:     # Expand again hides all of them, not the last one
+                self._last_expand = dict(self._last_expand, layers=list(layers))
         last = results[-1] if results else {}
         out = dict(last, seed=first_seed, layers=layers, group=group)
         if req.mode == "upscale":
@@ -1044,6 +1107,8 @@ class Bridge(BridgeToolsMixin):
         lock = self._pc_lock()
         with lock:
             req, p, job = self._run_take(req, p, tag, progress, seq)
+        if not seq or getattr(self, "_plan_take", None) is None:     # ↻ later: the first variant that took its picture
+            self._plan_take = (req, p, job)
         out = self.process_image(req, p, job.src, tag=tag, progress=progress, job=job)
         with lock:
             return self._place(req, p, out, job.orig, job.orig_name, tag, progress, seq)
@@ -1074,21 +1139,28 @@ class Bridge(BridgeToolsMixin):
         if req.mode in ("edit", "txt2img") and doc.get("hasSelection") and not box_sel:
             pc.execute("select.all")     # these work on the whole picture: show it (the selection is then the whole canvas)
 
+        later = bool(seq and seq[0] and getattr(self, "_seq_take", None) is not None)    # variant 2 and later of Fill, Remove, Expand ×n
         keep = None  # outpaint: where the original image lies in the extended canvas
-        if req.mode == "outpaint":
+        if req.mode == "outpaint" and later:
+            keep = self._seq_take["keep"]          # variant 1's result covers the empty area now
+        elif req.mode == "outpaint":
             progress(0.02, "Finding the empty canvas area", phase="prepare")
             keep = self._select_new_area(req, orig, tag)
             doc = pc.document()
 
         W, H = doc["width"], doc["height"]
         has_sel = bool(doc.get("hasSelection")) and req.mode not in ("edit", "txt2img", "refine", "upscale")   # these work on the whole canvas, a selection is ignored (Refine since 1.11., Upscale since 6.11., user)
+        if later:
+            has_sel = self._seq_take["has_sel"]
+        elif seq and req.mode in ("inpaint", "outpaint"):
+            self._seq_take = {"has_sel": has_sel, "keep": keep, "named": None}
         if req.mode == "inpaint" and not has_sel:
             raise BridgeError(QUICK_MASK_NO_SELECTION if quick else NO_SELECTION)
         wf_paths = workflows.resolve(req.workflow) if req.workflow else [None]
         editor = self._check_mode(req, p, wf_paths)
 
         src = mask = found = None
-        if req.mode != "txt2img" or has_sel:
+        if req.mode != "txt2img" or has_sel or starts_from_image(req):
             if seq and seq[0] and self._seq_src is not None:
                 src, mask = self._seq_src[:2]  # variant 2 and later: the picture of variant 1, not one with its result in it
             else:
@@ -1248,6 +1320,13 @@ class Bridge(BridgeToolsMixin):
             # an instruction editor (Qwen) as text-to-image: it needs a picture, an empty white canvas of the result's size,
             # not the document (it would copy things from it)
             image_name = self.comfy.upload_image(Image.new("RGB", (gw, gh), "white"), f"pcc-{tag}-image.png")
+        start_name = None
+        if starts_from_image(req) and src is not None:
+            # image to image: the whole picture, at the size the model draws, is the start (user 26.11.)
+            first = imaging.to_rgb(src.crop(region.pil())).resize((gw, gh), Image.LANCZOS)
+            start_name = self.comfy.upload_image(first, f"pcc-{tag}-start.png")
+        elif starts_from_image(req):
+            raise BridgeError(NO_START_IMAGE)
         crop_full = crop_plain = None
         if req.mode != "txt2img":
             crop_full = src.crop(region.pil())
@@ -1256,7 +1335,13 @@ class Bridge(BridgeToolsMixin):
             if marked:
                 crop = imaging.mark_outline(crop, mask.crop(region.pil()).resize((gw, gh), Image.NEAREST), outline_width(gw, gh))
             image_name = self.comfy.upload_image(crop, f"pcc-{tag}-image.png")
-        named = self._remove_named(req, crop, mask.crop(region.pil()), progress) if (removal and req.remove_style) else ""
+        take = getattr(self, "_seq_take", None)
+        if removal and req.remove_style and take is not None and take.get("named") is not None:
+            named = take["named"]       # Remove ×n: variant 1 named the object, the others take it
+        else:
+            named = self._remove_named(req, crop, mask.crop(region.pil()), progress) if (removal and req.remove_style) else ""
+            if take is not None and removal and req.remove_style:
+                take["named"] = named
         ref_name = None
         if req.refs:
             mult = max(workflows.size_multiple(workflows.load_template(w)) for w in wf_paths if w)
@@ -1300,13 +1385,15 @@ class Bridge(BridgeToolsMixin):
                     gp = dataclasses.replace(gp, seed=(gp.seed + 7919 * attempt) % (2**31),
                                              prompt=named or remove_prompt(mask.crop(region.pil()), attempt, req.remove_target))
                     p.seed = gp.seed
-                graph, out_node = self._graph(req, gp, image_name, mask_name, wf, ref_name, force_plain=marked and not (fill and req.enhance and prompt_phase_nodes(workflows.load_template(wf))), layout=layout)
+                graph, out_node = self._graph(req, gp, image_name, mask_name, wf, ref_name, start_name=start_name, force_plain=marked and not (fill and req.enhance and prompt_phase_nodes(workflows.load_template(wf))), layout=layout)
                 wkey = workflows.writer_key(graph, getattr(self.comfy, "upload_hashes", None)) if req.enhance else ""
                 kept = self._written.get(wkey) if wkey else None
                 if kept is None and wkey and (getattr(self, "_variant_no", None) or (1, 1))[0] > 1 and getattr(self, "_seq_written", ""):
                     # variant 2 and later of ×n (user 24.11.: "es soll nur 1x geschrieben werden"): the text variant 1's writer
                     # wrote, even when the key missed (the window test of 24.11. wrote three times)
                     kept = self._seq_written
+                if kept is None and wkey and getattr(self, "_retry_written", ""):
+                    kept = self._retry_written      # ↻ of a variant (user 28.11.): the text of its run, no new writing
                 if kept is not None:          # written before for the same key: no writing again (user 20.11.)
                     graph = workflows.use_written(graph, kept)
                 self._save_graph(graph)
@@ -1449,6 +1536,10 @@ class Bridge(BridgeToolsMixin):
             layer_mask = imaging.box_margin_mask(bbox, (W, H), BBOX_MARGIN, req.feather_pct).crop(region.pil())
         elif lm_mode == "soft":
             layer_mask = soft_layer_mask(req, wf_paths, mask, region, bbox)
+        elif lm_mode == "selection" and getattr(self, "_placing_plan", False) and mask is not None:
+            # ↻ of a variant (user 28.11.): the selection in the document may be another one by now; the hard edge comes
+            # from the run's own mask
+            lm_mode, layer_mask = "soft", mask.crop(region.pil()).point(lambda v: 255 if v >= 128 else 0)
         place = region      # where the layers go: the crop, or the whole canvas for Scribble on photo
         if found is not None:   # the layer is the whole canvas with the crop in it; the mask fades out to the crop's sides
             place, lm_mode = imaging.Box(0, 0, W, H), "soft"
@@ -1588,7 +1679,7 @@ class Bridge(BridgeToolsMixin):
         return tpl
 
     def _graph(self, req: Request, p, image_name, mask_name, wf: str | None = None, ref_name: "str | list[str] | None" = None,
-               force_plain: bool = False, layout: tuple | None = None):
+               force_plain: bool = False, layout: tuple | None = None, start_name: str | None = None):
         if wf:
             tpl = workflows.load_template(wf)
             suffix = ""
@@ -1649,6 +1740,9 @@ class Bridge(BridgeToolsMixin):
                 nid = workflows.main_sampler(graph)        # a fixed sigma schedule (Qwen Turbo), only at full denoise
                 if nid is not None:
                     variants.use_manual_sigmas(graph, nid, sigmas)
+            if start_name:     # image to image (user 26.11.): after the sigma schedule, which it then cuts to the denoise
+                if not workflows.start_from_image(graph, start_name, req.start_denoise, batch=int(gp_batch(p))):
+                    raise BridgeError(NO_START_GRAPH)
             workflows.set_writer_seed(graph, p.writer_seed if p.writer_seed is not None and p.writer_seed >= 0 else 0)
             return graph, out
         if not p.checkpoint:
@@ -1671,7 +1765,7 @@ class Bridge(BridgeToolsMixin):
             rec = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "version": __version__, "mode": ("remove" if req.remove else req.mode), "attempt": attempt,
                    "workflow": Path(wf).name if wf else "builtin", "seed": gp.seed, "writer_seed": gp.writer_seed, "size": [gp.width, gp.height],
                    "turbo": req.turbo, "enhance": req.enhance, "layer_mask": req.layer_mask, "base_res": req.base_res,
-                   "native": req.native, "native_mp": req.native_mp, "gen_mp": req.gen_mp, "new_document": req.new_document,
+                   "native": req.native, "native_mp": req.native_mp, "start_denoise": req.start_denoise, "gen_mp": req.gen_mp, "new_document": req.new_document,
                    "ref_native": req.ref_native, "ref_mp": req.ref_mp, "ref_side": req.ref_side,
                    "context": req.context, "sampler": req.sampler_override, "variant": req.variant, "prompt": (gp.prompt or "")[:600]}
             f.write_text("\n".join(old + [json.dumps(rec, ensure_ascii=False)]) + "\n", encoding="utf-8")
@@ -1766,7 +1860,17 @@ class Bridge(BridgeToolsMixin):
         layers0 = [l for l in doc0.get("layers", []) if isinstance(l, dict)]
         # skip_top: the picture without the top layer (Scribble on photo compares it with the visible one)
         hidden_at = [i for i, l in enumerate(layers0) if layer_visible(l) is False or (skip_top and i == 0)]
-        pc.execute("image.duplicate", {"name": f"pccomfy-{tag}", "mergedOnly": not hidden_at})
+        # PhotoCraft 0.24 starts the duplicate without a selection (issue pxc #5): the selection goes along as a channel
+        # (alpha channels are copied) and is loaded in the copy only when the copy has none; 0.23.1 keeps it as before
+        chan = f"pccomfy-sel-{tag}" if need_mask and doc0.get("hasSelection") else None
+        if chan:
+            pc.execute("select.saveSelection", {"name": chan})
+        try:
+            self._duplicate_with_selection(orig, tag, chan, merged=not hidden_at)
+        except Exception:
+            if chan:
+                self._try("channel.delete", {"channel": chan})
+            raise
         try:
             if hidden_at:
                 dup = [l for l in pc.document().get("layers", []) if isinstance(l, dict)]
@@ -1796,7 +1900,38 @@ class Bridge(BridgeToolsMixin):
         finally:
             pc.close_active()
             pc.activate(orig)
+            if chan:
+                self._try("channel.delete", {"channel": chan})
         return src, mask
+
+    def _duplicate_with_selection(self, orig: int, tag: str, chan: str | None, merged: bool) -> None:
+        """image.duplicate; with `chan` (the selection saved as a channel in `orig`) the copy has the selection afterwards.
+        PhotoCraft 0.24's copy starts without one: it is loaded from the channel. Should the flat copy (mergedOnly) not
+        carry the channel, the full copy does, flattened."""
+        pc = self.pc
+        pc.execute("image.duplicate", {"name": f"pccomfy-{tag}", "mergedOnly": merged})
+        if not chan or pc.document().get("hasSelection"):
+            return
+        try:
+            pc.execute("select.loadSelection", {"channel": chan})
+            return
+        except PhotoCraftError:
+            if not merged:
+                pc.close_active()
+                pc.activate(orig)
+                raise BridgeError("PhotoCraft lost the selection in the copy of the picture. Please report this "
+                                  "(PhotoCraft version, function).") from None
+        pc.close_active()       # the flat copy has no channels: the full copy, flattened
+        pc.activate(orig)
+        pc.execute("image.duplicate", {"name": f"pccomfy-{tag}", "mergedOnly": False})
+        self._try("layer.flattenImage")
+        try:
+            pc.execute("select.loadSelection", {"channel": chan})
+        except PhotoCraftError:
+            pc.close_active()
+            pc.activate(orig)
+            raise BridgeError("PhotoCraft lost the selection in the copy of the picture. Please report this "
+                              "(PhotoCraft version, function).") from None
 
     def _place_png(self, orig: int, im: Image.Image, region: imaging.Box, tag: str, suffix: str) -> int:
         """Image → a new layer in document `orig`, its top left corner at the region's: save PNG, open it, copy its layer

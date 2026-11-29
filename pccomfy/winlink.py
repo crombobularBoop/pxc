@@ -273,6 +273,29 @@ def link(root, api=None) -> bool:
         return False
 
 
+def lift_owned_above(win, root, api=None) -> str:
+    """The settings window is owned by the plugin window, but when the watchdog lifted the plugin above PhotoCraft
+    (lift_above_owner), the settings window stayed where it was and lay under PhotoCraft (user 29.11.: "settings window is
+    moving behind photocraft some times"). This puts `win` directly above `root`'s window, without activating it.
+    "" = nothing to do (above already, hidden, not owned by root, not Windows); otherwise the step that was taken."""
+    if not available() and api is None:
+        return ""
+    try:
+        api = api or Win32Api()
+        top, own = api.toplevel(root), api.toplevel(win)
+        if not top or not own or api.owner_of(own) != top or not api.state_of(own)[0] or api.above(own, top) is not False:
+            return ""
+        prev, topmost = api.window_above(top)
+        if prev and prev != own and not topmost:
+            api.place_below(own, prev)
+            if api.above(own, top):
+                return "settings lifted above the plugin"
+        api.bring_to_top(own)
+        return "settings lifted above the plugin (top)" if api.above(own, top) else "lifting the settings failed"
+    except Exception:
+        return ""
+
+
 def lift_above_owner(root, api=None) -> str:
     """An owned window lies above its owner, but Windows sorts it there only when the owner's z-order changes next. Tied to
     PhotoCraft while PhotoCraft has the focus, the window stayed under it until PhotoCraft was minimised and restored (user
@@ -506,6 +529,12 @@ def guard_menus(root, state: dict, ui: float = 1.0, api=None) -> dict:
         owner = api.owner_of(top) if top else 0
         if not top or not owner:
             return state
+        # PhotoCraft minimised: wait. A click on its own minimise button lies in the menu band and hid the window; with
+        # PhotoCraft gone the pointer was "outside PhotoCraft" and the rule showed the window again over the desktop (user
+        # 29.11., measured: 70 ms after the minimise). It stays as it is until PhotoCraft is back, then the rule runs on.
+        # The X11 api has no state_of: unchanged there.
+        if hasattr(api, "state_of") and api.state_of(owner)[1]:
+            return {**state, "l": api.key_down(0x01)}
         new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B), api.rect(owner), api.rect(top), ui)
         if new["hidden"] != bool(state.get("hidden")):
             api.show(top, not new["hidden"])

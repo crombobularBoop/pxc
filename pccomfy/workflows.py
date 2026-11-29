@@ -763,6 +763,59 @@ def sampler_values(graph: dict) -> dict:
     return out
 
 
+SAMPLERS_CUSTOM = ("SamplerCustomAdvanced", "SamplerCustom")
+
+
+def _decode_vae(graph: dict, sampler_id: str):
+    """The VAE link of the VAEDecode that turns this sampler's result into the picture (None when there is none)."""
+    for n in graph.values():
+        if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeTiled"):
+            inp = n.get("inputs", {})
+            if isinstance(inp.get("samples"), list) and str(inp["samples"][0]) == str(sampler_id) and isinstance(inp.get("vae"), list):
+                return list(inp["vae"])
+    return None
+
+
+def start_from_image(graph: dict, image_name: str, denoise: float, batch: int = 1) -> bool:
+    """Image to image (user 26.11., docs/plan/image-to-image.md): the main sampler starts from ``image_name`` (uploaded at
+    the size the model draws), encoded with the VAE that decodes its result, instead of the empty latent; it runs at
+    ``denoise``. A KSampler gets the value directly; a SamplerCustom(Advanced) (Flux 2 Klein, a fixed sigma schedule)
+    keeps its schedule and runs only its last part (SplitSigmasDenoise). In place; False (graph unchanged) when the
+    workflow has no such sampler or no VAEDecode after it."""
+    denoise = max(0.0, min(1.0, float(denoise)))
+    sid = main_sampler(graph)
+    if sid is None:
+        ids = [nid for nid, n in graph.items() if isinstance(n, dict) and n.get("class_type") in SAMPLERS_CUSTOM]
+        sid = next((nid for nid in reversed(ids) if _decode_vae(graph, nid)), None)
+    if sid is None or not isinstance(graph[sid].get("inputs", {}).get("latent_image"), list):
+        return False
+    vae = _decode_vae(graph, sid)
+    if vae is None:
+        return False
+    node = graph[sid]
+    inp = node["inputs"]
+    if node["class_type"] in SAMPLERS_CUSTOM and not isinstance(inp.get("sigmas"), list):
+        return False
+    load, enc = f"{sid}_pci2i_load", f"{sid}_pci2i_enc"
+    graph[load] = {"class_type": "LoadImage", "inputs": {"image": image_name}, "_meta": {"title": "Start picture (image to image)"}}
+    graph[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [load, 0], "vae": vae}, "_meta": {"title": "Start latent"}}
+    latent = [enc, 0]
+    if batch > 1:
+        rep = f"{sid}_pci2i_rep"
+        graph[rep] = {"class_type": "RepeatLatentBatch", "inputs": {"samples": latent, "amount": int(batch)},
+                      "_meta": {"title": "Start latent (variants)"}}
+        latent = [rep, 0]
+    inp["latent_image"] = latent
+    if node["class_type"] in SAMPLERS_CUSTOM:
+        split = f"{sid}_pci2i_split"
+        graph[split] = {"class_type": "SplitSigmasDenoise", "inputs": {"sigmas": inp["sigmas"], "denoise": denoise},
+                        "_meta": {"title": "Denoise (image to image)"}}
+        inp["sigmas"] = [split, 1]          # low_sigmas: the last part of the schedule
+    else:
+        inp["denoise"] = denoise
+    return True
+
+
 FLUX2_SCHEDULER = "Flux2Scheduler"      # what a Flux 2 Klein workflow runs when no other scheduler is picked
 
 

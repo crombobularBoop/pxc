@@ -163,6 +163,48 @@ assert winlink.set_long_function(user64, ctypes, wt) is f64 and f64.restype is c
 user32bit = SimpleNamespace(SetWindowLongW=f32)                                # no SetWindowLongPtrW at all
 assert winlink.set_long_function(user32bit, ctypes, wt) is f32
 assert f32.restype is ctypes.c_long and f32.argtypes[2] is ctypes.c_long
+
+# the menu guard waits while PhotoCraft is minimised (user 29.11.: PhotoCraft's own minimise button lies in the menu band;
+# the guard hid PxC on that click and showed it again 70 ms later over the desktop, because the pointer was no longer
+# "in PhotoCraft")
+class GuardFake:
+    def __init__(self):
+        self.cur, self.button, self.minimised, self.shown = (2000, 10), False, False, []
+
+    def toplevel(self, root):
+        return 7
+
+    def owner_of(self, h):
+        return 1
+
+    def rect(self, h):
+        return (0, 0, 2200, 1200) if h == 1 else (100, 190, 440, 430)
+
+    def cursor(self):
+        return self.cur
+
+    def key_down(self, vk):
+        return self.button if vk == 0x01 else False
+
+    def state_of(self, h):
+        return True, self.minimised
+
+    def show(self, h, visible):
+        self.shown.append(visible)
+
+
+g = GuardFake()
+st = winlink.guard_menus(object(), {}, 1.0, api=g)
+g.button = True                                                     # click on PhotoCraft's minimise button (top right)
+st = winlink.guard_menus(object(), st, 1.0, api=g)
+assert st["hidden"] and g.shown == [False]
+g.button, g.minimised, g.cur = False, True, (2000, 1300)            # PhotoCraft minimised, pointer over the taskbar
+for _ in range(3):
+    st = winlink.guard_menus(object(), st, 1.0, api=g)
+assert st["hidden"] and g.shown == [False], f"PxC shown while PhotoCraft is minimised: {g.shown}"
+g.minimised = False                                                 # restored from the taskbar: the rule runs on
+st = winlink.guard_menus(object(), st, 1.0, api=g)
+assert not st["hidden"] and g.shown == [False, True]
 print("winlink ok")
 
 

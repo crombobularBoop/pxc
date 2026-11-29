@@ -1,6 +1,6 @@
 [project]
 name = "pccomfy"
-version = "1.1.1"
+version = "1.2.0"
 description = "PxC: ComfyUI generations inside PhotoCraft (generative fill, outpaint, img2img and txt2img as layers)"
 requires-python = ">=3.10"
 dependencies = ["pillow>=12.3", "numpy>=2.2", "tomli>=2; python_version < '3.11'"]     # the same lower bounds as requirements.txt

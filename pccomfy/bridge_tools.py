@@ -1,6 +1,6 @@
 """The jobs of the Bridge beside a run (moved out of bridge.py unchanged, tempo plan S3, 24.11.): the feather preview in
-Quick Mask mode, the cut-out of the background (reference slots and the scissors in the footer) and the descriptions by the
-text model (LLM button, Describe, the slot tools). Bridge inherits them from BridgeToolsMixin.
+Quick Mask mode, the cut-out of the background (reference slots and the scissors in the footer), Pick object (SAM 3 click
+window, 25.11.) and the descriptions by the text model (LLM button, Describe, the slot tools). Bridge inherits them from BridgeToolsMixin.
 
 The names of bridge.py these methods use are imported at the end of this file: bridge.py imports this module just before its
 class Bridge, so the class must already stand here when that happens (the methods look the names up only when they run)."""
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import imaging, models, refslots, workflows
+from . import imaging, models, refslots, sampick, workflows
 from .comfy import ComfyUI
 from .photocraft import PhotoCraft, PhotoCraftError
 
@@ -219,6 +219,101 @@ class BridgeToolsMixin:
             raise BridgeError(str(e)) from None
         finally:
             self._cleanup()
+
+    # ---------- Pick object (SAM 3 click window, user 25.11.) ----------
+
+    def pick_open(self, ckpt: str = sampick.SAM3_FILE) -> dict:
+        """Opens a pick: the visible picture of the active document (with a selection only its box, grown by
+        sampick.CONTEXT, choice 25.11.), scaled to sampick.MAX_SIDE, uploaded once. Returns {"image": the picture the
+        window shows, "region": where it lies in the document, "selection": bool}. pick_masks and pick_use work on it."""
+        self._pick = None
+        pc = self.pc.connect()
+        sess = pc.session()
+        orig = sess.get("active")
+        if orig is None:
+            raise BridgeError("Open a document in PhotoCraft first.")
+        tag = uuid.uuid4().hex[:8]
+        try:
+            self._quick_mask_off()
+            has_sel = bool(pc.document().get("hasSelection"))
+            src, mask = self._export(orig, f"{tag}-pick", need_mask=has_sel)
+        except PhotoCraftError as e:
+            raise BridgeError(str(e)) from None
+        finally:
+            self._cleanup()
+        W, H = src.size
+        bbox = imaging.mask_bbox(mask) if mask is not None else None
+        region = imaging.grow_box(bbox, (W, H), sampick.CONTEXT) if bbox is not None else imaging.Box(0, 0, W, H)
+        crop = src.convert("RGB").crop(region.pil())
+        f = sampick.scale_for(crop.size)
+        if f < 1.0:
+            crop = crop.resize((max(1, round(crop.width * f)), max(1, round(crop.height * f))), Image.LANCZOS)
+        name = self.comfy.upload_image(crop, f"pcc-{tag}-pick.png")
+        self._pick = {"index": orig, "doc": sess["documents"][orig]["name"], "region": region, "size": crop.size,
+                      "upload": name, "ckpt": ckpt, "doc_size": (W, H)}
+        return {"image": crop, "region": region, "selection": bbox is not None}
+
+    def pick_masks(self, items: list, progress: Progress | None = None) -> dict:
+        """The SAM 3 mask of every item (sampick items: a point or the word) in one job, each at the picture's size."""
+        pick = getattr(self, "_pick", None)
+        if not pick:
+            raise BridgeError("No picture to pick in: open Pick object again.")
+        if not items:
+            return {}
+        progress = progress or (lambda f, m, **kw: None)
+        self._cancel.clear()
+        tpl = workflows.load_template(sampick.PICK_WORKFLOW)
+        graph, outs = sampick.build_graph(tpl, pick["upload"], list(items), pick["ckpt"])
+        hist = self._queue_wait(graph, sampick.PICK_WORKFLOW, progress)
+        masks = {}
+        for node, it in outs.items():
+            ims = self.comfy.output_images(hist, node)
+            masks[it] = sampick.binary(ims[0], pick["size"])
+        return masks
+
+    def pick_use(self, mask: Image.Image) -> str:
+        """The picked mask becomes the selection of the document it was picked in (choice 4A: it replaces the selection;
+        PxC's Undo brings the one before back, one snapshot like the scissors). The mask goes back to the region's size,
+        hard (choice 5A), as the transparency of a helper layer that is loaded as the selection and deleted again."""
+        pick = getattr(self, "_pick", None)
+        if not pick:
+            raise BridgeError("No picture to pick in: open Pick object again.")
+        region = pick["region"]
+        m = sampick.binary(mask, (region.w, region.h))
+        if m.getbbox() is None:
+            raise BridgeError("Nothing is picked yet: click on the object (or type a word in Find).")
+        pc = self.pc.connect()
+        sess = pc.session()
+        docs = sess.get("documents", [])
+        if not (0 <= pick["index"] < len(docs) and docs[pick["index"]]["name"] == pick["doc"]):
+            raise BridgeError(f"The document \"{pick['doc']}\" is no longer open in PhotoCraft.")
+        if sess.get("active") != pick["index"]:
+            pc.activate(pick["index"])
+        tag = uuid.uuid4().hex[:8]
+        try:
+            self._quick_mask_off()
+            doc = pc.document()
+            if (doc.get("width"), doc.get("height")) != tuple(pick["doc_size"]):
+                raise BridgeError("The document changed its size since the pick: open Pick object again.")
+            self._snapshot(pick["doc"])
+            active = doc.get("activeLayer")
+            helper_im = Image.new("RGBA", m.size, (255, 255, 255, 0))
+            helper_im.putalpha(m)
+            helper = self._place_png(pick["index"], helper_im, region, tag, "pick")
+            try:
+                pc.execute("select.loadSelection", {"channel": "transparency", "layer": helper})
+            finally:
+                self._try("layer.delete", {"layer": helper})
+                if active is not None:
+                    self._try("layer.select", {"layer": active})
+        except PhotoCraftError as e:
+            raise BridgeError(str(e)) from None
+        finally:
+            self._cleanup()
+        return "Object selected in PhotoCraft."
+
+    def pick_close(self) -> None:
+        self._pick = None
 
     def describe_image(self, im: Image.Image, progress: Progress | None = None, question: str = "",
                        workflow: str | Path | None = None, clip: str = "", seed: int | None = None) -> str:

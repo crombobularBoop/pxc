@@ -243,7 +243,9 @@ def main():
     settle()
     check(m._tip_win is not None and m._tip_win.winfo_exists(), "tip shown after the delay")
     lab = [c for c in m._tip_win.winfo_children()][0]
-    check(lab.cget("text") == "Hello tip" and lab.cget("background") == "#ffffe0", "tip looks like the app tooltips")
+    # white on dark like a button (user 28.11.; was black on yellow)
+    check(lab.cget("text") == "Hello tip" and lab.cget("background") == "#282828" and lab.cget("foreground") == "#ffffff",
+          "tip looks like the app tooltips")
     check(m._tip_win.winfo_rootx() >= x + w or m._tip_win.winfo_rootx() + m._tip_win.winfo_width() <= x, "tip sits beside the popup, not over it")
     check(m.geometry() is not None and m._top.winfo_exists() and root.grab_current() is not None, "menu stays open and keeps the grab")
     m._pointer(cx, rowy(1))

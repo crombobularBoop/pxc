@@ -95,8 +95,10 @@ def version_checks():
     assert note("v0.20.2-beta", "0.20.1") is None and "older" in note("v0.19.0-beta", "0.20.1")   # a prefix and a suffix are cut off
     assert note("0.19.0", "0.20.1") == "PhotoCraft 0.19.0 is older than 0.20.1, the oldest version PxC supports. Updating PhotoCraft is recommended."
     assert note("9.9.9") is None and photocraft.MIN_VERSION
-    # the client: currentVersion of updates.status; no answer or an error gives None
+    # the client: currentVersion of updates.status; no answer or an error gives None (ui.inspect, PhotoCraft 0.24's place
+    # for it, says nothing here: tests/test_mask_pc024.py checks that part)
     pc = photocraft.PhotoCraft.__new__(photocraft.PhotoCraft)
+    pc.call = lambda method, params=None: {}
     pc.execute = lambda cmd, params=None: {"supported": True, "currentVersion": "0.20.2", "result": {}}
     assert pc.version() == "0.20.2"
     pc.execute = lambda cmd, params=None: {}

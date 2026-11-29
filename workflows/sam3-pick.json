@@ -1,0 +1,8 @@
+{
+  "1": {"class_type": "LoadImage", "inputs": {"image": "example.png"}, "_meta": {"title": "pc:image"}},
+  "2": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sam3.1_multiplex_fp16.safetensors"}, "_meta": {"title": "SAM 3"}},
+  "3": {"class_type": "SAM3_Detect", "inputs": {"model": ["2", 0], "image": ["1", 0], "threshold": 0.5, "refine_iterations": 1, "individual_masks": false}, "_meta": {"title": "pc:sam3"}},
+  "4": {"class_type": "MaskToImage", "inputs": {"mask": ["3", 0]}, "_meta": {"title": "Mask as picture"}},
+  "5": {"class_type": "PreviewImage", "inputs": {"images": ["4", 0]}, "_meta": {"title": "pc:output"}},
+  "6": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 1], "text": ""}, "_meta": {"title": "SAM 3 word"}}
+}

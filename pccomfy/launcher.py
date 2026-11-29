@@ -40,8 +40,26 @@ def port_open(host: str, port: int, timeout: float = 0.5) -> bool:
         return False
 
 
+def bundled_python(root: Path = ROOT, windows: bool = IS_WINDOWS, windowed: bool = True) -> str:
+    """The Python of the portable ZIP in <folder>/python (docs/plan/portable.md PT2), or "" when there is none (a normal
+    install: setup-windows.bat or setup-linux.sh with .venv). Windows: pythonw.exe (no console window) or python.exe."""
+    folder = Path(root) / "python"
+    if windows:
+        names = (["pythonw.exe"] if windowed else []) + ["python.exe"]
+    else:
+        names = ["bin/python3", "bin/python"]
+    for name in names:
+        if (folder / name).is_file():
+            return str(folder / name)
+    return ""
+
+
 def pythonw() -> str:
-    """pythonw.exe next to the interpreter of data/python.txt (no console window), else next to this one."""
+    """The Python of the portable folder (bundled_python); else pythonw.exe next to the interpreter of data/python.txt
+    (no console window), else next to this one."""
+    own = bundled_python()
+    if own:
+        return own
     for py in (_python_txt(), sys.executable):
         if py:
             w = Path(py).with_name("pythonw.exe")
@@ -99,6 +117,14 @@ def photocraft_args(exe: str, cfg: dict) -> list[str]:
                    "--automation-read-root", xch, "--automation-write-root", xch]
 
 
+def photocraft_cwd() -> Path:
+    """The folder PhotoCraft starts in: the user's Pictures folder (home when it is missing). PhotoCraft saves a new,
+    never saved picture into the folder it started in; it was the PxC folder before (user 26.11.: "Bilder-Ordner")."""
+    from .hostos import pictures_dir
+    p = pictures_dir()
+    return p if p.is_dir() else Path.home()
+
+
 def start_photocraft(exe: str, cfg: dict, is_open=None, popen=subprocess.Popen, sleep=time.sleep, wait_s: float = WAIT_S):
     """Start PhotoCraft unless its control port is open already, then wait for the port. Raises LaunchError."""
     pcc = cfg["photocraft"]
@@ -111,7 +137,7 @@ def start_photocraft(exe: str, cfg: dict, is_open=None, popen=subprocess.Popen, 
     Path(pcc["exchange_dir"]).expanduser().mkdir(parents=True, exist_ok=True)
     Path(pcc["token_file"]).expanduser().parent.mkdir(parents=True, exist_ok=True)      # Flatpak: the folder must exist to be opened
     kw = {} if IS_WINDOWS else {"start_new_session": True}                # Linux: PhotoCraft outlives the terminal
-    popen(photocraft_args(exe, cfg), cwd=str(ROOT), close_fds=True, **kw)       # as the .bat (cd /d "%~dp0")
+    popen(photocraft_args(exe, cfg), cwd=str(photocraft_cwd()), close_fds=True, **kw)
     end = time.monotonic() + wait_s
     while time.monotonic() < end:
         if is_open():
@@ -123,7 +149,7 @@ def start_photocraft(exe: str, cfg: dict, is_open=None, popen=subprocess.Popen, 
 
 def launch(exe: str) -> int:
     cfg = cfgmod.load()
-    if not exe and not IS_WINDOWS:
+    if not exe:          # Linux; and the portable "Start PxC.bat" on Windows (PhotoCraft next to the folder, docs/plan/portable.md)
         exe = find_photocraft() or ""
     try:
         start_photocraft(exe, cfg)
@@ -262,7 +288,7 @@ def _desktop_arg(s: str) -> str:
 
 def desktop_entry(exe: str, python: str | None = None, name: str = NAME) -> str:
     """The text of the menu entry: runs pxc.pyw with the PhotoCraft path; StartupWMClass is the window's WM_CLASS."""
-    exec_line = " ".join(_desktop_arg(a) for a in (python or sys.executable, str(SCRIPT), "--photocraft", exe))
+    exec_line = " ".join(_desktop_arg(a) for a in (python or bundled_python() or sys.executable, str(SCRIPT), "--photocraft", exe))
     lines = ["[Desktop Entry]", "Type=Application", f"Name={name}", "Comment=PhotoCraft with PxC",
              f"Exec={exec_line}", f"Path={ROOT}", "Terminal=false", "Categories=Graphics;", "StartupWMClass=pccomfy"]
     return "\n".join(lines) + "\n"

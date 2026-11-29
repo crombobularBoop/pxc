@@ -32,7 +32,7 @@ def main():
     files = manifest.load_files()
     # the manifest adds the known model variants as aliases (pccomfy/variants.py, 20.11.); otherwise the same list
     assert [dataclasses.replace(f, aliases=()) for f in files] == [dataclasses.replace(f, aliases=()) for f in manifest._LIST]
-    assert len(files) == len(manifest.FILES) == 33, len(files)      # + the three MiniMax H3 Image files (PLAN 2.0b)
+    assert len(files) == len(manifest.FILES) == 34, len(files)      # + the three MiniMax H3 Image files (PLAN 2.0b), + SAM 3 (Pick object, 25.11.)
     for f in files:
         assert f.kind in manifest.KINDS, f
         assert f.url == "" or f.url.startswith("https://"), f

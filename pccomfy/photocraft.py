@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 
 
-MIN_VERSION = "0.20.2"      # the OLDEST PhotoCraft this plugin supports. Minimum only (user 13.11.): do NOT raise it after a PhotoCraft update; raise it only when the plugin really needs a newer one.
+MIN_VERSION = "0.23.1"      # the OLDEST PhotoCraft this plugin supports (user 28.11.: "wir setzen künftig 0.23.1 voraus"; 0.20.2 before). Minimum only (user 13.11.): do NOT raise it after a PhotoCraft update; raise it only when the user says so.
 
 
 def _version_tuple(s) -> tuple | None:
@@ -211,12 +211,22 @@ class PhotoCraft:
         self.execute("document.activate", {"document": index})
 
     def version(self) -> str | None:
-        """The running PhotoCraft's version ("0.20.2") from `updates.status`; None when it does not say (older or headless builds)."""
+        """The running PhotoCraft's version ("0.20.2") from `updates.status`; PhotoCraft 0.24 has no such command any more and
+        names it in ui.inspect under "updates" (issue pxc #5, 27.11.). None when neither says (older or headless builds)."""
         try:
             res = self.execute("updates.status")
             v = res.get("currentVersion") if isinstance(res, dict) else None
-            return str(v) if v else None
+            if v:
+                return str(v)
         except PhotoCraftError:
+            pass
+        if getattr(self, "headless", False):
+            return None
+        try:
+            ui = self.call("ui.inspect")
+            v = (ui.get("updates") or {}).get("currentVersion") if isinstance(ui, dict) else None
+            return str(v) if v else None
+        except (PhotoCraftError, AttributeError, TypeError):
             return None
 
     def ping(self) -> dict:

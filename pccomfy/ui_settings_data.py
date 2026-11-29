@@ -16,6 +16,14 @@ from .gui_common import __all__ as _ALL  # noqa: F401
 from .ui_downloads import browser_only, site_hint, size_text
 
 
+
+def lora_use(key: str, name: str) -> str:
+    """"Upscale, Refine": the functions of the model ``key`` whose standard settings need the LoRA ``name``, in the order of
+    the function list, short (SHORT_MODES; user 28.11.); "" when none does. The window puts it in "(for: ...)" (user 29.11.)."""
+    short = {**SHORT_MODES, "txt2img": "Text to image"}      # "Text" alone reads unclear
+    used = [short.get(m, m) for m, _l in MODE_LABELS if m in models.BY_KEY[key].modes and name in inventory.mode_files(key, m)]
+    return ", ".join(used)
+
 class SettingsDataMixin:
     # ---------- the overlay: content as plain data (tested without Tk) ----------
 
@@ -59,7 +67,10 @@ class SettingsDataMixin:
                 rows.append(("head", REQUIRED_HEAD))
                 last_unet = max((i for i, x in enumerate(needed) if x[0].kind == "unet"), default=-1)
                 for i, (f, found, level) in enumerate(needed):
-                    rows.append(("file", self._file_data(f, found, level)))
+                    data = self._file_data(f, found, level)
+                    if f.kind == "lora":      # the functions that need it, short, after its kind (user 28.11.)
+                        data["feature"] = lora_use(row["key"], f.name)
+                    rows.append(("file", data))
                     if i == last_unet and row["key"] in manifest.GGUF_PAGES:      # under the main model's weights (user 5.11.)
                         rows.append(("gguf", manifest.GGUF_PAGES[row["key"]]))
                 for c in row["status"].nodes:
@@ -75,7 +86,7 @@ class SettingsDataMixin:
             for f, found, use, keys in self.inv.additional_rows():
                 add_names.append(f.name)
                 rows.append(("file", {**self._file_data(f, found, "optional"),
-                                      "use": manifest.ADDITIONAL_USE.get(f.name) or f"{use}: " + ", ".join(models.SHORT[k] for k in keys)}))
+                                      "use": manifest.ADDITIONAL_USE.get(f.name) or f"{use} in " + ", ".join(models.SHORT[k] for k in keys)}))
             rows.append(("stop", add_names))
         return rows
 

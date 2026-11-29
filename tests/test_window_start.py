@@ -130,6 +130,27 @@ def test_lift_above_owner():
     print("ok lift above owner")
 
 
+def test_lift_settings_above_plugin():
+    """The gear window (5, owned by the plugin 10) goes right above the plugin when it lies under it (user 29.11.)."""
+    def api(order, **kw):
+        a = ZApi(order, **kw)
+        a.toplevel = lambda w: w
+        a.owner_of = lambda h: {5: 10, 10: 20}.get(h, 0)
+        return a
+    a = api([30, 10, 20, 5, 40])                             # under PhotoCraft after the plugin was lifted
+    assert winlink.lift_owned_above(5, 10, api=a) == "settings lifted above the plugin" and a.order == [30, 5, 10, 20, 40], a.order
+    assert winlink.lift_owned_above(5, 10, api=a) == "" and len(a.calls) == 1            # above already: nothing done
+    a = api([10, 20, 5])                                     # plugin first: top of the normal windows
+    assert winlink.lift_owned_above(5, 10, api=a) == "settings lifted above the plugin (top)" and a.order == [5, 10, 20]
+    a = api([10, 5])
+    a.owner_of = lambda h: 0                                  # not owned by the plugin: not touched
+    assert winlink.lift_owned_above(5, 10, api=a) == "" and not a.calls
+    a = api([10, 5])
+    a.state_of = lambda h: (False, False)                     # hidden: not touched
+    assert winlink.lift_owned_above(5, 10, api=a) == "" and not a.calls
+    print("ok lift settings above plugin")
+
+
 def test_hidden_until_placed():
     wl = gui.winlink
     saved = (wl.available, wl.link, wl.owner_present, wl.owner_rect, wl.window_state, wl.lift_above_owner)
@@ -200,6 +221,7 @@ def main():
     test_startlog()
     test_window_state()
     test_lift_above_owner()
+    test_lift_settings_above_plugin()
     test_hidden_until_placed()
     print("ok")
 

@@ -44,6 +44,9 @@ class FakePC:
 
     def __init__(self, exchange):
         self.exchange, self.docs, self.active, self.log, self.clip, self._n = Path(exchange), [], 0, [], None, 100
+        # PhotoCraft 0.24 (issue pxc #5): a duplicate starts without a selection, select.deselect without one is an error;
+        # flat_drops_channels: a flat copy (mergedOnly) without the alpha channels (not known yet, both are tested)
+        self.v024, self.flat_drops_channels = False, False
 
     def connect(self):
         return self
@@ -103,6 +106,10 @@ class FakePC:
                 l["id"] = self._id()
             if params.get("mergedOnly"):
                 nd.layers = [{"id": self._id(), "img": self.composite(d), "visible": True}]
+                if self.flat_drops_channels:
+                    nd.channels = {}
+            if self.v024:
+                nd.sel = nd.last_sel = None
             self.docs.append(nd)
             self.active = len(self.docs) - 1
         elif cmd == "layer.delete":
@@ -142,6 +149,9 @@ class FakePC:
             lay = next(l for l in d.layers if l["id"] == d.active)
             color = {"white": (255, 255, 255, 255), "black": (0, 0, 0, 255)}[params["contents"]]
             lay["img"].paste(Image.new("RGBA", (W, H), color), (0, 0), d.sel if d.sel is not None else None)
+        elif cmd == "select.deselect" and self.v024 and d.sel is None:
+            from pccomfy.photocraft import PhotoCraftError
+            raise PhotoCraftError("select.deselect: engine.execute: is not available right now: no selection")
         elif cmd == "select.deselect":
             d.last_sel, d.sel = d.sel if d.sel is not None else d.last_sel, None
         elif cmd == "select.reselect":
@@ -152,6 +162,9 @@ class FakePC:
         elif cmd == "select.loadSelection":
             if params["channel"] == "transparency":
                 d.sel = self._layer(d, params["layer"])["img"].getchannel("A")
+            elif params["channel"] not in d.channels:
+                from pccomfy.photocraft import PhotoCraftError
+                raise PhotoCraftError(f'select.loadSelection: no channel {params["channel"]}')
             else:
                 d.sel = d.channels[params["channel"]].copy()
             return {"selected": True}

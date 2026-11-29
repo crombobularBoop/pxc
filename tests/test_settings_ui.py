@@ -66,6 +66,10 @@ def file_rows(app) -> list[dict]:
 def make_app():
     app = gui.App(cfgmod.load())
     app._comfy_root = Path("")        # never look up a ComfyUI running on this PC: its real models folder would change the results
+    # the start probe asked the real port (blocked in tests: "off"), so a ComfyUI running on this PC or not decided the
+    # start state and the preflight; neutral here, the steps that need "off" set it themselves (25.11.)
+    app._comfy_up = None
+    app._apply_start_state(fit=False)
     wfdir = Path(app.workflows_dir)
     wfdir.mkdir(parents=True, exist_ok=True)
     names = sorted({w for m in models.MODELS for w in m.workflows()})
@@ -267,8 +271,8 @@ def test_page_layout_and_stop():
             if lv != "required":
                 assert manifest.FEATURE_USE_BY_MODEL.get(r["key"], {}).get(f.name), (r["key"], f.name)
     feats = [r[1]["feature"] for r in rows if r[0] == "file" and r[1].get("feature")]
-    assert "Turbo LoRA" in feats and any(x.endswith("Sketch to image, Scribble on photo") for x in feats), feats
-    assert manifest.feature_use("qwen", "qwen3.5_9b_w4a8_gptq.safetensors").endswith("Sketch to image, Scribble on photo")   # its Sketch writer (16.11. evening)
+    assert "Turbo LoRA" in feats and any(x.endswith("Sketch to image, Scribble on photo, Scribble with reference") for x in feats), feats
+    assert manifest.feature_use("qwen", "qwen3.5_9b_w4a8_gptq.safetensors").endswith("Sketch to image, Scribble on photo, Scribble with reference")   # its Sketch writer (16.11. evening)
     assert not manifest.feature_use("qwen", "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors")
     src = (Path(__file__).resolve().parent.parent / "pccomfy" / "ui_settings.py").read_text(encoding="utf-8")
     assert 'f.get("feature")' in src and 'padx=(0, 6), anchor="n", width=2)' in src      # what for after the kind; tick on the first line
@@ -400,6 +404,7 @@ def main():
     app._last_model = "krea2"
     app.v_mode.set("txt2img")
     app.comfy = td.FakeComfy(lists_without(vae="qwen_image_vae.safetensors"))
+    app._comfy_up, app._reread_at = True, None     # ComfyUI is on (an earlier step left the dot off: the preflight then never reads, 07497e7b)
     app.generate()
     assert called == [] and app.v_status.get().startswith("Krea 2 Turbo: missing: qwen_image_vae.safetensors -> ComfyUI\\models\\vae"), app.v_status.get()
     assert "Restart ComfyUI" in app.v_status.get()
@@ -464,11 +469,12 @@ def main():
     assert not any(n[1].startswith("AUSBOSS_NODES_") for n in nodes)          # Flux 3 Upscale needs no AusBoss nodes any more (2.11.)
     # BiRefNet and the preview decoders stand once, under "Additional models", with what they are for (user 30.10.)
     extra = {d["name"]: d for d in file_rows(app) if d.get("use")}
-    assert set(extra) == {n for n, f in manifest.FILES.items() if f.kind in ("bg_removal", "preview")}, set(extra)
+    assert set(extra) == {n for n, f in manifest.FILES.items() if f.kind in ("bg_removal", "preview", "checkpoint")}, set(extra)
+    assert extra["sam3.1_multiplex_fp16.safetensors"]["use"] == "Pick object"   # SAM 3, 25.11.
     # the scissors work with every model: the two cut-out files name no models (user 6.11.)
-    assert extra["birefnet.safetensors"]["use"] == "Remove background (scissors), Cut out in Multi Image Edit"
-    assert extra["rmbg-2.0.safetensors"]["use"] == "Remove background (scissors), second model"
-    assert extra["taef2_decoder.pth"]["use"] == "Live preview: Flux 3, Flux 2, Fibo, MOSS"
+    assert extra["birefnet.safetensors"]["use"] == "Remove background, Cut out in Multi image edit"
+    assert extra["rmbg-2.0.safetensors"]["use"] == "Remove background, second model"
+    assert extra["taef2_decoder.pth"]["use"] == "Live preview in Flux 3, Flux 2, Fibo, MOSS"
     assert sum(d["name"] == "taef2_decoder.pth" for d in file_rows(app)) == 1          # not again under each model
     assert ui_settings.ADDITIONAL_HEAD in rows_text(app) and ui_settings.ADDITIONAL_HEAD == "Used by several models"
     joined = rows_text(app)

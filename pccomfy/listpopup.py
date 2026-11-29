@@ -9,7 +9,8 @@ import tkinter as tk
 from collections.abc import Callable
 
 from . import hostos
-from .gui_common import ACCENT, DISABLED, FG, MUTED, ON_ACCENT, PANEL, ThinScrollbar, bind_wheel, font, wheel_up
+from .gui_common import (ACCENT, DISABLED, FG, MUTED, ON_ACCENT, PANEL, ThinScrollbar, bind_wheel, focus_back, focus_owner, font,
+                         holds_focus, wheel_up)
 from .popmenu import BORDER, MARGIN, MARGIN_X, PAD_X, PAD_Y, SEP_COLOR, SEP_GAP   # the look of the menus: same border, margin, rows
 
 MAX_ROWS = 10       # rows shown before the list scrolls
@@ -18,6 +19,7 @@ MAX_ROWS = 10       # rows shown before the list scrolls
 class ListPopup:
     def __init__(self, root, anchor, rows: list[tuple[str, Callable | None, str]], scale: float = 1.0, max_rows: int = MAX_ROWS, above: bool = False):
         self.root, self.top, self.closed = root, None, False
+        self._back = focus_owner(root, anchor.winfo_toplevel())      # gets the keys back when the list closes
         px = lambda n: round(n * scale)  # noqa: E731
         top = self.top = tk.Toplevel(root, **hostos.TOP_KW)
         top.wm_overrideredirect(True)
@@ -79,7 +81,10 @@ class ListPopup:
 
     def close(self):
         self.closed = True
+        held = holds_focus(self.top)
         try:
             self.top.destroy()
         except Exception:  # noqa: BLE001
             pass
+        if held:
+            focus_back(self._back)

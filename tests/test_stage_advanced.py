@@ -60,17 +60,17 @@ def main():
     assert app.v_stage2.get() and app._request().stages_off == []        # the twin switches the same stage
     app.stage_adv_cbs[1].invoke()
     assert not app.v_stage2.get()
-    # MOSS' Turbo LoRA alone at the top of the Advanced settings (finishing box), UltraReal stays under the prompt (user 20.11.)
-    assert app.f_turbo.winfo_manager() == "pack" and str(app.f_turbo.pack_info()["in"]) == str(app.f_samp), app.f_turbo.winfo_manager()
+    # MOSS' Turbo LoRA under the UltraReal LoRA in the switch box under the prompt (user 26.11.; 20.11. to 26.11. in the Advanced settings)
+    assert app.f_turbo.winfo_manager() == "grid" and str(app.f_turbo.grid_info()["in"]) == str(app.f_opts), app.f_turbo.winfo_manager()
+    assert int(app.f_turbo.grid_info()["row"]) > int(app.stage_cbs[0].grid_info()["row"])      # under UltraReal
     assert shown(app.f_opts) and app.f_opts.winfo_manager() == "pack" and getattr(app, "_opts_place", "") == ""
-    assert shown(app.f_samp) and shown(app.lbl_grp_samp)      # the groups (20.11., B)
-    assert int(app.f_samp.grid_info()["row"]) == 4 and not hasattr(app, "lbl_grp_fn")   # no function heading (user 25.11.)
-    for model, mode in (("qwen", "inpaint"), ("moss", "txt2img"), ("qwen", "txt2img")):   # back in the switch box for Qwen, and above it
+    assert not app.v_turbo.get()                              # starts off
+    assert not hasattr(app, "lbl_grp_samp")      # no heading SAMPLING (user 27.11.: "remove the small header")
+    assert not shown(app.f_samp) and not hasattr(app, "lbl_grp_fn")   # MOSS: nothing under "Sampling" any more (26.11.); no function heading (user 25.11.)
+    for model, mode in (("qwen", "inpaint"), ("moss", "txt2img"), ("qwen", "txt2img")):   # Qwen: row 1 of its box, MOSS: under its stages
         pick(app, model, mode)
-        if model == "qwen":
-            assert app.f_turbo.winfo_manager() == "grid" and str(app.f_turbo.grid_info()["in"]) == str(app.f_opts)
-        else:
-            assert app.f_turbo.winfo_manager() == "pack"
+        assert app.f_turbo.winfo_manager() == "grid" and str(app.f_turbo.grid_info()["in"]) == str(app.f_opts)
+        assert int(app.f_turbo.grid_info()["row"]) == (6 if model == "moss" else 1)
     pick(app, "flux3", "edit")          # no LoRA of its own: no row anywhere
     assert not shown(app.f_turbo)
 
@@ -116,6 +116,11 @@ def main():
     assert abs(sv.winfo_width() - ld.winfo_width()) <= 1, (sv.winfo_width(), ld.winfo_width())
     assert sv.winfo_rootx() == app.adv_body.winfo_rootx(), (sv.winfo_rootx(), app.adv_body.winfo_rootx())
     assert ld.winfo_rootx() + ld.winfo_width() == app.adv_body.winfo_rootx() + app.adv_body.winfo_width()
+    # the gap between them is the one between the function chip and the model chip (user 28.11.)
+    head_gap = app.b_model.winfo_rootx() - (app.b_mode.winfo_rootx() + app.b_mode.winfo_width())
+    page_gap = ld.winfo_rootx() - (sv.winfo_rootx() + sv.winfo_width())
+    assert page_gap == head_gap, (page_gap, head_gap)
+    assert str(sv.cget("style")) == str(ld.cget("style")) == "Page.TButton"     # a little lower than TButton (user 28.11.)
     assert sv.winfo_rooty() == ld.winfo_rooty() and sv.winfo_height() == ld.winfo_height() and sv.winfo_rooty() > app.f_xl.winfo_rooty(), (sv.winfo_rooty(), ld.winfo_rooty(), app.f_xl.winfo_rooty(), sv.winfo_ismapped(), app.f_xl.winfo_ismapped())
     # Save keeps the window as it is (a real round trip through the standard settings, prompt and Ctrl+Z history included)
     app.v_feather.set(7.0)
@@ -164,9 +169,29 @@ def main():
     app.v_stage.set(not app.v_stage.get())
     settle()
     assert not dots()
-    app.v_turbo.set(not app.v_turbo.get())       # MOSS' Turbo LoRA is in the Advanced settings
+    steps0 = app.v_steps.get()
+    app.cb_turbo.invoke()        # MOSS' Turbo LoRA (under the prompt, user 26.11.), clicked: Steps / CFG take its values
     settle()
-    assert app.cb_turbo in dots(), dots()
+    assert app.v_turbo.get() and app.v_steps.get() != steps0, (steps0, app.v_steps.get())
+    assert not dots(), dots()    # its values count as the startup values (user 27.11., A)
+    app.v_steps.set(int(app.v_steps.get()) + 1)       # changed afterwards: the dot comes
+    settle()
+    assert dots() == [app._adv_anchor["steps"]], dots()
+    app.cb_turbo.invoke()        # off again: the values without the LoRA, again no dot
+    settle()
+    assert not app.v_turbo.get() and not dots(), dots()
+    # a MOSS run with Turbo on loaded from History: no dots at Steps / CFG for the Turbo values (window test 27.11. noon)
+    app.cb_turbo.invoke()
+    settle()
+    turbo_steps, turbo_cfg = app.v_steps.get(), app.v_cfg.get()
+    app.cb_turbo.invoke()
+    settle()
+    app._adv_baseline(False)
+    app.load_history({"title": "turbo run", "settings": {"mode": "txt2img", "model": "moss", "turbo": True,
+                                                          "steps": turbo_steps, "cfg": turbo_cfg, "prompt": "a red flower"}})
+    settle()
+    assert app.v_turbo.get() and app.v_steps.get() == turbo_steps, (app.v_turbo.get(), app.v_steps.get())
+    assert app._adv_anchor["steps"] not in dots() and app._adv_anchor["cfg"] not in dots(), dots()
     print("ALL OK (stage in Advanced, Fibo stages, reference row, Advanced head row and changed dots)")
 
 

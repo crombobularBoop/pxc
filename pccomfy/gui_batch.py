@@ -15,8 +15,10 @@ from . import hostos, icons, inventory, jobqueue, savefile, winlink
 from .ui_settings import SET_STYLES
 
 # the window modes a batch can run (the run mode must be one of jobqueue.BATCH_MODES too: Fibo Refine runs as Edit)
-BATCH_WINDOW_MODES = {"refine": "Refine Image", "upscale": "Upscale", "edit": "Edit", "multi_edit": "Edit"}
+# Multi image edit is not a batch function (user 28.11.: "multi image edit soll nicht mit batch funktionieren!")
+BATCH_WINDOW_MODES = {"refine": "Refine Image", "upscale": "Upscale", "edit": "Edit"}
 BATCH_ONLY = "Batch works with Refine Image, Upscale and Edit. Choose one of them first."
+BATCH_NO_MULTI = "Batch can't use Multi image edit. Pick Edit canvas first."   # user 28.11.
 BATCH_NO_BBOX = "Batch can't use Insert reference: it needs a selection in each picture. Pick another Edit tab first."   # the tab's name (user 23.11.)
 BATCH_BUSY = "A batch is running. Wait for it, or click Stop batch."
 AHEAD_POLL_S = 2.0           # Generate: GET /queue this often while our job waits at ComfyUI (decisions 12.11.)
@@ -175,6 +177,13 @@ class BatchMixin:
                 runner.cancel_batch(bid)
             except Exception:
                 pass
+        try:        # the direct run stays in the list as Cancelled too (window test 26.11.: "Both as Cancelled")
+            if self.worker and self.worker.is_alive() and getattr(self, "_run_t0", None) and runner is not None:
+                runner.note_ended(self._run_mode(), str(getattr(self, "_run_fn", "") or ""),
+                                  str(getattr(self, "_run_doc", "") or ""), self._run_t0)
+                self._run_t0 = None
+        except Exception:
+            pass
         if keep:
             return
         try:
@@ -352,9 +361,10 @@ class BatchMixin:
         """A Toplevel like the settings window: no title bar, no blue line on top (user 22.11.), the title and an X (dragging the header
         moves it). Returns (window, body frame). `at`: "settings" opens it where the settings window opens (the queue,
         user 12.11.); "menu" keeps it hidden until the caller has filled it and calls _place_at_menu (the batch window);
-        "" a little inside the plugin window (the dry run)."""
+        "" a little inside the plugin window (the dry run); "beside" keeps it hidden like "menu" until _place_beside shows it
+        next to the plugin window (the close question, user 27.11.)."""
         win = tk.Toplevel(self.root, **hostos.TOP_KW)
-        if at == "menu":
+        if at in ("menu", "beside"):
             win.withdraw()          # its height is known only once it is filled: no flash at a wrong place
         win.title(title)
         win.wm_overrideredirect(True)
@@ -385,17 +395,50 @@ class BatchMixin:
         body.pack(fill="both", expand=True, padx=14, pady=(6, 12))
         win.protocol("WM_DELETE_WINDOW", on_close)
         win.bind("<Escape>", lambda e: on_close())
+        focus_on_click(win)           # Escape works after a click into another window and back, as in the settings (user 25.11.)
         try:
             if at == "settings":     # like open_settings: beside the plugin window, top edges level
                 win.geometry(f"+{self.root.winfo_rootx() + self.root.winfo_width() + 8}+{self.root.winfo_rooty()}")
-            elif at != "menu":
+            elif at not in ("menu", "beside"):
                 win.geometry(f"+{self.root.winfo_rootx() + self._px(30)}+{self.root.winfo_rooty() + self._px(80)}")
         except (tk.TclError, TypeError):
             pass
-        if at != "menu":
+        if at not in ("menu", "beside"):
             idle(win, self._raise_small, win)
         win._pcc_close = x
+        try:
+            win._pcc_anchor = (self.root.winfo_x(), self.root.winfo_y())     # moves with the plugin window like the queue (user 29.11.)
+        except (tk.TclError, AttributeError, TypeError):
+            win._pcc_anchor = None
+        if not getattr(self, "_small_follow_bound", False) and hasattr(self.root, "bind"):
+            self.root.bind("<Configure>", self._small_follow, add="+")
+            self._small_follow_bound = True
         return win, body
+
+    def _small_follow(self, e=None):
+        """Every small window except the queue (it has its own, _queue_follow) moves by as much as the plugin window moved:
+        Pick object, Batch mode, Dry run, the close question (user 29.11.: "alle wichtigen größeren fenster sollen sich mit
+        pxc bewegen"). A hidden one only takes the new place as its start: it is placed beside the plugin when it shows."""
+        if e is not None and e.widget is not self.root:
+            return
+        try:
+            now = (self.root.winfo_x(), self.root.winfo_y())
+        except (tk.TclError, AttributeError):
+            return
+        if min(now) < -10000:          # a minimised window reports -32000
+            return
+        for win in self._small_windows():
+            if win is getattr(self, "_queue_win", None) or not hasattr(win, "_pcc_anchor"):     # only windows of _small_window
+                continue
+            was = getattr(win, "_pcc_anchor", None)
+            win._pcc_anchor = now
+            if was is None or was == now or min(was) < -10000:
+                continue
+            try:
+                if win.winfo_ismapped():
+                    win.geometry(f"+{win.winfo_x() + now[0] - was[0]}+{win.winfo_y() + now[1] - was[1]}")
+            except tk.TclError:
+                pass
 
     def _raise_small(self, win, tries: int = 3):
         """Brings a small window up above the plugin window: on Windows it becomes an owned window of the plugin (winlink.own),
@@ -414,7 +457,7 @@ class BatchMixin:
 
     def _small_windows(self) -> list:
         """The small windows open now (batch, dry run, queue), for the order in front of the plugin."""
-        return [w for w in (getattr(self, n, None) for n in ("_dry_dlg", "_batch_dlg", "_queue_win", "_tip_win")) if self._alive(w)]
+        return [w for w in (getattr(self, n, None) for n in ("_dry_dlg", "_batch_dlg", "_queue_win", "_tip_win", "_pick_win", "_close_dlg")) if self._alive(w)]
 
     def _place_at_menu(self, win):
         """The batch window (user 12.11.): beside the plugin window on the side of the ⋯ button, with the gap of the settings
@@ -454,6 +497,37 @@ class BatchMixin:
         except tk.TclError:
             pass
 
+    def _beside_spot(self, w: int, h: int) -> tuple:
+        """Where a small window of w x h goes next to the plugin window, not on it (user 27.11.: "not directly ON PxC but NEXT
+        to it (on the right side, else where there is room)"): right of it, top edges level; else left of it; else below or
+        above it; each only when it fits the work area of the plugin's monitor. Nothing fits: right of it, pushed into the area."""
+        r, gap = self.root, 8
+        rx, ry, rw, rh = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
+        try:
+            area = self._monitor_at(rx + rw // 2, ry + rh // 2, work=True)
+        except Exception:
+            area = None
+        if not area:
+            area = (r.winfo_vrootx(), r.winfo_vrooty(), r.winfo_vrootx() + r.winfo_vrootwidth(), r.winfo_vrooty() + r.winfo_vrootheight())
+        x0, y0, x1, y1 = area
+        top = max(y0, min(ry, y1 - h))
+        left = max(x0, min(rx, x1 - w))
+        for x, y in ((rx + rw + gap, top), (rx - w - gap, top), (left, ry + rh + gap), (left, ry - h - gap)):
+            if x0 <= x and x + w <= x1 and y0 <= y and y + h <= y1:
+                return x, y
+        return max(x0, min(rx + rw + gap, x1 - w)), top
+
+    def _place_beside(self, win):
+        """Shows the window that _small_window(at="beside") kept hidden, next to the plugin window (_beside_spot)."""
+        try:
+            win.update_idletasks()
+            x, y = self._beside_spot(win.winfo_reqwidth(), win.winfo_reqheight())
+            win.geometry(f"+{x}+{y}")
+            win.deiconify()
+            idle(win, self._raise_small, win)
+        except (tk.TclError, TypeError):
+            pass
+
     @staticmethod
     def _alive(win) -> bool:
         try:
@@ -469,6 +543,8 @@ class BatchMixin:
 
     def _batch_refusal(self) -> str:
         """Why the chosen function cannot run as a batch ("" = it can)."""
+        if self.v_mode.get() == "multi_edit":
+            return BATCH_NO_MULTI
         if self.v_mode.get() not in BATCH_WINDOW_MODES or self._run_mode() not in jobqueue.BATCH_MODES:
             return BATCH_ONLY
         if self._bbox_on():
@@ -712,6 +788,7 @@ class BatchMixin:
             self._save_state(req)
         except Exception:
             pass
+        self._new_own_run()         # a batch is a new run of this window: ↻ of earlier runs ends (user 28.11.)
         self._batch_mine = getattr(self, "_batch_mine", set()) | {bid}
         self._batch_close()
         self._status("Batch started.")

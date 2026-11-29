@@ -160,6 +160,15 @@ ADDITIONAL_HEAD = "Used by several models"        # the page "Additional"
 NOT_ALL_WEIGHTS = "Files for the standard settings of {name} are missing."      # the tooltip of a locked "Show in PxC"
 
 
+def kind_text(f: dict) -> str:
+    """The kind of a file row and what it is for, in one pair of brackets (user 29.11.): "Text encoder (for: Enhance my Prompt
+    with LLM, ...)", "LoRA (for: Upscale, Refine)", "LoRA (for: Turbo)"."""
+    what = f.get("feature") or f.get("use") or ""
+    if f["kind"] == "LoRA" and what.endswith(" LoRA"):
+        what = what[:-len(" LoRA")]           # "LoRA (for: Turbo)", not "Turbo LoRA" twice
+    return f["kind"] + (f" (for: {what})" if what else "")
+
+
 def file_path(f) -> str:
     """Where a file lies inside ComfyUI's models folder, as the window shows it: "/loras/Flux 3/flux-3-...safetensors"."""
     return "/" + f.folder + "/" + f.name.replace("\\", "/")
@@ -545,11 +554,13 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             pass
         win.protocol("WM_DELETE_WINDOW", self._settings_close)
         win.bind("<Escape>", lambda e: self._settings_close())
+        focus_on_click(win)           # Escape works after a click into the plugin and back (user 25.11.)
         self._settings_win = win
         self._set_anchor = self._root_xy()
         self._own_settings(win)
         self._settings_frame(win)
         idle(win, win.lift)           # without a title bar the window opened far behind the others (z-order 350 against 45)
+        idle(win, win.focus_force)    # ... and got no keyboard focus: Escape did nothing (user 25.11.)
 
         # no ComfyUI dot and no Refresh here: the plugin's footer has both
 
@@ -601,18 +612,15 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             self.b_set_more.bind(seq, lambda e: (self._links_menu(), "break")[1], add="+")
         self.b_set_more.bind("<Enter>", lambda e: self.b_set_more.configure(fg=ACCENT), add="+")
         self.b_set_more.bind("<Leave>", lambda e: self.b_set_more.configure(fg=FG), add="+")
-        upd = self._update_check_row(row)        # "Check for updates" and "Check now", only on Other settings (user 20.11.)
 
         def tab_changed(e=None):
             try:
                 i = nb.index(nb.select())
                 self._set_tab.set(i)               # also when a page is chosen in code (the ComfyUI address opens Other settings)
                 if i == 0:
-                    upd.pack_forget()
                     self.b_set_more.pack(side="right")
-                else:
+                else:           # Check for updates and Check now sit in the section PxC version since 29.11. (user)
                     self.b_set_more.pack_forget()
-                    upd.pack(side="right")
             except tk.TclError:
                 pass
         nb.bind("<<NotebookTabChanged>>", tab_changed, add="+")
@@ -796,10 +804,15 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
                 cfgmod.set_setting("settings_size3", [w, h])      # the size you gave it comes back next time (user 30.10.)
         except (tk.TclError, AttributeError):
             pass
+        # the settings take the keys when they open (25.11.): closed while they had them, the plugin gets them back, or
+        # Windows activates no window of the plugin and a click into the prompt types nothing (window test 26.11.)
+        had_focus = holds_focus(win)
         try:
             win.destroy()
         except (tk.TclError, AttributeError):
             pass
+        if had_focus and hasattr(self, "_focus_plugin"):
+            self._focus_plugin()
 
     def _fill_key(self):
         """What the drawing reads besides the rows (not in the rows): hidden models, the state of the link buttons, running downloads."""
@@ -1016,12 +1029,12 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
                         icon(box, "save", tip, lambda n=f["name"]: self.download_file(n), menu=lambda e, u=f["url"]: self._link_menu(e, u))
                     else:
                         ttk.Frame(box, width=slot, height=1).pack(side="right", padx=(4, 0))
-                    lb = ttk.Label(box, text=f["size"] or "", style=SET_STYLES["muted"], width=8, anchor="e")
+                    # the size only while the file is missing (user 28.11.); the empty label keeps the column
+                    lb = ttk.Label(box, text="" if ok else (f["size"] or ""), style=SET_STYLES["muted"], width=8, anchor="e")
                     lb.pack(side="right")
                 label(box, "✓" if ok else "✗", "ok" if ok else ("bad" if f["level"] == "required" else "note"),
                       padx=(0, 6), anchor="n", width=2)
-                what = f.get("feature") or f.get("use") or ""      # what an optional or shared file is for, small after its kind
-                lb_kind = label(box, f["kind"] + (f"   {what}" if what else ""), "", anchor="w")
+                lb_kind = label(box, kind_text(f), "", anchor="w")
                 fit_to_row(box, lb_kind)
                 fbox = line(SET_IN)
                 self._link_field(fbox, f, page, spacing.scale(indent)).pack(fill="x", padx=(indent, 0))
@@ -1125,7 +1138,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         arrow = tk.Label(box, text="▾", bg=PANEL, fg=FG, font=font(9), padx=px(8), cursor="hand2")
         arrow.pack(side="right")
         back = None
-        if linked:
+        if linked and f.get("other", True):      # ↺ only when another file than the expected one is chosen (user 28.11.)
             back = tk.Label(box, text="↺", bg=PANEL, fg=FG, font=font(10), padx=px(2), cursor="hand2")
             back.pack(side="right")
             back.bind("<Button-1>", lambda e, n=f["name"]: (self._link_models(n, ""), "break")[1])

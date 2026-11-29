@@ -4,18 +4,16 @@
 
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue)](#license)
 [![Platform: Windows and Linux Mint](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20Mint-lightgrey)](#install-on-windows)
-[![Python 3.11 or newer, on Linux 3.10 or newer](https://img.shields.io/badge/python-3.11%2B%20%C2%B7%20Linux%203.10%2B-blue)](#install-on-windows)
+[![Python 3.10 or newer](https://img.shields.io/badge/python-3.10%2B-blue)](#install-on-windows)
 
 **A companion app that brings Photoshop-style generative AI to PhotoCraft, running on your own PC.**
 Pick a function, type a prompt, press Generate: the result arrives as a new layer in your document.
 
-Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.23.1 · ComfyUI 0.45.0
+Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.0 and 0.23.1 · ComfyUI 0.45.0
 
-> **PhotoCraft 0.24 is not compatible with this PxC version yet.** With 0.24 (also its release candidates) every run with a selection (Fill, Remove, Edit with a selection) stops with "no selection". Please stay on [PhotoCraft 0.23.1](https://github.com/storytold/photocraft/releases/tag/v0.23.1) until a PxC update supports it.
+<img src="readme-images/plugin-window.webp" alt="The PxC window on PhotoCraft: Text to Image with MiniMax H3 Image, two sparrows on a twig opened as a new document" width="900">
 
-<img src="readme-images/plugin-window.webp" alt="The PxC window next to PhotoCraft: Text to Image with MiniMax H3 Image, the result as a new layer" width="900">
-
-[Examples](#examples) · [Features](#features) · [Before you start](#before-you-start) · [Install on Windows](#install-on-windows) · [Install on Linux](#install-on-linux) · [Model downloads](#model-downloads) · [Functions](#functions) · [Help](#help) · [Technical details](#technical-details)
+[Examples](#examples) · [Features](#features) · [Before you start](#before-you-start) · [Install on Windows](#install-on-windows) · [Install on Linux](#install-on-linux) · [Update](#update) · [Model downloads](#model-downloads) · [Functions](#functions-at-a-glance) · [Help](#help) · [Manual install](#manual-install-and-known-limitations)
 
 </div>
 
@@ -40,23 +38,70 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 
 - **Seven SOTA models:** Flux 3 Klein, Flux 2 Klein, Qwen Image 2.1, Fibo 2.0 Edit Turbo, Krea 2 Turbo, MOSS Image and the newly released MiniMax H3 Image. Local only: of course the models run in ComfyUI on your GPU.
 - **Seven generation modes:**
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/text-to-image-dark.png"><img src="readme-images/icons/text-to-image-light.png" alt="" width="20" height="20"></picture>&nbsp; Text to Image
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/expand-dark.png"><img src="readme-images/icons/expand-light.png" alt="" width="20" height="20"></picture>&nbsp; Expand Image
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/fill-dark.png"><img src="readme-images/icons/fill-light.png" alt="" width="20" height="20"></picture>&nbsp; Fill Selection, with Insert reference for Flux 3
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/remove-dark.png"><img src="readme-images/icons/remove-light.png" alt="" width="20" height="20"></picture>&nbsp; Remove Selection
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/edit-dark.png"><img src="readme-images/icons/edit-light.png" alt="" width="20" height="20"></picture>&nbsp; Edit, with five modes in a list: Edit canvas · Multi image edit · Sketch to image · Scribble on photo · Scribble with reference
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/refine-dark.png"><img src="readme-images/icons/refine-light.png" alt="" width="20" height="20"></picture>&nbsp; Refine Image
-  - <picture><source media="(prefers-color-scheme: dark)" srcset="readme-images/icons/upscale-dark.png"><img src="readme-images/icons/upscale-light.png" alt="" width="20" height="20"></picture>&nbsp; Upscale
+  - <img src="readme-images/icons/text-to-image.png" alt="" width="20" height="20">&nbsp; Text to Image
+  - <img src="readme-images/icons/expand.png" alt="" width="20" height="20">&nbsp; Expand Image
+  - <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp; Fill Selection, with Insert reference for Flux 3
+  - <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp; Remove Selection
+  - <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp; Edit, with five modes in a list: Edit canvas · Multi image edit · Sketch to image · Scribble on photo · Scribble with reference
+  - <img src="readme-images/icons/refine.png" alt="" width="20" height="20">&nbsp; Refine Image
+  - <img src="readme-images/icons/upscale.png" alt="" width="20" height="20">&nbsp; Upscale
 
-  Not every model offers every function or mode: MOSS and Krea, for example, only do Text to Image.
-- **LLMs included:** tick “Enhance my Prompt with LLM” in Text to Image, Fill Selection, Edit canvas or Multi image edit, and a text model rewrites your prompt in detail; for edits it looks at the canvas and reference images first. In Sketch to image, Scribble on photo and Scribble with reference it reads your drawing and writes the full prompt itself, so you only draw. In Remove Selection it names what to remove when you leave the prompt empty.
+  Not every model offers every function or mode: MOSS and Krea, for example, only do Text to Image. Every function and model starts with its tested settings; change them under Advanced settings if you like.
+- **LLMs included:** tick “Enhance my Prompt with LLM” in Text to Image, Fill Selection, Edit canvas or Multi image edit, and a text model rewrites your prompt in detail; for edits it looks at the canvas and reference images first, and **Reroll prompt** has it write a new one. In Sketch to image, Scribble on photo and Scribble with reference it reads your drawing and writes the full prompt itself, so you only draw. In Remove Selection it names what to remove when you leave the prompt empty.
 - **Your own prompts:** save any prompt under a name; it waits in Style prompts ▸ Custom prompts and brings back the function and model you made it with.
-- **Tested settings:** every function and model starts with its tested settings; change them under Advanced settings if you like.
 - **Model files made easy:**
   - **Download missing files** gets each model as one pack, every file in the right ComfyUI folder.
   - Already have a model? Pick your own file in the gear window ▸ Model Links: bf16, fp8, nvfp4, or GGUF with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF).
   - Six other versions (Qwen Image 2.1 Turbo, MOSS Image Base, Kromoss, Fibo 2.0 Dev, Krea 2 Turbo fp8, MiniMax H3 w4a8) are recognised and run with their model-card settings.
+
+Window too small or too big? Gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> window ▸ **Other settings** ▸ **Interface scale**.
+
+<a id="more-features"></a>
+<details>
+<summary><h3>More features</h3></summary>
+
+**Results**
+- **Variants:** several results as layers in one group; a **live preview** shows the picture while it is made.
+- **MiniMax size:** MiniMax draws at 4 to 20 MP (best at about 16 MP). With **Downsize to canvas** the result lands on your canvas as a layer, otherwise it opens as a new document.
+- <img src="readme-images/icons/undo.png" alt="" width="20" height="20">&nbsp;<img src="readme-images/icons/redo.png" alt="" width="20" height="20">&nbsp;**Undo / Redo** in the header take back or bring back the last AI result.
+- <img src="readme-images/icons/history.png" alt="" width="20" height="20">&nbsp;**History** (⋯ menu, bottom right) brings back earlier settings.
+
+**Prompts**
+- <img src="readme-images/icons/palette.png" alt="" width="20" height="20">&nbsp;**Style prompts** add a ready-made style (examples below).
+- <img src="readme-images/icons/describe.png" alt="" width="20" height="20">&nbsp;**Describe Canvas:** an LLM describes your picture, so you can reuse the description as a prompt for Text to Image.
+
+**Selection, reference pictures and cut-out**
+- <img src="readme-images/icons/pick.png" alt="" width="20" height="20">&nbsp;**Pick object** (bottom right): click an object in your picture, or type what it is, and PxC selects it in PhotoCraft, ready for Fill or Remove. Needs the optional SAM 3 file under [Model downloads](#model-downloads).
+
+  <a href="readme-images/pick-object.webp"><img src="readme-images/pick-object.webp" alt="Pick object: three tomatoes clicked, each turns blue; click the picture to see it large" width="360"></a>
+
+- Drop, paste (Ctrl+V) or add pictures to the **reference slots**; name a slot in the prompt with **@** or a click on its tag.
+- <img src="readme-images/icons/cut.png" alt="" width="20" height="20">&nbsp;**Cut out** (scissors, bottom right, and on every slot): removes the background with BiRefNet or RMBG-2.0 as a new layer with a mask. Needs the optional files under [Model downloads](#model-downloads).
+
+**Queue, batch and team use**
+- While a run is on, Generate becomes **Add to queue** (Text to Image, Edit canvas, Refine Image, Upscale).
+- <img src="readme-images/icons/batch.png" alt="" width="20" height="20">&nbsp;**Batch** runs Refine Image, Upscale or Edit canvas on all open pictures or a whole folder.
+- <img src="readme-images/icons/queue.png" alt="" width="20" height="20">&nbsp;The **queue** window (Q, or the list symbol at the bottom right) shows every waiting and running job with its progress.
 - **Team use:** run ComfyUI on one strong PC or server and point several PxC installations at it (gear window ▸ Other settings ▸ ComfyUI address). The queue lists your own jobs and, read-only, the jobs of the others, and the progress bar shows how many jobs are ahead of yours.
+
+**Settings and files**
+- **Save settings** / **Load defaults** at the bottom of Advanced settings; a blue dot marks a changed value.
+- **Custom LoRAs** (Advanced settings ▸ Add): each model keeps its own list, so switching models no longer means switching LoRAs by hand.
+- **Hide this model** for models you do not use; **Check files** (Model Links ▸ ⋯) finds damaged downloads.
+
+The shortcuts work only while the PxC window is active: click into it first.
+
+| Shortcut | Does |
+|---|---|
+| Ctrl+Enter | Generate |
+| Ctrl+Alt+Enter | Stop the run |
+| Ctrl+Shift+S | Save image |
+| Ctrl+C | Copy canvas (in a text field it copies the text) |
+| Q | Open the queue |
+| A | Open or close the Advanced settings |
+| Esc | Close the queue or the settings |
+
+</details>
 
 > Unofficial community project, not affiliated with PhotoCraft, ArtCraft or Storyteller. PhotoCraft is in early alpha.
 
@@ -96,32 +141,35 @@ The Style prompts button beside the prompt adds a ready-made style text. A few o
 
 </details>
 
-## Coming in the next version
-
-- **SAM 3 selection:** click an object in your picture (or type what it is) and PxC selects it in PhotoCraft, ready for Fill or Remove.
-- **Portable version:** a ZIP with its own Python inside: unpack it and start PxC, no setup script needed.
-- **Denoise in Text to Image:** a slider that starts from the picture open in PhotoCraft (image to image) for every model; 1.0 still makes a new picture.
-- **Custom LoRAs per model:** each model keeps its own LoRA list, so switching models no longer means switching LoRAs by hand.
-- Minor adjustments.
-
 ## Before you start
 
 You need (the software is free):
 
 - **Windows 10/11 or Linux** with a GPU with at least 8 GB VRAM.
-- **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.20.2 to 0.23.1**: the image editor where you work. PxC adds AI functions to it. PhotoCraft 0.24 does not work with this version yet (see the note at the top).
+- **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.23.1 or newer**: the image editor where you work. PxC adds AI functions to it.
 - **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) includes it).
-- **[Python](https://www.python.org/downloads/windows/) 3.11 or newer** (Linux: 3.10 or newer). No Python yet? On Windows the setup offers to install it for you.
+- **[Python](https://www.python.org/downloads/windows/) 3.10 or newer**. No Python yet? On Windows the setup offers to install it for you, or take the portable ZIP, which brings its own.
 - **About 13 to 19 GB of free disk space per model you want to use, MiniMax about 38 GB, or about 30 GB with its smaller variant** (the models are large files; one model is enough to start).
 
 Then follow [Install on Windows](#install-on-windows) or [Install on Linux](#install-on-linux).
 
 ## Install on Windows
 
-1. **Download**: click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it to a folder you keep, for example `C:\programs\pxc`. Prefer git? See [Technical details](#technical-details).
-2. **Set up**: double-click **`setup-windows.bat`**. It sets everything up and puts **PxC** on your desktop; it finds `photocraft.exe` itself and asks once if it can't. No Python yet? It offers to install Python 3.13 with one key press. If that is not possible, or you say no, it opens the download page: install Python 3.13 there with the default options ("tcl/tk" stays ticked) and run `setup-windows.bat` again. (`setup-windows.bat /check` only looks and changes nothing.)
-3. **Start**: start ComfyUI, close PhotoCraft if it is open, then double-click **PxC** on your desktop. PhotoCraft opens and the PxC window appears next to it.
-4. **Get a model**: in the PxC window click the gear ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Qwen Image 2.1** and **Fibo 2.0** need no login at external websites; **Flux 3 Klein** needs a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
+There are three ways to get PxC. They differ in what you need and in how you [update](#update) later:
+
+| Way | You need | Update later |
+|---|---|---|
+| **A. Portable ZIP** (easiest) | nothing else: it brings its own Python | copy the new portable ZIP over it |
+| **B. ZIP and setup** | Python 3.10 or newer (the setup offers to install it) | copy the new ZIP over it |
+| **C. git and setup** (best for updates) | Python 3.10 or newer and [Git](https://git-scm.com/downloads/win) | one button: **Update now** |
+
+1. **Get PxC**, one of:
+   - **A. Portable:** download `pxc-<version>-windows-portable.zip` from the newest release on the **Releases** page of this repository (right side of the page) and unpack it to a folder you keep. Skip step 2. Settings stay in the folder `data` beside it, so you can move or copy the whole folder. The ZIP is not signed, so Windows SmartScreen may ask once (More info ▸ Run anyway).
+   - **B. ZIP:** click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it to a folder you keep, for example `C:\programs\pxc`.
+   - **C. git:** open a terminal in the folder where PxC should go and run `git clone https://github.com/phil-haderer/pxc.git`.
+2. **Set up** (only B and C): double-click **`setup-windows.bat`** in the PxC folder. It sets everything up and puts **PxC** on your desktop; it finds `photocraft.exe` itself and asks once if it can't. No Python yet? It offers to install Python 3.13 with one key press. If that is not possible, or you say no, it opens the download page: install Python 3.13 there with the default options ("tcl/tk" stays ticked) and run `setup-windows.bat` again. (`setup-windows.bat /check` only looks and changes nothing.)
+3. **Start**: start ComfyUI, close PhotoCraft if it is open, then double-click **PxC** on your desktop (portable: **`Start PxC.bat`** in the folder `PxC`). PhotoCraft opens and the PxC window appears next to it. The portable version finds PhotoCraft by itself; if not: `Start PxC.bat --photocraft "C:\path\to\photocraft.exe"`.
+4. **Get a model**: in the PxC window click the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Qwen Image 2.1** and **Fibo 2.0** need no login at external websites; **Flux 3 Klein** needs a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
 5. **Generate**: pick a function and a model, type a prompt and press **Generate** (Ctrl+Enter). The status line at the bottom tells you what is happening.
 
 ## Install on Linux
@@ -141,12 +189,20 @@ Then follow [Install on Windows](#install-on-windows) or [Install on Linux](#ins
    sudo apt install libxcursor1      # Fedora: libXcursor, Arch: libxcursor
    ```
 
-2. **Download**: click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it, or use git (see [Technical details](#technical-details)).
+2. **Get PxC**: best with git, so you can update later with one button (**Update now**): `git clone https://github.com/phil-haderer/pxc.git`. Without git: click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it.
 3. **Set up**: open a terminal in the PxC folder and run `./setup-linux.sh`. It makes a private Python environment, installs the packages and adds **PxC** to your application menu. It never installs system packages itself; if something is missing it prints the command for your distribution. (`./setup-linux.sh --check` only looks and changes nothing.)
 4. **Start**: start ComfyUI, close PhotoCraft if it is open, then start **PxC** from the menu (or run `./pxc.sh`). PhotoCraft is found in `PATH`, `/opt`, `~/Applications`, `~/.local/bin` or as a Flatpak. If it is somewhere else: `PHOTOCRAFT=/path/to/photocraft ./pxc.sh`.
 5. **Get a model and generate**: as in steps 4 and 5 of [Install on Windows](#install-on-windows).
 
-Window too small or too big? Gear window ▸ **Other settings** ▸ **Interface scale**.
+## Update
+
+- Once a day at the start PxC asks GitHub for a newer version (GitHub sees your IP address and the PxC version, nothing else). Untick **Check for updates** in gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ **Other settings** to stop it; **Check now** asks at once.
+- A newer version shows as a blue dot on the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20">, with **Open release page** and **Skip this version** at the top of **Other settings**.
+- To install it, by the way you installed PxC:
+  - **git:** press **Update now** there, then restart PxC.
+  - **ZIP:** download **Source code (zip)** on the release page and copy what is in its folder `pxc-<version>` over your PxC folder (replace the files), then restart PxC. Unpacking the ZIP into your folder only adds a new folder and keeps the old version.
+  - **Portable:** download the new portable ZIP and copy what is in its folder `PxC` over your PxC folder, then restart PxC.
+- Your settings in `data\` (Linux: `~/.config/pccomfy/`) stay as they are. Run the setup script again only if PxC or the release notes say so.
 
 ## Model downloads
 
@@ -160,7 +216,7 @@ Window too small or too big? Gear window ▸ **Other settings** ▸ **Interface 
 | File and its ComfyUI folder | Needed for | Size | Download |
 |---|---|---|---|
 | `flux3-image-klein-int8-convrot.safetensors`<br>`models/diffusion_models` | all functions | 5.8 GB | [Hugging Face: black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/diffusion_models/flux3-image-klein-int8-convrot.safetensors) (needs a free Hugging Face login and acceptance of the licence) |
-| `qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors`<br>`models/text_encoders` | Remove Selection, Enhance my Prompt with LLM, Describe Canvas, Describe Multi Image Slot, Sketch to image, Scribble on photo, Scribble with reference | 6.7 GB | [Hugging Face: black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors) (needs a free Hugging Face login and acceptance of the licence) |
+| `qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors`<br>`models/text_encoders` | all functions | 6.7 GB | [Hugging Face: black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors) (needs a free Hugging Face login and acceptance of the licence) |
 | `qwen3vl_4b_int8_convrot.safetensors`<br>`models/text_encoders` | all functions | 4.9 GB | [Hugging Face: Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors) |
 | `flux2-vae.safetensors`<br>`models/vae` | all functions | 336 MB | [Hugging Face: Comfy-Org/Flux-2-Dev](https://huggingface.co/Comfy-Org/Flux-2-Dev/resolve/main/split_files/vae/flux2-vae.safetensors) |
 | `flux-3-image-klein-outpaint.safetensors`<br>`models/loras/Flux 3` | Expand Image | 161 MB | [Hugging Face: ausboss/FLUX-3-Image-Klein-Outpaint-LoRA](https://huggingface.co/ausboss/FLUX-3-Image-Klein-Outpaint-LoRA/resolve/main/flux-3-image-klein-outpaint.safetensors) |
@@ -310,26 +366,37 @@ RMBG-2.0 is a community copy of the official file, which needs a Hugging Face lo
 
 </details>
 
+<details>
+<summary><b>Pick object</b> (select a thing by clicking it, optional)</summary>
+
+| File and its ComfyUI folder | Feature | Size | Download |
+|---|---|---|---|
+| `sam3.1_multiplex_fp16.safetensors`<br>`models/checkpoints` | Pick object (select by click) | 1.7 GB | [Hugging Face: Comfy-Org/sam3.1](https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors) |
+
+It needs a recent ComfyUI with the SAM 3 nodes (tested with 0.43 and 0.45).
+
+</details>
+
 <!-- model-downloads:end -->
 
-## Functions
+## Functions at a glance
 
 You pick a **function** at the top, type a prompt and press **Generate**. PxC sends the picture (or the selection)
 to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, with a soft layer mask where that makes sense.
 
 | Function | What it does |
 |---|---|
-| **Text to Image** | A new picture from text only, as a new layer. |
-| **Expand Image** | Extend the canvas with the Crop tool, fill the new area white; PxC paints it. |
-| **Fill Selection** | Select an area and type what should appear there. With Flux 3, the tab **Insert reference** puts a reference image into your rectangular selection (using Flux 3's bounding-box feature). |
-| **Remove Selection** | Draw a selection around any object, with a little margin, and name it in the prompt field ("car"). It is removed and the background is filled in. With Flux 3 Klein, Flux 2 Klein and Fibo you can leave the prompt empty: their text model names the subject itself. |
-| **Edit** › Edit canvas | Changes the whole picture based on your prompt, or use one of the many **Style prompts** (painting, comic, film look …). |
-| **Edit** › Multi image edit | Edits the picture with reference images (drop or paste images into the slots). Type @ in the prompt to pick a reference image, or click the tag on a slot to put it where your cursor is. |
-| **Edit** › Sketch to image | Turns a sketch on a white canvas into a picture in the style you choose under **Style prompts** (photo, painting, comic …). Simply replace `SUBJECT` in the prompt box with the subject. Needs the model's prompt writer file (see [Model downloads](#model-downloads)); without it this entry of the Edit list is greyed out. MiniMax runs it without a prompt writer. |
-| **Edit** › Scribble on photo | Turns scribbles on a photo into real objects: scribble in bright red or green, or on a layer of its own; only that place changes. Replace `SUBJECT` in the prompt with what goes there. |
-| **Edit** › Scribble with reference | Like Scribble on photo, but with a reference image: what it shows is placed where you scribbled. Replace `SUBJECT` with what it shows ("a beagle dog"). |
-| **Refine Image** | The picture is cleaned up at the same size, as a new layer. Each model has one ready-made prompt for it in the prompt field (Flux 2: neutral light, Flux 3: restore old photos, Qwen Image 2.1: keep the colours; Fibo and MiniMax use the Flux 2 text); you can edit it. |
-| **Upscale** | Pick a factor (1.5x to 4x) in the row "Upscale factor": the whole picture is enlarged into a new document, up to 16 MP. |
+| <img src="readme-images/icons/text-to-image.png" alt="" width="20" height="20">&nbsp;**Text to Image** | A new picture from text only, as a new layer. With **Denoise** below 1.0 it starts from the picture open in PhotoCraft and keeps more of it the lower you go (image to image). |
+| <img src="readme-images/icons/expand.png" alt="" width="20" height="20">&nbsp;**Expand Image** | Extend the canvas with the Crop tool, fill the new area white; PxC paints it. |
+| <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp;**Fill Selection** | Select an area and type what should appear there. With Flux 3, the tab **Insert reference** puts a reference image into your rectangular selection (using Flux 3's bounding-box feature). |
+| <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp;**Remove Selection** | Draw a selection around any object, with a little margin, and name it in the prompt field ("car"). It is removed and the background is filled in. With Flux 3 Klein, Flux 2 Klein and Fibo you can leave the prompt empty: their text model names the subject itself. |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Edit canvas | Changes the whole picture based on your prompt, or use one of the many **Style prompts** (painting, comic, film look …). |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Multi image edit | Edits the picture with reference images (drop or paste images into the slots). Type @ in the prompt to pick a reference image, or click the tag on a slot to put it where your cursor is. |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Sketch to image | Turns a sketch on a white canvas into a picture in the style you choose under **Style prompts** (photo, painting, comic …). Simply replace `SUBJECT` in the prompt box with the subject. Needs the model's prompt writer file (see [Model downloads](#model-downloads)); without it this entry of the Edit list is greyed out. MiniMax runs it without a prompt writer. |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Scribble on photo | Turns scribbles on a photo into real objects: scribble in bright red or green, or on a layer of its own; only that place changes. Replace `SUBJECT` in the prompt with what goes there. |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Scribble with reference | Like Scribble on photo, but with a reference image: what it shows is placed where you scribbled. Replace `SUBJECT` with what it shows ("a beagle dog"). |
+| <img src="readme-images/icons/refine.png" alt="" width="20" height="20">&nbsp;**Refine Image** | The picture is cleaned up at the same size, as a new layer. Each model has one ready-made prompt for it in the prompt field (Flux 2: neutral light, Flux 3: restore old photos, Qwen Image 2.1: keep the colours; Fibo and MiniMax use the Flux 2 text); you can edit it. |
+| <img src="readme-images/icons/upscale.png" alt="" width="20" height="20">&nbsp;**Upscale** | Pick a factor (1.5x to 4x) in the row "Upscale factor": the whole picture is enlarged into a new document, up to 16 MP. |
 
 <details>
 <summary>Which model offers which function</summary>
@@ -351,42 +418,6 @@ to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, w
 
 </details>
 
-## More features
-
-**Results**
-- **Variants:** several results as layers in one group; a **live preview** shows the picture while it is made.
-- **MiniMax size:** MiniMax draws at 4 to 20 MP (best at about 16 MP). With **Downsize to canvas** the result lands on your canvas as a layer, otherwise it opens as a new document.
-- **Undo / Redo** in the header take back or bring back the last AI result.
-- **History** (⋯ menu, bottom right) brings back earlier settings.
-
-**Prompts**
-- **Style prompts** add a ready-made style. **Save** keeps your own prompt under a name: you find it in Style prompts ▸ Custom prompts, and it brings back the function and model it was made for.
-- **Enhance my Prompt with LLM** improves your prompt; **Reroll prompt** has the text model write a new one.
-- **Describe Canvas:** an LLM describes your picture, so you can reuse the description as a prompt for Text to Image.
-
-**Reference pictures and cut-out**
-- Drop, paste (Ctrl+V) or add pictures to the **reference slots**; name a slot in the prompt with **@** or a click on its tag.
-- **Cut out** (scissors, bottom right, and on every slot): removes the background with BiRefNet or RMBG-2.0 as a new layer with a mask. Needs the optional files under [Model downloads](#model-downloads).
-
-**Queue and batch**
-- While a run is on, Generate becomes **Add to queue** (Text to Image, Edit canvas, Refine Image, Upscale).
-- **Batch** runs Refine Image, Upscale or Edit on all open pictures or a whole folder.
-- The **queue** window (Q, or the list symbol at the bottom right) shows every waiting and running job with its progress: yours and, in team use, those of the others.
-
-**Settings and files**
-- **Save settings** / **Load defaults** at the bottom of Advanced settings; a blue dot marks a changed value.
-- **Hide this model** for models you do not use; **Check files** (Model Links ▸ ⋯) finds damaged downloads.
-
-The shortcuts work only while the PxC window is active: click into it first.
-
-| Shortcut | Does |
-|---|---|
-| Ctrl+Enter | Generate |
-| Ctrl+Alt+Enter | Stop the run |
-| Ctrl+S | Save image |
-| Q | Open the queue |
-| Esc | Close the queue or the settings |
-
 <a id="help"></a>
 <details>
 <summary><h2>Help</h2></summary>
@@ -396,16 +427,11 @@ The shortcuts work only while the PxC window is active: click into it first.
 | The dot next to **ComfyUI** (bottom left) is red, or "ComfyUI not connected" | Start ComfyUI. If it runs on another address or port: gear ▸ **Other settings** ▸ **ComfyUI address**, then Refresh. |
 | "PhotoCraft not found" when you start | Windows: run `.venv\Scripts\python.exe -m pccomfy shortcut --photocraft "C:\path\to\photocraft.exe"` in the PxC folder (type `powershell` into Explorer's address bar). Linux: `PHOTOCRAFT=/path/to/photocraft ./pxc.sh`. |
 | "PhotoCraft did not open the control port" | Another PhotoCraft is already running: close all of them and start through the shortcut or menu entry. Or another program uses port 7878. |
-| "No control-channel token" or "rejected the token" | PhotoCraft was started without PxC's start options. Close it and start through the shortcut or menu entry. Flatpak: see [Technical details](#technical-details). |
+| "No control-channel token" or "rejected the token" | PhotoCraft was started without PxC's start options. Close it and start through the shortcut or menu entry. Flatpak: see [Manual install and known limitations](#manual-install-and-known-limitations). |
 | "You need to download …" | Open the gear window and download the missing file, then restart ComfyUI (it reads its model folders only at start). |
 | A Flux 3 download is refused | Log in to Hugging Face and accept the licence on the model page first. |
 | On Linux nothing appears | Run `./pxc.sh` in a terminal; the message tells you what is missing. |
 | **Enhance my Prompt with LLM** is slow, especially with 8 GB of VRAM | Start ComfyUI with `--use-ck-attention` (at the end of the `main.py` line in your start file). On 8 GB the prompt writers ran 2 to 5 times faster, with the same quality. |
-
-**Update.**
-- Once a day at the start PxC asks GitHub for a newer version (GitHub sees your IP address and the PxC version, nothing else). Untick **Check for updates** in gear ▸ **Other settings** to stop it; **Check now** asks at once.
-- A newer version shows as a blue dot on the gear, with **What's new** and **Skip this version** at the top of **Other settings**.
-- To install it, download **Source code (zip)** on the release page and copy what is in its folder `pxc-<version>` over your PxC folder (replace the files), or press **Update now** if you used `git clone`. Run the setup script again only if PxC says so, then restart PxC. Your settings in `data\` (Linux: `~/.config/pccomfy/`) stay as they are.
 
 **Report a problem.** Open an issue on this repository's **Issues** page and tell us:
 - what you did, what you expected and what happened (the status line at the bottom of the window is useful);
@@ -415,16 +441,9 @@ If we ask for more: the last lines of `data\exchange\runs.jsonl` (Linux: `~/.cac
 
 </details>
 
-<a id="technical-details"></a>
+<a id="manual-install-and-known-limitations"></a>
 <details>
-<summary><h2>Technical details</h2></summary>
-
-**Install with git.**
-
-```bash
-git clone https://github.com/phil-haderer/pxc.git
-cd pxc
-```
+<summary><h2>Manual install and known limitations</h2></summary>
 
 **Windows, by hand** (what `setup-windows.bat` does):
 
@@ -462,6 +481,7 @@ Settings and the PhotoCraft token live in `~/.config/pccomfy/`. A different Comf
 - During a run, PhotoCraft briefly opens a temporary document. Please don't switch documents or change the selection while a run is going.
 - A run consists of several PhotoCraft steps (history entries).
 - CMYK, Lab and 16-bit documents go through 8-bit RGB.
+- Denoise in Text to image works differently per model: at the same value Qwen Image keeps much more of your picture than the other models.
 
 </details>
 
@@ -473,5 +493,7 @@ repository and have their own licences (on each model's page).
 ## Credits
 
 PxC started as a fork of [photocraft-comfyui-bridge](https://github.com/Peszemeszek/photocraft-comfyui-bridge) by Przemysław Kudaka (Peszemeszek), MIT or Apache-2.0. Parts of its code for the PhotoCraft and ComfyUI connection are still in PxC.
+
+Also uses [ComfyUI](https://github.com/comfyanonymous/ComfyUI), the [Inter](https://rsms.me/inter/) font (SIL OFL 1.1), [Lucide](https://lucide.dev) icons (ISC), style texts from [Krea2-Style-Explorer](https://github.com/ThetaCursed/Krea2-Style-Explorer) by ThetaCursed (MIT) and name matching adapted from ComfyUI Model Linker by kianxyzw (MIT).
 
 Photos: Magnific, Freepik, Pexels

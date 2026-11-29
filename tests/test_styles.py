@@ -56,9 +56,12 @@ def data_checks():
     # starting with Edit's styles in Edit's order; the groups Edit lacks come after
     edit_groups = [g["name"] for g in got["edit"]]
     assert [g["name"] for g in groups][:len(edit_groups)] == edit_groups, [g["name"] for g in groups]
+    own_group = {"Pixel art"}      # stays under "Pixel & glitch" in Text to image (user 25.11., build_styles.OWN_GROUP)
     for eg, tg in zip(got["edit"], groups):
-        want = [s["name"] for s in eg["styles"]]
+        want = [s["name"] for s in eg["styles"] if s["name"] not in own_group]
         assert [s["name"] for s in tg["styles"]][:len(want)] == want, eg["name"]
+    pixel = next(g for g in groups if g["name"] == "Pixel & glitch")
+    assert [s["name"] for s in pixel["styles"]] == ["Pixel art", "VHS glitch"], pixel
     names = [s["name"] for g in groups for s in g["styles"]]
     assert len(set(names)) == len(names), "short names must be unique"
     # 18.11. (docs/archiv/stil-vorschlag-18-11.md): merged styles are gone, renamed ones carry the new name, no scene words left

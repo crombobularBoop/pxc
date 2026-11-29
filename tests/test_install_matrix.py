@@ -125,6 +125,8 @@ def requirements_checks():
         spec.loader.exec_module(mod)
         assert "requirements.txt" in mod.REQUIRED
     assert 'cron: "17 4 * * 1"' in WF.read_text(encoding="utf-8")     # the weekly run
+    # a README-only push (API, between releases) starts no run; code changes and the Monday run still do (user 29.11.)
+    assert 'paths-ignore: ["**.md", "readme-images/**"]' in WF.read_text(encoding="utf-8")
 
 
 def smoke_checks():

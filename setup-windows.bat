@@ -26,11 +26,12 @@ echo Setup of %APP_NAME%: 1 Python, 2 virtual environment, 3 packages, 4 desktop
 if defined CHECK echo (/check: nothing is changed, the steps only say what they would do.)
 
 echo.
-echo [1/4] Python 3.11 or newer with tkinter
+echo [1/4] Python 3.10 or newer with tkinter
 set "PYEXE="
-rem Tested with Python 3.13 and 3.14 (3.14 brings Tk 9). PYTHON (if set) first, then the versions we know: 3.13, 3.12, 3.11, then 3.14; then any other.
+rem Tested with Python 3.13 and 3.14 (3.14 brings Tk 9). PYTHON (if set) first, then the versions we know: 3.13, 3.12, 3.11, then 3.14, then 3.10
+rem (allowed since 26.11. like on Linux; it gets tomli from requirements.txt); then any other.
 if defined PYTHON call :try "%PYTHON%"
-for %%V in (-3.13 -3.12 -3.11 -3.14) do call :tryv %%V
+for %%V in (-3.13 -3.12 -3.11 -3.14 -3.10) do call :tryv %%V
 for %%P in (py python "%USERPROFILE%\miniconda3\python.exe") do call :try "%%~P"
 if not defined PYEXE goto :nopython
 :pyfound
@@ -46,7 +47,7 @@ if exist "%PYRUN%" (
     echo Would create it with %PYEXE%.
 ) else (
     "%PYEXE%" -m venv "%HERE%.venv"
-    echo Created.
+    if exist "%PYRUN%" (echo Created.) else (goto :venvfail)
 )
 if not exist "%PYRUN%" goto :step3
 "%PYRUN%" -c "import tkinter; r = tkinter.Tk(); r.destroy()" >nul 2>&1
@@ -128,18 +129,20 @@ exit /b 0
 :tryv
 if defined PYEXE exit /b 0
 set "CAND="
-for /f "usebackq delims=" %%I in (`py %~1 -c "import tkinter, sys; print(sys.executable)" 2^>nul`) do set "CAND=%%I"
-if defined CAND set "PYEXE=%CAND%"
+rem Python prints its path only when it is 3.10+ with tkinter. A py launcher without that version may print its list of
+rem installed Pythons instead (" -3.10-64 *", the old launcher of 3.10, 26.11.): only a file that exists counts.
+for /f "usebackq delims=" %%I in (`py %~1 -c "import sys, tkinter; sys.version_info >= (3, 10) and print(sys.executable)" 2^>nul`) do set "CAND=%%I"
+if defined CAND if exist "%CAND%" set "PYEXE=%CAND%"
 exit /b 0
 
 :try
 if defined PYEXE exit /b 0
-"%~1" -c "import sys, tkinter; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
+"%~1" -c "import sys, tkinter; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
 if not errorlevel 1 set "PYEXE=%~1"
 exit /b 0
 
 :nopython
-echo Python 3.11 or newer with tkinter was not found.
+echo Python 3.10 or newer with tkinter was not found.
 if defined CHECK (
     echo Would offer to install Python 3.13 from python.org with winget, for this Windows user only.
     goto :finish
@@ -172,6 +175,11 @@ echo   2. Run it and keep the default options (tcl/tk stays ticked).
 echo   3. Then double-click setup-windows.bat again.
 echo Page: https://www.python.org/downloads/windows/
 if not defined NOPAUSE start "" "https://www.python.org/downloads/windows/"
+call :waitkey
+exit /b 1
+
+:venvfail
+echo The virtual environment could not be created with %PYEXE%. Check the messages above.
 call :waitkey
 exit /b 1
 

@@ -20,24 +20,38 @@ else:      # Ubuntu 22.04 and Mint 21 ship Python 3.10: tomli is the same reader
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-def _config_dir() -> Path:
+PORTABLE_MARKER = "portable.txt"    # the portable ZIP ships it next to pxc.pyw (docs/plan/portable.md, user 26.11.: marker file)
+
+
+def is_portable(root: Path = _ROOT) -> bool:
+    """A portable folder: the marker file sits next to the code. Linux then keeps its data in <folder>/data like Windows."""
+    return (Path(root) / PORTABLE_MARKER).is_file()
+
+
+def _config_dir(root: Path = _ROOT, windows: bool = IS_WINDOWS) -> Path:
     """PCCOMFY_HOME wins (a test script started by hand gets a throw-away one: testguard.isolate_home). On Windows everything
-    lives in <bridge folder>\\data (portable, like PhotoCraft)."""
+    lives in <bridge folder>\\data (portable, like PhotoCraft); on Linux too when the folder is portable (is_portable)."""
     isolate_home()
     dead_port_fails_fast()
     env = os.environ.get("PCCOMFY_HOME")
     if env:
         return Path(env).expanduser()
-    if IS_WINDOWS:
-        return _ROOT / "data"
+    if windows or is_portable(root):
+        return Path(root) / "data"
     return Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "pccomfy"
+
+
+def _exchange_dir(config_dir: Path, root: Path = _ROOT, windows: bool = IS_WINDOWS) -> Path:
+    if windows or is_portable(root):
+        return Path(config_dir) / "exchange"
+    return Path("~/.cache/pccomfy/exchange").expanduser()     # a "~" left in it made a folder "~" in the working directory (Linux VM 4.11.)
 
 
 CONFIG_DIR = _config_dir()
 # The workflows shipped next to the code, on every system (the Linux default used to be ~/.config/pccomfy/workflows, which
 # nobody filled: no workflow was found). Your own ones: workflows_dir in config.toml.
 WORKFLOWS_DIR = _ROOT / "workflows"
-EXCHANGE_DIR = CONFIG_DIR / "exchange" if IS_WINDOWS else Path("~/.cache/pccomfy/exchange").expanduser()     # a "~" left in it made a folder "~" in the working directory (Linux VM 4.11.)
+EXCHANGE_DIR = _exchange_dir(CONFIG_DIR)
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 STATE_FILE = CONFIG_DIR / "state.json"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"     # what the settings overlay and the tab menu save (model map, favourites ...)

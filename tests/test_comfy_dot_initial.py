@@ -60,5 +60,5 @@ assert app.v_conn.value is None and app.lbl_dot.style is None
 
 # the window calls it right after building the footer
 src = (ROOT / "pccomfy" / "gui.py").read_text(encoding="utf-8")
-assert src.index("self._build(d)") < src.index("self._initial_comfy_state()") < src.index("self._set_loras(")
+assert src.index("self._build(d)") < src.index("self._initial_comfy_state()") < src.index("self._lora_init()")
 print("ALL OK (comfy dot initial)")

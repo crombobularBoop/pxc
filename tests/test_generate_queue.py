@@ -168,6 +168,44 @@ def test_queued_text_to_image():
         srv.server_close()
 
 
+def test_queued_text_to_image_from_picture():
+    """Denoise below 1.0 (window test 27.11.: a queued run at 0.7 came out "fast weiß"): the queued Text to image takes the
+    picture of the document in front at the click, stores it like Edit, and the start image sent to ComfyUI is that picture,
+    not a white canvas."""
+    srv, fake = Q.server()
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}"
+        tmp = tempfile.mkdtemp()
+        pc = Q.two_docs(tmp)
+        pc.active = 1
+        gate = {"open": False}
+        r, got, b = Q.runner(url, pc=pc, tmp=tmp, gate=lambda: gate["open"])
+        assert JQ.needs_picture("edit") and not JQ.needs_picture("txt2img")
+        starts = []
+        real_upload = b.comfy.upload_image
+
+        def upload(im, name, *a, **kw):
+            if name.endswith("-start.png"):
+                starts.append(im.convert("RGB").getpixel((im.width // 2, im.height // 2)))
+            return real_upload(im, name, *a, **kw)
+        b.comfy.upload_image = upload
+        t2i = Request(mode="txt2img", workflow=str(Q.WF / "flux3-klein-t2i.json"), start_denoise=0.7)
+        t2i.params = workflows.GenParams(prompt="a lighthouse at dusk", seed=11)
+        assert JQ.needs_picture("txt2img", t2i)
+        bid = r.start_batch(gen_spec(t2i, copies=1, label="Text · Flux 3"))
+        Q.wait_until(lambda: len(r.jobs(bid)) == 1, what="the Text to image job")
+        job = r.jobs(bid)[0]
+        assert job["input_png"] and Path(job["input_png"]).exists(), "Denoise below 1.0 stores the picture"
+        gate["open"] = True
+        r._kick()
+        Q.wait_until(lambda: r.batch(bid)["state"] == JQ.B_DONE, what="Text to image from the picture")
+        assert r.jobs(bid)[0]["status"] == JQ.DONE, r.jobs(bid)
+        assert starts == [(90, 20, 20)], starts         # the dark red document, not white
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_only_four_functions_queue():
     """User 23.11. evening (choice D): Multi Edit (reference images), Sketch, Scribble (a scribble) and Insert reference
     (BBOX) never wait in the queue; start_batch refuses them before anything is collected."""
@@ -514,13 +552,13 @@ def window_tests():
     assert app._undo_stack == [{"kind": "layers", "doc": "pic.png", "layer": 41, "name": "Flux #2", "scribble": 7}], app._undo_stack
     app.undo_edit()
     assert pump(lambda: calls[-1] == (41, False)) and app._redo_stack and app._redo_stack[-1]["layer"] == 41
-    # Fill and Remove hide their layer too (user 23.11. late: Undo after Remove deleted it); Expand keeps the snapshot
+    # Fill and Remove hide their layer too (user 23.11. late: Undo after Remove deleted it); Expand too since 28.11. (F2, B)
     app._undo_new_run("inpaint", {"doc": "pic.png", "layer": 42, "name": "Qwen #3"})
     assert app._undo_stack[-1] == {"kind": "layers", "doc": "pic.png", "layer": 42, "name": "Qwen #3"} and app._redo_stack == []
     app._undo_new_run("remove", {"doc": "pic.png", "layer": 43, "name": "Qwen #4"})
     assert app._undo_stack[-1]["layer"] == 43 and len(app._undo_stack) == 2, app._undo_stack
     app._undo_new_run("outpaint", {"doc": "pic.png", "layer": 44, "name": "Qwen #5"})
-    assert app._undo_stack[-1] == {"kind": "snap"}, "Expand changes the canvas: the snapshot step"
+    assert app._undo_stack[-1] == {"kind": "layers", "doc": "pic.png", "layer": 44, "name": "Qwen #5"},         "Expand hides its result (group) too; the larger canvas stays (user 28.11., F2 choice B)"
     app._undo_stack[:] = []
     app._undo_new_run("txt2img", {"doc": "pic.png", "layer": None})
     assert app._undo_stack == [{"kind": "snap"}], "no layer reported: the snapshot as before"

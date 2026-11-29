@@ -109,7 +109,7 @@ def main():
         spec = m.modes[k]
         assert spec.workflow == WF.name and spec.settings["gen_mp"] == 4 and spec.settings["downsize"] is True, k
         assert spec.settings["enhance"] is False and spec.settings["layer_mask"] == "none", k
-    assert m.modes["edit"].prompt_tip == models.EDIT_TIP and m.modes["multi_edit"].prompt_tip == ""   # the @ tip under the slots (user 23.11.)
+    assert m.modes["edit"].prompt_tip == models.EDIT_TIP and m.modes["multi_edit"].prompt_tip == models.MULTI_EDIT_TIP   # the @ tip under the prompt (user 28.11.)
     assert m.modes["multi_edit"].run_as == "edit" and m.modes["txt2img"].settings["downsize"] is False
     assert set(m.workflows()) == {"minimax-h3-image-t2i.json", WF.name}
 

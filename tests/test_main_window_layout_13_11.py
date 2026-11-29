@@ -113,10 +113,11 @@ def minimax_checks(app):
     app._on_model()
     app.root.update()
     assert app.f_gen.winfo_manager(), "size row shown"
-    kids = [str(k) for k in app.f_gen.winfo_children()]
-    assert not [k for k in kids if k.rsplit(".", 1)[-1].startswith("!label")], kids      # no "Size" caption
-    first = app.rb_gen[models.GEN_MP_STEPS[0]]
-    assert abs(left(first) - left(app.f_gen)) <= 1, (left(first), left(app.f_gen))
+    # one row (user 28.11.): "Size" at the left edge, the drop-down, "Downsize to canvas" right beside it
+    assert str(app.lbl_gen["text"]) == "Size"
+    assert abs(left(app.lbl_gen) - left(app.f_gen)) <= 1, (left(app.lbl_gen), left(app.f_gen))
+    assert left(app.lbl_gen) < left(app.cb_gen) < left(app.cb_downsize)
+    assert abs(app.cb_gen.winfo_rooty() - app.cb_downsize.winfo_rooty()) <= 6
 
 
 def minimax_advanced_checks(app):
@@ -141,10 +142,18 @@ def minimax_advanced_checks(app):
         assert not app.f_post.pack_slaves() and not app.f_post.winfo_manager(), (mode, "empty box must leave the grid")
         assert not hasattr(app, "lbl_grp_fn"), "no function heading in the Advanced settings (user 25.11.)"
         top = min(w.winfo_y() for w in app.adv_body.grid_slaves() if w.winfo_ismapped())
-        assert app.lbl_grp_samp.winfo_y() == top, (mode, "the heading Sampling starts the Advanced settings")
+        assert not hasattr(app, "lbl_grp_samp"), "no heading SAMPLING (user 27.11.)"
         steps = app.w_steps.winfo_y() + app.w_steps.master.winfo_y()
-        under = app.lbl_grp_samp.winfo_y() + app.lbl_grp_samp.winfo_height()
-        assert top <= 10 and steps - under < 30, (mode, "Steps must follow right under Sampling", top, under, steps)
+        assert top <= 10 and steps - top < 30, (mode, "Steps start the Advanced settings", top, steps)
+        # a line above CUSTOM LORAS without a bigger gap (user 27.11.): the line sits between the last row and the heading,
+        # and the heading is no more than 8 px + the line under the row above it (as before)
+        sep, head = app.sep_loras, app._adv_anchor["loras"]
+        assert sep.winfo_ismapped() and sep.winfo_height() == 1 and str(sep.cget("style")) == "Sep.TFrame", mode
+        above = max(w.winfo_y() + w.winfo_height() for w in app.adv_body.grid_slaves()
+                    if w.winfo_ismapped() and int(w.grid_info()["row"]) < 9)
+        xl_y = app.f_xl.winfo_y()
+        assert above < xl_y + sep.winfo_y() < xl_y + head.master.winfo_y(), (mode, above, sep.winfo_y(), head.master.winfo_y())
+        assert xl_y + head.master.winfo_y() - above <= 9, (mode, "gap above CUSTOM LORAS grew", above, xl_y, head.master.winfo_y())
     app.v_model.set("qwen")              # and the box comes back with its rows
     app.v_mode.set("inpaint")
     app._on_model()

@@ -1,6 +1,6 @@
 # tags: save, window
 """Save image in the window (12.11.): the hamburger menu at the right end of the footer (Save image, Copy canvas; the copy button
-is gone from the row), Ctrl+S, the file name taken from PhotoCraft's active document, and the "Save image" section of the settings
+is gone from the row), Ctrl+Shift+S, the file name taken from PhotoCraft's active document, and the "Save image" section of the settings
 (folder, format, file name with a live example). Hidden real Tk window; PhotoCraft is faked, nothing is saved to the disk.
 
     python tests/test_save_gui.py
@@ -82,9 +82,10 @@ def main():
     # ---- the footer: clock, scissors, hamburger (far right); the copy button is gone from the row ----
     assert not hasattr(app, "b_copy_canvas")
     right = [w for w in app.f_foot.pack_slaves() if w.pack_info()["side"] == "right"]
-    # queue, scissors, ⋯ since 24.11. evening ("queue gegen history tauschen"; the last runs are in the menu)
-    assert right[:3] == [app.b_menu, app.b_cut, app.b_queue] and not hasattr(app, "b_history"), right   # packed first = the far right
-    assert app.b_menu.cget("image") and app.b_cut.cget("image") and app.b_queue.cget("image")
+    # queue, scissors, ⋯ since 24.11. evening ("queue gegen history tauschen"; the last runs are in the menu); Pick object
+    # (SAM 3) between the queue and the scissors since 25.11.
+    assert right[:4] == [app.b_menu, app.b_cut, app.b_pick, app.b_queue] and not hasattr(app, "b_history"), right   # packed first = the far right
+    assert app.b_menu.cget("image") and app.b_cut.cget("image") and app.b_queue.cget("image") and app.b_pick.cget("image")
     assert app.b_menu.cget("command")
 
     # ---- the menu: Save and Copy first (the batch entries and the queue follow, test_batch_gui.py), each with an icon and
@@ -101,26 +102,41 @@ def main():
         PopMenu.tk_popup = real_popup
     menu, kw = shown[0]
     assert kw.get("above_w") is app.b_menu
-    assert [e["label"] for e in menu.entries][:2] == ["Save image (Ctrl+S)", "Copy canvas"], menu.entries
+    assert [e["label"] for e in menu.entries][:2] == ["Save image", "Copy canvas"], menu.entries
+    # the shortcuts stand right of the label, a bit smaller (user 29.11.: Ctrl+C for Copy canvas)
+    assert [e["accelerator"] for e in menu.entries][:2] == ["Ctrl+Shift+S", "Ctrl+C"], menu.entries
+    assert not any(e["accelerator"] for e in menu.entries[2:])
+    assert menu._acc_size() == menu.font_size - 1
     cmds = [e for e in menu.entries if e["type"] != "separator"]      # the two resets of the page are gone (user 25.11.)
     assert all(e["icon"] is not None for e in cmds) and all(e["type"] == "command" for e in cmds)
-    assert all(e["icon_hot"] is not None and e["icon_hot"] is not e["icon"] for e in cmds)   # white on hover (user 12.11.)
+    # white on hover (user 12.11.); since 28.11. the normal icon is white too (FG), then both are one picture
+    assert all(e["icon_hot"] is not None and (e["icon_hot"] is not e["icon"]) == (gui.FG != gui.ON_ACCENT) for e in cmds)
     assert menu.entries[0]["tip"] and "save" in menu.entries[0]["tip"].lower(), menu.entries[0]   # Save image has a hover hint (user 12.11.)
     assert not any("Reset" in e["label"] for e in cmds) and len(cmds) == 5, [e["label"] for e in cmds]
     assert menu.entries[1]["tip"] == app.COPY_CANVAS_TIP == "Copies the visible image to the clipboard."   # user 21.11.
     assert [e["label"] for e in cmds if e["tip"] == app.HISTORY_TIP] == ["History"]          # the clock's hint went along (24.11.)
-    assert not any(e["tip"] for e in cmds[2:-1]), menu.entries                                     # the batch entries have none
+    assert [e["tip"] for e in cmds[2:-1]] == [app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP]   # which functions a batch runs (27.11.)
+    assert all("Multi image edit" not in t and "Edit canvas" in t for t in (app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP))   # 28.11.
     menu.entries[0]["command"]()
     menu.entries[1]["command"]()
     assert calls == ["save", "copy"], calls
+    # Ctrl+C copies the canvas, but not while a field has the keys (there it copies text)
+    import tkinter as _tk
+    ent = _tk.Entry(app.root)
+    app.root.focus_get = lambda: ent
+    assert app._copy_key() is None and calls == ["save", "copy"], calls
+    app.root.focus_get = lambda: app.root
+    assert app._copy_key() == "break" and calls == ["save", "copy", "copy"], calls
+    del app.root.focus_get
+    ent.destroy()
     del app.save_image, app.copy_canvas
 
     # a real popup: the icon column is in the row width and the menu sits above the button
     m = PopMenu(app.root)
     plain = PopMenu(app.root)
-    plain.add_command(label="Save image (Ctrl+S)")
+    plain.add_command(label="Save image (Ctrl+Shift+S)")
     icon = app._icon("save", px=gui.SMALL_ICON_PX)[0]
-    m.add_command(label="Save image (Ctrl+S)", icon=icon)
+    m.add_command(label="Save image (Ctrl+Shift+S)", icon=icon)
     plain._measure()
     m._measure()
     assert m._icon_w > 0 and plain._icon_w == 0 and m._measure()[0] == plain._measure()[0] + m._icon_w
@@ -144,8 +160,9 @@ def main():
         m.unpost()
         app.root.withdraw()
 
-    # ---- Ctrl+S: bound on the window, the prompt field has no Ctrl+S of its own ----
-    assert app.root.bind("<Control-s>") and app.root.bind("<Control-S>")
+    # ---- Ctrl+Shift+S: bound on the window; Ctrl+S belongs to PhotoCraft and does nothing in PxC (user 26.11.) ----
+    assert app.root.bind("<Control-Shift-S>") and app.root.bind("<Control-Shift-s>")
+    assert not app.root.bind("<Control-s>") and not app.root.bind("<Control-S>")
     assert not app.t_prompt.bind("<Control-s>") and not app.root.bind_class("Text", "<Control-s>")
 
     # ---- the file: named after the document; function and seed only for the result of the last run ----
@@ -246,7 +263,7 @@ def main():
     assert app.v_save_pattern.get() == "Custom…" and app.v_save_custom.get() == "my-{date}" and app.f_save_custom.winfo_manager() == "pack"
     assert "_save_image_row" in ui_settings.SettingsMixin._other_settings.__code__.co_names
     app.root.destroy()
-    print("ALL OK (Save image: footer menu, Ctrl+S, file name, settings)")
+    print("ALL OK (Save image: footer menu, Ctrl+Shift+S, file name, settings)")
 
 
 if __name__ == "__main__":

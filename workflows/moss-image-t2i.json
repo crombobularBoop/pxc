@@ -49,7 +49,7 @@
   "class_type": "LoraLoaderModelOnly",
   "inputs": {
    "lora_name": "Moss\\lenovo_moss.safetensors",
-   "strength_model": 1.0,
+   "strength_model": 0.5,
    "model": [
     "6",
     0
