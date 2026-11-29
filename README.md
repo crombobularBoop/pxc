@@ -143,13 +143,13 @@ The Style prompts button beside the prompt adds a ready-made style text. A few o
 
 ## Before you start
 
-You need (the software is free):
+You need:
 
 - **Windows 10/11 or Linux** with a GPU with at least 8 GB VRAM.
-- **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.23.1 or newer**: the image editor where you work. PxC adds AI functions to it.
-- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) includes it).
+- **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.23.1 or newer**: the image editor where you work.
+- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) recommended, it includes that).
 - **[Python](https://www.python.org/downloads/windows/) 3.10 or newer**. No Python yet? On Windows the setup offers to install it for you, or take the portable ZIP, which brings its own.
-- **About 13 to 19 GB of free disk space per model you want to use, MiniMax about 38 GB, or about 30 GB with its smaller variant** (the models are large files; one model is enough to start).
+- **About 13 to 19 GB of free disk space per model you want to use, MiniMax about 38 GB, or about 30 GB with its smaller variant**.
 
 Then follow [Install on Windows](#install-on-windows) or [Install on Linux](#install-on-linux).
 
@@ -167,7 +167,7 @@ There are three ways to get PxC. They differ in what you need and in how you [up
    - **A. Portable:** download `pxc-<version>-windows-portable.zip` from the newest release on the **Releases** page of this repository (right side of the page) and unpack it to a folder you keep. Skip step 2. Settings stay in the folder `data` beside it, so you can move or copy the whole folder. The ZIP is not signed, so Windows SmartScreen may ask once (More info ▸ Run anyway).
    - **B. ZIP:** click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it to a folder you keep, for example `C:\programs\pxc`.
    - **C. git:** open a terminal in the folder where PxC should go and run `git clone https://github.com/phil-haderer/pxc.git`.
-2. **Set up** (only B and C): double-click **`setup-windows.bat`** in the PxC folder. It sets everything up and puts **PxC** on your desktop; it finds `photocraft.exe` itself and asks once if it can't. No Python yet? It offers to install Python 3.13 with one key press. If that is not possible, or you say no, it opens the download page: install Python 3.13 there with the default options ("tcl/tk" stays ticked) and run `setup-windows.bat` again. (`setup-windows.bat /check` only looks and changes nothing.)
+2. **Set up** (only B and C): double-click **`setup-windows.bat`** in the PxC folder. It sets everything up and puts **PxC** on your desktop; it finds `photocraft.exe` itself and asks once if it can't. No Python yet? It offers to install Python 3.13 with one key press. Otherwise it opens the download page: install Python 3.13 with the default options, then run `setup-windows.bat` again.
 3. **Start**: start ComfyUI, close PhotoCraft if it is open, then double-click **PxC** on your desktop (portable: **`Start PxC.bat`** in the folder `PxC`). PhotoCraft opens and the PxC window appears next to it. The portable version finds PhotoCraft by itself; if not: `Start PxC.bat --photocraft "C:\path\to\photocraft.exe"`.
 4. **Get a model**: in the PxC window click the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Qwen Image 2.1** and **Fibo 2.0** need no login at external websites; **Flux 3 Klein** needs a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
 5. **Generate**: pick a function and a model, type a prompt and press **Generate** (Ctrl+Enter). The status line at the bottom tells you what is happening.
