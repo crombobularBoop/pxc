@@ -154,7 +154,7 @@ The Style prompts button beside the prompt adds a ready-made style text. A few o
 
 You need:
 
-- **Windows 10/11 or Linux** with a GPU with at least 8 GB VRAM.
+- **Windows 10/11 or Linux** with a GPU with at least 8 GB VRAM (only tested on NVIDIA).
 - **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.23.1 or newer**: the image editor where you work.
 - **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) recommended, it includes that).
 - **[Python](https://www.python.org/downloads/windows/) 3.10 or newer**. No Python yet? On Windows the setup offers to install it for you, or take the portable ZIP, which brings its own.
