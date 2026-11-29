@@ -211,6 +211,10 @@ def pick(files: list[Path], words: list[str], tags: list[str]) -> list[Path]:
 
 
 def main(args: list[str]) -> int:
+    try:        # a test output the console cannot show (umlauts on GitHub's Windows, cp1252) must not stop the run (29.11.)
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
     jobs = 1
     if "-j" in args:
         i = args.index("-j")

@@ -69,10 +69,13 @@ def run_setup(tmp, known=None, as_=None):
     env["PATH"] = f"{tmp / 'bin'};{system32}"          # no C:\Windows (real py.exe), no other Python
     env["USERPROFILE"] = str(tmp)                       # no miniconda3 there
     r = subprocess.run(["cmd", "/c", str(tmp / "app" / "setup-windows.bat"), "/check", "/nopause"],
-                       capture_output=True, text=True, encoding="oem", errors="replace", env=env, cwd=tmp, timeout=120)
-    # "oem": cmd's echo writes in the console code page; with the locale one a path with umlauts (the install matrix
-    # runs in "Plugin Ordner Jörg Ä", 29.11.) never matched
-    return r.stdout + r.stderr
+                       capture_output=True, env=env, cwd=tmp, timeout=120)
+    # cmd's echo writes in the console's code page, or in Windows' own without a console (the install matrix, which runs
+    # in "Plugin Ordner Jörg Ä"): read it the same way, or a path with umlauts never matches (29.11.)
+    import ctypes
+    k = ctypes.windll.kernel32
+    cp = f"cp{k.GetConsoleOutputCP() or k.GetACP()}"
+    return (r.stdout + r.stderr).decode(cp, "replace")
 
 
 def main():
