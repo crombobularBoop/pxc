@@ -496,7 +496,7 @@ def on_screen(x: int, y: int, api=None) -> bool | None:
         return None
 
 
-def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rect, ui: float = 1.0) -> dict:
+def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rect, ui: float = 1.0, owned_rects=()) -> dict:
     """The "menus win" rule for a bridge window that lies over PhotoCraft's menus (PhotoCraft draws its menus inside its own
     window, so no z-order trick can put them above ours). Pure: state {hidden, l} in, state out.
     A click in the menu bar (the top band of PhotoCraft's window) while the bridge window overlaps the area an open menu
@@ -508,7 +508,16 @@ def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rec
     L, T, R, B = owner_rect
     wl, wt, wr, wb = win_rect
     in_owner = L <= x < R and T <= y < B
-    on_us = not hidden and wl <= x < wr and wt <= y < wb     # a click on this window itself (its title bar) is no menu click
+    # Tk dialogs (for example the MOSS BBox editor) are separate native top-level windows.
+    # Their client area must count as part of the bridge window: otherwise a click in a
+    # dialog which overlaps PhotoCraft's menu band is mistaken for a click on PhotoCraft.
+    def contains(rect):
+        try:
+            l, t, r, b = rect
+            return l <= x < r and t <= y < b
+        except (TypeError, ValueError):
+            return False
+    on_us = not hidden and (contains(win_rect) or any(contains(r) for r in owned_rects))
     in_band = in_owner and not on_us and y < T + MENU_BAND * ui
     over = not (wr <= L or wl >= R or wb <= T or wt >= T + (MENU_BAND + MENU_DROP) * ui)
     if not hidden:
@@ -535,7 +544,29 @@ def guard_menus(root, state: dict, ui: float = 1.0, api=None) -> dict:
         # The X11 api has no state_of: unchanged there.
         if hasattr(api, "state_of") and api.state_of(owner)[1]:
             return {**state, "l": api.key_down(0x01)}
-        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B), api.rect(owner), api.rect(top), ui)
+        # Find visible native windows owned by PxC's main HWND, including nested owned
+        # popups. The BBox editor is a separate Toplevel, so checking only the main
+        # window rectangle makes a click in the editor look like a PhotoCraft menu click.
+        infos = api.windows()
+        owned_hwnds = {top}
+        owned_rects = []
+        changed = True
+        while changed:
+            changed = False
+            for info in infos:
+                try:
+                    hwnd = int(info.get("hwnd") or 0)
+                    owner_hwnd = int(info.get("owner") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if hwnd and hwnd not in owned_hwnds and owner_hwnd in owned_hwnds:
+                    owned_hwnds.add(hwnd)
+                    rect = info.get("rect")
+                    if info.get("visible") and rect:
+                        owned_rects.append(tuple(rect))
+                    changed = True
+        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B),
+                        api.rect(owner), api.rect(top), ui, owned_rects=owned_rects)
         if new["hidden"] != bool(state.get("hidden")):
             api.show(top, not new["hidden"])
         return new
