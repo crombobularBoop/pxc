@@ -68,7 +68,7 @@ def main():
     app.v_mode.set("inpaint"); app._on_mode()
 
     # the modes follow each other in the order text, edit, fill, remove, expand, reference, upscale, refine
-    assert [k for k, _ in gui.MODE_LABELS] == ["txt2img", "outpaint", "inpaint", "remove", "edit", "multi_edit", "sketch", "scribble", "refine", "upscale", "img2img"]   # Refine below Edit (22.11.)
+    assert [k for k, _ in gui.MODE_LABELS] == ["txt2img", "bbox_prompt", "outpaint", "inpaint", "remove", "edit", "multi_edit", "sketch", "scribble", "selection_refine", "refine", "upscale", "img2img"]   # Refine below Edit (22.11.)
 
     # MOSS: text to image, Generative fill, Expand (a test); the DMD2 LoRA is its own LoRA, Lenovo and SLG are switches
     app.v_model.set("moss")
@@ -78,7 +78,7 @@ def main():
     assert app.v_enhance.get() is False and "Qwen 3.5 9B" in app.tt_enhance.text      # which text model writes the prompt (starts off)
     assert app.cb_enhance["text"] == "Enhance my Prompt with LLM" and "Qwen 3.5 9B" in app.tt_enhance.text   # name only in the tooltip
     assert app.v_turbo.get() is False and app.cb_turbo["text"] == "Turbo LoRA" and app.v_lora_str.get() == 1.0   # DMD2 starts off (user 29.10.)
-    assert list(models.MOSS.modes) == ["txt2img"]                                                       # Fill off (not good enough), Expand parked 29.10.
+    assert list(models.MOSS.modes) == ["txt2img", "bbox_prompt", "selection_refine"]                    # BBox prompt editor + regional selection refinement
     assert [c["text"] for c in app.stage_cbs][:2] == ["UltraReal LoRA", "Skip-layer guidance (SLG)"]
     assert app.v_stage.get() and not app.v_stage2.get()      # Lenovo on, SLG off (user 29.10.)
     r = app._request()
