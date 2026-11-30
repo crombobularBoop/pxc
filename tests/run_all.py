@@ -129,7 +129,7 @@ TAGS = {       # the topic tags of the first line "# tags: a, b" of every test f
 
 MODULE_TAGS = {   # every module of pccomfy/ and the tags of the tests that cover it (--changed; test_test_tags checks it, 24.11.)
     "__init__": ["tools"], "__main__": ["release", "photocraft"], "appinfo": ["release"], "appname": ["release"],
-    "atpick": ["prompt", "multiedit"], "bridge": ["workflows", "photocraft", "queue"], "bridge_tools": ["mask", "multiedit", "prompt", "pick"],
+    "atpick": ["prompt", "multiedit"], "bbox_prompt": ["prompt", "moss"], "bridge": ["workflows", "photocraft", "queue", "mask"], "bridge_tools": ["mask", "multiedit", "prompt", "pick"],
     "clipboard": ["photocraft"], "comfy": ["comfy", "queue"], "comfyaddr": ["comfy"], "comfydir": ["comfy", "linux"],
     "config": ["start", "settings"], "custom_prompts": ["prompt"], "downloads": ["models"], "fillmask": ["mask", "fill"],
     "fonts": ["window"], "gui": ["window"], "gui_batch": ["queue"], "gui_common": ["window"], "gui_lora": ["window", "workflows"],
@@ -139,10 +139,10 @@ MODULE_TAGS = {   # every module of pccomfy/ and the tags of the tests that cove
     "jobqueue": ["queue"], "launcher": ["release", "photocraft"], "linkpicker": ["settings"], "listpopup": ["settings", "window"],
     "manifest": ["models"], "models": ["models", "start"], "namematch": ["settings"], "photocraft": ["photocraft"],
     "popmenu": ["window"], "portowner": ["photocraft"], "refslots": ["multiedit"], "sampick": ["pick", "mask"], "savefile": ["save"], "scribble": ["sketch"],
-    "spacing": ["window"], "startlog": ["window"], "sthead": ["settings"], "stylegrid": ["styles"], "styles": ["styles"],
+    "selection_masks": ["mask"], "spacing": ["window"], "startlog": ["window"], "sthead": ["settings"], "stylegrid": ["styles"], "styles": ["styles"],
     "testguard": ["tools"], "tips": ["window"], "ui_downloads": ["settings", "models"], "ui_other_settings": ["settings", "comfy"],
     "ui_settings": ["settings"], "ui_settings_data": ["settings", "models"], "ui_update": ["release"], "uiscale": ["window", "linux"],
-    "update": ["release"], "variants": ["models"], "winlink": ["photocraft"], "workflows": ["workflows"],
+    "update": ["release"], "variants": ["models"], "winlink": ["photocraft", "window"], "workflows": ["workflows"],
     "x11clip": ["photocraft", "linux"], "x11link": ["photocraft", "linux"],
 }
 PATH_TAGS = {"workflows/": ["workflows"], ".github/": ["release"], "setup-": ["release"], "README": ["release"],
