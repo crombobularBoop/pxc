@@ -34,10 +34,10 @@ for name in ("BUILTIN", "MODE_LABELS", "SHORT_MODES", "LAYER_MASKS", "CLIP_DEFAU
 # 3. models: Expand is on for Flux 3 (26.10.), off for Krea 2 and MOSS (blind test 29.10.); the new fields start neutral
 by = models.BY_KEY
 assert list(by["flux3"].modes) == ["txt2img", "edit", "multi_edit", "sketch", "scribble", "inpaint", "remove", "outpaint", "upscale", "refine"]
-assert list(by["krea2"].modes) == ["txt2img"]
+assert list(by["krea2"].modes) == ["txt2img", "selection_refine"]
 assert list(by["flux2"].modes) == ["txt2img", "edit", "multi_edit", "sketch", "scribble", "inpaint", "remove", "outpaint", "upscale", "refine"]
 assert list(by["qwen"].modes) == ["txt2img", "edit", "multi_edit", "sketch", "scribble", "inpaint", "outpaint", "remove", "upscale", "refine"]
-assert list(by["moss"].modes) == ["txt2img"]
+assert list(by["moss"].modes) == ["txt2img", "bbox_prompt", "selection_refine"]
 assert [m.key for m in models.MODELS] == ["flux3", "flux2", "qwen", "fibo", "krea2", "moss", "minimax"]
 for m in models.MODELS:
     assert isinstance(m.requires, tuple) and m.requires, m.key      # L1 filled requires (the file names per tab); test_detection.py checks them
