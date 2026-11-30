@@ -952,6 +952,8 @@ class ModeMixin:
             self.v_denoise.set(1.0)  # full denoise inside the mask; lower it to keep more of the original (text to image: always 1.0)
         elif mode in ("img2img", "selection_refine") and self.v_denoise.get() >= 0.99 and not self._ignores_mask():
             self.v_denoise.set(0.6)   # image-to-image / selection refinement start strength; not for instruction editors
+        if mode == "selection_refine":
+            self._on_selection_denoise()
 
     def reset_settings(self, factory: bool = False):
         """Everything in the window back to what a fresh start has: this tab and function stay, their starting settings come back,
