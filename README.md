@@ -178,6 +178,8 @@ There are three ways to get PxC. They differ in what you need and in how you [up
    - **C. git:** open a terminal in the folder where PxC should go and run `git clone https://github.com/phil-haderer/pxc.git`.
 2. **Set up** (only B and C): double-click **`setup-windows.bat`** in the PxC folder. It sets everything up and puts **PxC** on your desktop; it finds `photocraft.exe` itself and asks once if it can't. No Python yet? It offers to install Python 3.13 with one key press. Otherwise it opens the download page: install Python 3.13 with the default options, then run `setup-windows.bat` again.
 3. **Start**: start ComfyUI, close PhotoCraft if it is open, then double-click **PxC** on your desktop (portable: **`Start PxC.bat`** in the folder `PxC`). PhotoCraft opens and the PxC window appears next to it. The portable version finds PhotoCraft by itself; if not: `Start PxC.bat --photocraft "C:\path\to\photocraft.exe"`.
+
+   **Tip:** add `--use-ck-attention` at the end of the `main.py` line in your ComfyUI start file (`.bat`). The prompt writers (**Enhance my Prompt with LLM**) then run 2 to 5 times faster with 8 GB of VRAM, with the same quality, and Qwen Image pictures about 25 % faster. Nothing to install: ComfyUI brings it along, you only add the flag. If ComfyUI then does not start, update ComfyUI or remove the flag again.
 4. **Get a model**: in the PxC window click the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Qwen Image 2.1** and **Fibo 2.0** need no login at external websites; **Flux 3 Klein** needs a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
 5. **Generate**: pick a function and a model, type a prompt and press **Generate** (Ctrl+Enter). The status line at the bottom tells you what is happening.
 
@@ -201,6 +203,8 @@ There are three ways to get PxC. They differ in what you need and in how you [up
 2. **Get PxC**: best with git, so you can update later with one button (**Update now**): `git clone https://github.com/phil-haderer/pxc.git`. Without git: click **Code ▸ Download ZIP** (green button at the top of this page) and unpack it.
 3. **Set up**: open a terminal in the PxC folder and run `./setup-linux.sh`. It makes a private Python environment, installs the packages and adds **PxC** to your application menu. It never installs system packages itself; if something is missing it prints the command for your distribution. (`./setup-linux.sh --check` only looks and changes nothing.)
 4. **Start**: start ComfyUI, close PhotoCraft if it is open, then start **PxC** from the menu (or run `./pxc.sh`). PhotoCraft is found in `PATH`, `/opt`, `~/Applications`, `~/.local/bin` or as a Flatpak. If it is somewhere else: `PHOTOCRAFT=/path/to/photocraft ./pxc.sh`.
+
+   **Tip:** start ComfyUI with `python main.py --use-ck-attention`. The prompt writers then run up to 5 times faster with 8 GB of VRAM, with the same quality. Nothing to install: ComfyUI brings it along, you only add the flag. If ComfyUI then does not start, update ComfyUI or remove the flag again.
 5. **Get a model and generate**: as in steps 4 and 5 of [Install on Windows](#install-on-windows).
 
 ## Update
