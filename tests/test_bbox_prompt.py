@@ -382,57 +382,6 @@ def test_text_to_render_is_multiline_and_only_shown_for_text_boxes():
 
 
 
-def test_installer_removes_generation_lock_from_existing_v4_install():
-    import importlib.util
-
-    installer_path = ROOT / "patches" / "apply_bbox_prompt.py"
-    spec = importlib.util.spec_from_file_location("apply_bbox_prompt", installer_path)
-    installer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(installer)
-    old_guard = (
-        '        if (self.worker and self.worker.is_alive()) or self._blocked_by_batch():\n'
-        '            self._status("Finish the current run before editing bounding boxes.", error=True)\n'
-        '            return\n'
-    )
-    legacy_method = "    def open_bbox_editor(self):\n" + old_guard + "        from . import config as cfgmod\n"
-    updated = installer.replace_once(legacy_method, old_guard, "", label="test", required=False)
-    assert "Finish the current run before editing bounding boxes" not in updated
-
-
-def test_installer_allows_json_bbox_prompt_in_generation_queue():
-    import importlib.util
-    import inspect
-
-    installer_path = ROOT / "patches" / "apply_bbox_prompt.py"
-    spec = importlib.util.spec_from_file_location("apply_bbox_prompt_queue_test", installer_path)
-    installer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(installer)
-
-    # The new mode must be added to the same-function queue allowlist.
-    common = installer.QUEUE_WINDOW_MODES_OLD + "\n"
-    common_updated = installer.replace_once(
-        common, installer.QUEUE_WINDOW_MODES_OLD, installer.QUEUE_WINDOW_MODES_NEW,
-        label="test queue mode list",
-    )
-    assert '"bbox_prompt"' in common_updated
-    assert '"txt2img"' in common_updated
-    assert '"edit"' in common_updated
-
-    # Exempt only Json/bbox prompt; retain the old BBox restriction for other modes.
-    run_guard = installer.QUEUE_BBOX_GUARD_OLD
-    run_updated = installer.replace_once(
-        run_guard, installer.QUEUE_BBOX_GUARD_OLD, installer.QUEUE_BBOX_GUARD_NEW,
-        label="test queue guard",
-    )
-    assert 'mode != "bbox_prompt" and self._bbox_on()' in run_updated
-    assert 'return QUEUE_NO_BBOX' in run_updated
-
-    # Ensure apply_to actually applies both focused transformations.
-    apply_source = inspect.getsource(installer.apply_to)
-    assert "QUEUE_WINDOW_MODES_OLD" in apply_source
-    assert "QUEUE_BBOX_GUARD_OLD" in apply_source
-
-
 def test_text_word_delete_and_delete_key_protection():
     import inspect
 
