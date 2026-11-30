@@ -91,6 +91,7 @@ REMOVE_TIP = REMOVE_NAME_TIP + " " + REMOVE_AGAIN    # Qwen; Flux 3, Flux 2 and 
 # Multi image edit: the @ tip under the prompt (user 28.11.; it stood under the slots since 23.11., atpick.TIP is the same text)
 MULTI_EDIT_TIP = "Type @ in the prompt to pick from your reference images"
 EDIT_TIP = "Example: “Make the person smile.”"   # the same for every model (user 3.11.; wording 21.11.)
+SELECTION_REFINE_TIP = "Refine the selected area; Denoise controls how much it changes."
 # Krea 2 / MOSS Expand (wording chosen by the user 29.10.; A/B test docs/tests/krea-moss-expand-ab.md)
 EXPAND_DESCRIBE_TIP = ("This model needs a prompt: describe the surroundings only (place, light, style), not the main subject. "
                        "Describe writes one for you.")
@@ -319,6 +320,14 @@ MOSS = Model(
         "txt2img": Mode("moss-image-t2i.json", {**_MOSS, "turbo": False, "native": True, "base_res": 1280,
                                                 "layer_mask": "none", "enhance": False},
                         prompt_tip=T2I_TIP, steps_tip=MOSS_STEPS_TIP),
+        # JSON/BBox uses MOSS Text to Image with its structured prompt; Edit Selection is masked img2img.
+        "bbox_prompt": Mode("moss-image-t2i.json", {**_MOSS, "turbo": False, "native": True, "base_res": 1280,
+                                                    "layer_mask": "none", "enhance": False},
+                            prompt_tip="Use Edit boxes to build the structured JSON prompt.", run_as="txt2img"),
+        "selection_refine": Mode("moss-selection-refine.json",
+                                 dict(base_res=1216, native=False, context=0.06, denoise=0.6,
+                                      layer_mask="soft", enhance=False, turbo=False, stage_on=True, stage2_on=False),
+                                 prompt_tip=SELECTION_REFINE_TIP, steps_tip=MOSS_STEPS_TIP),
     },
     requires=(
         "moss_image_sft_int8_convrot.safetensors",
@@ -333,6 +342,10 @@ KREA2 = Model(
     "krea2", "Krea 2 Turbo",
     {
         "txt2img": Mode("krea2-turbo-t2i.json", dict(native=True, base_res=1024, layer_mask="none", enhance=False), prompt_tip=T2I_TIP),
+        "selection_refine": Mode("krea2-selection-refine.json",
+                                 dict(base_res=1024, native=False, context=0.06, denoise=0.6,
+                                      layer_mask="soft", enhance=False),
+                                 prompt_tip=SELECTION_REFINE_TIP),
     },
     requires=(
         "krea2_turbo_int8_convrot.safetensors",
