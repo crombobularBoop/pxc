@@ -85,6 +85,7 @@ NATIVE_TIP_END = " Larger pictures take more VRAM and time; the models are made 
 
 MODE_LABELS = [
     ("txt2img", "Text to Image"),     # English title case in the function list (user 24.11.)
+    ("bbox_prompt", "Json/bbox prompt"),
     ("outpaint", "Expand Image"),
     ("inpaint", "Fill Selection"),
     ("remove", "Remove Selection"),
@@ -92,6 +93,7 @@ MODE_LABELS = [
     ("multi_edit", "Multi image edit"),      # as the Edit list names it (user 25.11.: everywhere as in the picker)
     ("sketch", "Sketch to image"),        # a tab of the Edit function too (refslots.py; docs/archiv/sketch-plan.md)
     ("scribble", "Scribble on photo"),      # likewise, its own tab since plan B (10.11.); named so since 15.11. (user)
+    ("selection_refine", "Edit Selection"),  # regional img2img refinement (MOSS / Krea 2)
     ("refine", "Refine Image"),  # two functions again since 22.11. (user: Refine with its own symbol, in the list below Edit); "Refine Image" since 24.11.
     ("upscale", "Upscale"),
     ("img2img", "Image → Image"),    # only for a workflow of your own (no model tab)
@@ -99,8 +101,9 @@ MODE_LABELS = [
 # the function labels before 24.11. (title case, "Refine Image"): a custom prompt saved before 15.11. names its function by label
 OLD_MODE_LABELS = {"Text to image": "txt2img", "Expand image": "outpaint", "Refine": "refine", "Image → image": "img2img",
                    "Multi Image Edit": "multi_edit"}
-SHORT_MODES = {"txt2img": "Text", "edit": "Edit", "inpaint": "Fill Selection", "outpaint": "Expand", "multi_edit": "Multi Edit", "sketch": "Sketch", "scribble": "Scribble",
-               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img"}   # layer names
+SHORT_MODES = {"txt2img": "Text", "bbox_prompt": "JSON BBox", "edit": "Edit", "inpaint": "Fill Selection", "outpaint": "Expand", "multi_edit": "Multi Edit", "sketch": "Sketch", "scribble": "Scribble",
+               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img",
+               "selection_refine": "Edit Selection"}   # layer names
 EXPAND_HINT = "Don't use a prompt for expanding."   # user 3.11.
 BUILTIN = "Built-in (checkpoint)"
 PROMPT_LINES = 5     # height of the prompt field in lines (it can be dragged taller or smaller)
@@ -956,7 +959,7 @@ ADD_QUEUE_SHORT = "Queue"     # the same where the row is too short for it (a ba
 ADD_QUEUE_TIP = ("Add this run to the queue (Ctrl+Enter): the picture in front and the settings are taken now; "
                  "it starts when the runs before it are through.")
 STOP_RUN_TIP = "Stop the run that is on (Ctrl+Alt+Enter); what waits in the queue goes on."
-QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img")   # the window modes Generate can queue, each only behind
+QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img", "bbox_prompt")   # the window modes Generate can queue, each only behind
                      # itself (user 23.11. evening, choice D; Multi Edit, Sketch, Scribble were taken out again)
 QUEUE_LOCKED = "{fn} can't wait in the queue. Wait until the run is over, or click Stop batch."   # no reason given (user 23.11.)
 QUEUE_NO_BBOX = QUEUE_LOCKED.format(fn="Insert reference")   # the tab's name, not BBOX (user 23.11.)
@@ -1015,9 +1018,9 @@ CLOSE_RUN_ASK = "A run is still going in ComfyUI."
 CLOSE_RUN_STOP, CLOSE_RUN_FINISH, CLOSE_RUN_KEEP = "Stop run & close", "Close & let it finish", "Keep open"
 CLOSE_RUN_FINISH_TIP = "ComfyUI finishes the run; its result is not placed in PhotoCraft."
 CLOSE_SURE_ASK, CLOSE_SURE_CLOSE = "Are you sure you want to close PxC?", "Close"     # X with no run (user 26.11.)
-NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble") + SCALE_MODES   # no "Enhance my Prompt with LLM" row: fixed or ready-made prompts (user 30.10.);
+NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "selection_refine") + SCALE_MODES   # no generic prompt rewrite for selection refinement
 # Sketch: the upsampler always runs with Flux 3, Flux 2 and Qwen, Fibo never has one (user 10.11.)
-EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble")     # the window modes behind the one function button Edit (its tabs)
+EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble", "selection_refine")     # the window modes behind the one function button Edit (its tabs)
 LLM_TIP = "Describe Canvas: describes the picture in PhotoCraft and puts the text in front of your prompt. Ctrl+Z undoes it."   # the Describe Canvas button (user 3.11.)
 STYLES_TIP = "Style prompts: pick a style or one of your saved prompts."
 SAVE_PROMPT_TIP = "Save prompt: keeps the text of the prompt under a name; find it under Style prompts > Custom prompts."   # the Save button next to Describe Canvas (user 11.11.)
