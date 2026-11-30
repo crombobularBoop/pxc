@@ -33,11 +33,11 @@ from typing import Callable
 import numpy as np
 from PIL import Image
 
-from . import __version__, config, fillmask, imaging, inventory, manifest, models, refslots, scribble, variants, workflows
+from . import __version__, config, fillmask, imaging, inventory, manifest, models, refslots, scribble, selection_masks, variants, workflows
 from .comfy import Cancelled, ComfyError, ComfyUI
 from .photocraft import PhotoCraft, PhotoCraftError
 
-MODES = ("inpaint", "remove", "outpaint", "img2img", "edit", "txt2img", "upscale", "refine")
+MODES = ("inpaint", "remove", "outpaint", "img2img", "edit", "selection_refine", "txt2img", "upscale", "refine")
 REF_MODES = ("edit",)      # the bridge modes that take reference images: Multi Image Edit runs as a whole-image edit
 SCALE_MODES = ("upscale", "refine")   # the picture goes to the workflow at its own size; the workflow sets the result's size
 MAX_RESULT_MP = 24.0                  # Original size: refuse pictures above this many megapixels
@@ -663,6 +663,8 @@ class Job:
     marked: bool = False                      # the crop gets the red outline
     orig: int = 0                             # the document's index and name when the picture was taken (_run_take)
     orig_name: str = ""
+    selection_denoise_mask: "Image.Image | None" = None
+    selection_blend_mask: "Image.Image | None" = None
 
 
 @dataclass
@@ -1152,9 +1154,9 @@ class Bridge(BridgeToolsMixin):
         has_sel = bool(doc.get("hasSelection")) and req.mode not in ("edit", "txt2img", "refine", "upscale")   # these work on the whole canvas, a selection is ignored (Refine since 1.11., Upscale since 6.11., user)
         if later:
             has_sel = self._seq_take["has_sel"]
-        elif seq and req.mode in ("inpaint", "outpaint"):
+        elif seq and req.mode in ("inpaint", "outpaint", "selection_refine"):
             self._seq_take = {"has_sel": has_sel, "keep": keep, "named": None}
-        if req.mode == "inpaint" and not has_sel:
+        if req.mode in ("inpaint", "selection_refine") and not has_sel:
             raise BridgeError(QUICK_MASK_NO_SELECTION if quick else NO_SELECTION)
         wf_paths = workflows.resolve(req.workflow) if req.workflow else [None]
         editor = self._check_mode(req, p, wf_paths)
@@ -1201,6 +1203,11 @@ class Bridge(BridgeToolsMixin):
             raise BridgeError("Describe the edit in the prompt (it applies to the whole picture).")
         if req.mode == "txt2img" and not p.prompt.strip():
             raise BridgeError("Describe the picture in the prompt.")
+        if req.mode == "selection_refine" and not p.prompt.strip():
+            raise BridgeError("Describe what to refine in the selected area.")
+        if req.mode == "selection_refine":
+            if not wf_paths[0] or not any(has_tag(workflows.read_graph(w), "mask") for w in wf_paths if w):
+                raise BridgeError("Edit Selection needs a workflow with a selection-mask input.")
         if editor and p.denoise != 1.0:
             # live test (Image → image at 0.6): an instruction editor starts from an empty latent, so a denoise below 1.0
             # gives a broken picture (a whole creek of ducks); at 1.0 the same instruction edits the picture correctly
@@ -1215,6 +1222,7 @@ class Bridge(BridgeToolsMixin):
         megapixels of Upscale / Refine); the request comes back changed when a stage switches on by itself (_auto_stages)."""
         W, H = canvas
         layout = obj_box = None      # BBOX: (box in document pixels, document size); the mask itself is not used further
+        selection_denoise_mask = selection_blend_mask = None
         if req.mode != "txt2img" or has_sel:
             if box_sel:
                 obj = imaging.mask_bbox(mask)
@@ -1234,7 +1242,16 @@ class Bridge(BridgeToolsMixin):
                 mask = imaging.outpaint_mask(keep, (W, H), req.overlap)
 
         bbox = None
-        if req.mode in ("inpaint", "outpaint"):
+        if req.mode == "selection_refine":
+            bbox = imaging.mask_bbox(mask)
+            if bbox is None:
+                raise BridgeError("The selection is empty.")
+            mask_params = selection_masks.calculate_parameters(bbox.w, bbox.h, p.denoise)
+            pad = selection_masks.context_padding(bbox.w, bbox.h, mask_params, max(float(req.context), 0.06))
+            region = imaging.grow_box(bbox, (W, H), max(float(req.context), 0.06), min_px=pad)
+            masks = selection_masks.build_masks(mask.crop(region.pil()), p.denoise, params=mask_params)
+            selection_denoise_mask, selection_blend_mask = masks.denoise, masks.composite
+        elif req.mode in ("inpaint", "outpaint"):
             bbox = imaging.mask_bbox(mask)
             if bbox is None:
                 raise BridgeError("The selection is empty.")
@@ -1284,7 +1301,9 @@ class Bridge(BridgeToolsMixin):
         p.width, p.height = gw, gh
         return req, Job(src=src, mask=mask, canvas=(W, H), region=region, size=(gw, gh), wf_paths=wf_paths, editor=editor,
                         has_sel=has_sel, keep=keep, bbox=bbox, obj_box=obj_box, layout=layout, found=found, removal=removal,
-                        fill=fill, fill_box=fill_box, marked=marked)
+                        fill=fill, fill_box=fill_box, marked=marked,
+                        selection_denoise_mask=selection_denoise_mask,
+                        selection_blend_mask=selection_blend_mask)
 
     def process_image(self, req: Request, p: workflows.GenParams, src: "Image.Image | None", *,
                       mask: "Image.Image | None" = None, tag: str | None = None, progress: Progress | None = None,
@@ -1304,7 +1323,7 @@ class Bridge(BridgeToolsMixin):
                 raise BridgeError("process_image needs a picture.")
             wf_paths = workflows.resolve(req.workflow) if req.workflow else [None]
             has_sel = mask is not None and req.mode not in ("edit", "txt2img", "refine", "upscale")
-            if req.mode == "inpaint" and not has_sel:
+            if req.mode in ("inpaint", "selection_refine") and not has_sel:
                 raise BridgeError(NO_SELECTION)
             editor = self._check_mode(req, p, wf_paths)
             box_sel = bool(req.bbox and req.mode == "edit" and mask is not None)
@@ -1350,9 +1369,14 @@ class Bridge(BridgeToolsMixin):
                         for n, im in enumerate(req.refs)]
         # a workflow without a pc:mask node (the Flux 2/3 Klein edit ones) gets the instruction only, no mask
         wf_mask_node = (not wf_paths[0]) or any(has_tag(workflows.read_graph(w), "mask") for w in wf_paths if w)
-        if req.mode in ("inpaint", "outpaint") and wf_mask_node:
-            m = imaging.prepare_mask(mask.crop(region.pil()), req.mask_grow, req.mask_blur)
-            m = m.resize((gw, gh), Image.BILINEAR)
+        if req.mode in ("inpaint", "outpaint", "selection_refine") and wf_mask_node:
+            if req.mode == "selection_refine":
+                if job.selection_denoise_mask is None:
+                    raise BridgeError("Edit Selection could not prepare its denoising mask.")
+                source_mask = job.selection_denoise_mask
+            else:
+                source_mask = imaging.prepare_mask(mask.crop(region.pil()), req.mask_grow, req.mask_blur)
+            m = source_mask.resize((gw, gh), Image.BILINEAR)
             mask_name = self.comfy.upload_image(m.convert("RGB"), f"pcc-{tag}-mask.png")
 
         hint = placement_hint(bbox, region) if (req.mode == "inpaint" and has_sel and bbox) else ""
@@ -1526,10 +1550,15 @@ class Bridge(BridgeToolsMixin):
                                        word="generated" if req.mode == "txt2img" else "edited")
         orig = self._find_doc(orig, orig_name)
         base = (p.prompt.strip() or ("object" if req.remove else req.mode))[:40]
-        mode_name = "remove" if req.remove else req.mode
+        mode_name = "remove" if req.remove else ("edit selection" if req.mode == "selection_refine" else req.mode)
         layer_mask = None
         lm_mode = effective_layer_mask(req.layer_mask, req.mode, editor, has_sel or obj_box is not None)
-        if lm_mode == "soft" and obj_box is not None:
+        if req.mode == "selection_refine":
+            if job.selection_blend_mask is None:
+                raise BridgeError("Edit Selection could not prepare its blend mask.")
+            lm_mode = "soft"
+            layer_mask = job.selection_blend_mask
+        elif lm_mode == "soft" and obj_box is not None:
             # BBOX: Flux 3 changes the rest of the picture a little; the result only counts inside the box plus a margin
             layer_mask = imaging.box_margin_mask(obj_box, (W, H), BBOX_MARGIN, req.feather_pct, outside=True)   # soft edge outside (16.11.)
         elif lm_mode == "soft" and fill_box:     # Flux 3 Fill: like Insert reference, the box plus a margin (in the crop)
