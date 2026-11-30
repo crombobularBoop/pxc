@@ -136,7 +136,7 @@ class RunMixin:
         req.scribble = self.v_mode.get() == "scribble"      # its own tab since plan B (10.11.)
         # ×n one after the other (user 24.11., A), Fill, Remove and Expand too (user 28.11.: "x3 dass 3 bilder erzeugt werden",
         # each with its own row, ✕ and ↻)
-        req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit", "inpaint", "remove", "outpaint")
+        req.one_by_one = self.v_mode.get() in ("sketch", "scribble", "multi_edit", "inpaint", "remove", "outpaint", "selection_refine")
         req.scribble_object = bool(req.scribble and spec is not None and spec.scribble_object_mask)   # MiniMax (user 21.11.)
         req.fill_object = bool(spec is not None and spec.fill_object_mask and req.mode == "inpaint" and not req.remove)   # Qwen (user 21.11.)
         req.fill_box = bool(spec is not None and spec.fill_box and req.mode == "inpaint")    # Flux 3 Fill: the box <obj_1> (plan B step 4)
