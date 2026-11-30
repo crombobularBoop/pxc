@@ -256,9 +256,6 @@ class PromptMixin:
         """Open the native MOSS JSON/BBOX editor and put its JSON in the ordinary prompt field."""
         if self.v_mode.get() != "bbox_prompt" or self.v_model.get() != "moss":
             return
-        if (self.worker and self.worker.is_alive()) or self._blocked_by_batch():
-            self._status("Finish the current run before editing bounding boxes.", error=True)
-            return
         from . import config as cfgmod
         from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
 
