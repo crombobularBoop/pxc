@@ -21,4 +21,4 @@ build-backend = "setuptools.build_meta"
 packages = ["pccomfy"]
 
 [tool.setuptools.package-data]
-pccomfy = ["assets/*.png", "assets/functions/*.png", "_bbox_prompt_part*.bin"]     # button icons and bundled BBox editor source
+pccomfy = ["assets/*.png", "assets/functions/*.png"]     # button icons
