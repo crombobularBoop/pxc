@@ -158,7 +158,7 @@ def main():
 
     # Krea 2 Turbo: Text to image (prompt enhancer switchable); Expand (mask workflow) is parked since 29.10.; no LoRA box
     from pccomfy import bridge
-    assert [k for k, rb in models.BY_KEY["krea2"].modes.items()] == ["txt2img"]
+    assert [k for k, rb in models.BY_KEY["krea2"].modes.items()] == ["txt2img", "selection_refine"]
     k2 = workflows.load_template(t.ROOT / "workflows" / "krea2-turbo-t2i.json")
     ki = workflows.load_template(t.ROOT / "workflows" / "krea2-turbo-inpaint.json")
     for g in (k2, ki):
