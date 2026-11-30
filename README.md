@@ -1,6 +1,6 @@
 <div align="center">
 
-This is a feature branch that includes a UI for BBOX editor for Moss as well as a Edit Selection mode for Krea2 and Moss.
+Feature branch with a MOSS JSON/BBox prompt editor and an Edit Selection mode for MOSS Image and Krea 2 Turbo.
 
 <h1><img src="readme-images/logo.png" alt="PxC" width="418"></h1>
 
