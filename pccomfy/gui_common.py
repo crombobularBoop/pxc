@@ -1018,7 +1018,7 @@ CLOSE_RUN_ASK = "A run is still going in ComfyUI."
 CLOSE_RUN_STOP, CLOSE_RUN_FINISH, CLOSE_RUN_KEEP = "Stop run & close", "Close & let it finish", "Keep open"
 CLOSE_RUN_FINISH_TIP = "ComfyUI finishes the run; its result is not placed in PhotoCraft."
 CLOSE_SURE_ASK, CLOSE_SURE_CLOSE = "Are you sure you want to close PxC?", "Close"     # X with no run (user 26.11.)
-NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "selection_refine") + SCALE_MODES   # no generic prompt rewrite for selection refinement
+NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "bbox_prompt", "selection_refine") + SCALE_MODES   # no generic prompt rewrite for selection refinement
 # Sketch: the upsampler always runs with Flux 3, Flux 2 and Qwen, Fibo never has one (user 10.11.)
 EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble", "selection_refine")     # the window modes behind the one function button Edit (its tabs)
 LLM_TIP = "Describe Canvas: describes the picture in PhotoCraft and puts the text in front of your prompt. Ctrl+Z undoes it."   # the Describe Canvas button (user 3.11.)
