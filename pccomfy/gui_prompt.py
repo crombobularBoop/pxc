@@ -203,6 +203,12 @@ class PromptMixin:
                 b.pack(anchor="w", padx=10, pady=(4, 0), after=self.f_hint)
             else:
                 b.pack_forget()
+        bbox_button = getattr(self, "b_bbox", None)
+        if bbox_button is not None:
+            if mode == "bbox_prompt":
+                bbox_button.pack(anchor="w", padx=10, pady=(4, 0), after=self.f_hint)
+            else:
+                bbox_button.pack_forget()
 
     def _needs_description(self) -> bool:
         """Krea 2 / MOSS Expand: the model needs a prompt (an empty one fills the margin with unrelated things)."""
@@ -245,6 +251,61 @@ class PromptMixin:
             put_in_front(self.t_prompt, box["text"])
             self._status("Described. Edit the text as you like, then Generate.")
         self.root.after(200, check)
+
+    def open_bbox_editor(self):
+        """Open the native MOSS JSON/BBOX editor and put its JSON in the ordinary prompt field."""
+        if self.v_mode.get() != "bbox_prompt" or self.v_model.get() != "moss":
+            return
+        if (self.worker and self.worker.is_alive()) or self._blocked_by_batch():
+            self._status("Finish the current run before editing bounding boxes.", error=True)
+            return
+        from . import config as cfgmod
+        from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
+
+        try:
+            doc = self.pc.document()
+            width, height = int(doc.get("width", 0)), int(doc.get("height", 0))
+            if width < 1 or height < 1:
+                session = self.pc.session()
+                active = session.get("active")
+                docs = session.get("documents", [])
+                current = docs[active] if isinstance(active, int) and 0 <= active < len(docs) else {}
+                width, height = int(current.get("width", 0)), int(current.get("height", 0))
+            if width < 1 or height < 1:
+                raise ValueError("PhotoCraft did not report the active document size.")
+        except Exception as e:
+            self._status(f"Could not read PhotoCraft document size: {e}", error=True)
+            return
+
+        prompt = self._prompt_text()
+        saved = getattr(self, "_bbox_prompt_data", None)
+        state = None
+        if isinstance(saved, dict):
+            try:
+                old_w, old_h = int(saved.get("width", width)), int(saved.get("height", height))
+                expected = build_prompt(saved, old_w, old_h)
+                if prompt.strip() == expected.strip():
+                    state = normalise_state(saved, width, height)
+            except (TypeError, ValueError):
+                state = None
+        if state is None:
+            state = parse_prompt(prompt, width, height) or (normalise_state(saved, width, height)
+                    if isinstance(saved, dict) else empty_state(width, height))
+
+        editor = BBoxPromptEditor(self.root, state, width, height, cfgmod.CONFIG_DIR,
+                                  canvas_image_callback=self.bridge.canvas_image)
+        result = editor.show()
+        if result is None:
+            return
+        self._bbox_prompt_data = normalise_state(result, width, height)
+        text = build_prompt(self._bbox_prompt_data, width, height)
+        self.t_prompt.edit_separator()
+        self.t_prompt.delete("1.0", "end")
+        self.t_prompt.insert("1.0", text)
+        self.t_prompt.edit_separator()
+        self.v_enhance.set(False)
+        self._update_prompt_hint()
+        self._status("MOSS JSON/BBOX prompt updated. Click Generate to run it.")
 
     def _llm_file(self) -> str:
         """The text model file the LLM button uses: the first of the model's describe writers that ComfyUI lists ("" = none)."""
