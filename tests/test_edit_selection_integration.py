@@ -38,6 +38,7 @@ def main():
     assert "self._on_selection_denoise()" in modes
 
     assert '"selection_refine"' in common and '("selection_refine", "Edit Selection")' in common
+    assert '"bbox_prompt"' in common.split("NO_LLM_MODES =", 1)[1].splitlines()[0]
     assert '("selection", "Edit Selection")' in refslots
     assert "selection_refine" in refslots
 
