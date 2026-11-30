@@ -262,6 +262,8 @@ class PromptMixin:
             self._status("The BBox editor is available only with MOSS Image selected.", error=True)
             return
 
+        self._status("Opening the MOSS BBox editor…")
+        self.root.update_idletasks()
         try:
             from . import config as cfgmod
             from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
