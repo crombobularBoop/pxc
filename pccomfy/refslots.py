@@ -333,7 +333,8 @@ MULTI_MODE = "multi_edit"     # the window mode that shows the slots (it runs as
 SKETCH_MODE = "sketch"        # the window mode of the tab Sketch to image (runs as a whole-image edit; docs/archiv/sketch-plan.md)
 SCRIBBLE_MODE = "scribble"    # the window mode of the tab Scribble on photo (plan B, 10.11.: its own tab)
 SKETCH_MODES = (SKETCH_MODE, SCRIBBLE_MODE)
-TAB_MODE = {"edit": "edit", "sketch": SKETCH_MODE, "scribble": SCRIBBLE_MODE, "refscribble": SCRIBBLE_MODE, "fill": "inpaint"}     # tab -> window mode (the others: multi_edit)
+SELECTION_MODE = "selection_refine"
+TAB_MODE = {"edit": "edit", "selection": SELECTION_MODE, "sketch": SKETCH_MODE, "scribble": SCRIBBLE_MODE, "refscribble": SCRIBBLE_MODE, "fill": "inpaint"}     # tab -> window mode (the others: multi_edit)
 FILL_TABS = ("fill", "bbox")     # the tabs under Fill (Flux 3 only, plan B step 4): Fill selection, Insert reference
 
 
@@ -579,7 +580,7 @@ class RefSlotsMixin:
 
     # 2 + 2 (plan B, 10.11.): Edit canvas · Multi image edit / Sketch to image · Scribble on photo; under Fill (Flux 3 only,
     # plan B step 4, 11.11.): Fill selection · Insert reference. The same tab row serves both functions.
-    EDIT_TABS = (("edit", "Edit canvas"), ("multi", "Multi image edit"), ("fill", "Fill selection"), ("bbox", "Insert reference"),
+    EDIT_TABS = (("edit", "Edit canvas"), ("selection", "Edit Selection"), ("multi", "Multi image edit"), ("fill", "Fill selection"), ("bbox", "Insert reference"),
                  ("sketch", "Sketch to image"), ("scribble", "Scribble on photo"),
                  ("refscribble", "Scribble with reference"))
     # Scribble on photo and Scribble with reference were two chips of the tab Scribble on photo until the window test
@@ -601,7 +602,7 @@ class RefSlotsMixin:
         self.f_edtabs = ttk.Frame(self.f_body)
         self.rb_edtabs, self.tt_edtabs = {}, {}
         tips = {"edit": _models.FUNCTION_TIPS["edit"], "multi": _models.FUNCTION_TIPS["multi_edit"], "bbox": BBOX_CHECK_TIP,
-                "fill": _models.FUNCTION_TIPS["inpaint"],
+                "fill": _models.FUNCTION_TIPS["inpaint"], "selection": _models.SELECTION_REFINE_TIP,
                 "sketch": _models.FUNCTION_TIPS["sketch"], "scribble": _models.SCRIBBLE_PROMPTS[0][2],
                 "refscribble": _models.SCRIBBLE_PROMPTS[1][2]}
         self._edtab_tips = tips
@@ -655,11 +656,11 @@ class RefSlotsMixin:
 
     def _edtabs_update(self):
         from . import models as _models
-        mode, m = self.v_mode.get(), self._refs_model()
+        mode, m = self.v_mode.get(), self._model()
         bbox = bool(m is not None and m.bbox)
         fill_group = bbox and (mode == "inpaint" or (mode == MULTI_MODE and bool(getattr(self, "v_bbox", None) and self.v_bbox.get())))
-        show = m is not None and (fill_group or (mode in ("edit", MULTI_MODE) + SKETCH_MODES
-                                                 and any(k in m.modes for k in (MULTI_MODE,) + SKETCH_MODES)))
+        show = m is not None and (fill_group or (mode in ("edit", MULTI_MODE) + SKETCH_MODES + (SELECTION_MODE,)
+                                                 and any(k in m.modes for k in (MULTI_MODE,) + SKETCH_MODES + (SELECTION_MODE,))))
         if not show and getattr(self, "f_edtabs", None) is None:
             self._edtab_gaps(False)      # the gap to the prompt box without the list (user 22.11.), from the first function on
             return
@@ -679,7 +680,10 @@ class RefSlotsMixin:
         if fill_group:
             shown = [k for k in FILL_TABS if k != "fill" or "inpaint" in m.modes]
         else:
-            shown = [k for k, _l in self.EDIT_TABS if k not in FILL_TABS and (k != "multi" or MULTI_MODE in m.modes)
+            shown = [k for k, _l in self.EDIT_TABS if k not in FILL_TABS
+                     and (k != "edit" or "edit" in m.modes)
+                     and (k != "selection" or SELECTION_MODE in m.modes)
+                     and (k != "multi" or MULTI_MODE in m.modes)
                      and (k not in ("sketch", "scribble", "refscribble") or TAB_MODE[k] in m.modes)
                      and (k != "refscribble" or _models.offers_ref_scribble(m))]
         self._edtab_shown = shown           # the entries of the list (user 20.11.: a list instead of rows of tabs)
