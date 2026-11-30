@@ -37,6 +37,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.state = cfgmod.load_state()
+        self._bbox_prompt_data = self.state.get("bbox_prompt_data")
         self._version_note = cfgmod.check_version()       # "Updated from X to Y" / newer settings / unwritable folder: shown once at the start (gui_state._apply_refresh)
         d = cfg["defaults"]
         pcc, cc = cfg["photocraft"], cfg["comfyui"]
@@ -492,6 +493,8 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.b_describe = ttk.Button(r, text="Describe", style="Small.TButton", command=self.describe_scene)
         Tooltip(self.b_describe, "The text model describes the surroundings of your picture (not the main subject) and writes "
                                  "it into the prompt. Edit it as you like.")
+        self.b_bbox = ttk.Button(r, text="Edit boxes…", style="Small.TButton", command=self.open_bbox_editor)
+        Tooltip(self.b_bbox, "Draw and describe the boxes that become a MOSS JSON prompt.")
         # the prompt field starts empty: the function's default fills it (_apply_model_mode); the last session's text is not
         # restored (user 3.11.: after a start every prompt field is on its default)
         # "Sharpen result" removed everywhere (user 17.11.), Fibo Refine's 10 % too
@@ -613,6 +616,19 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.tt_i2i = Tooltip(self.w_i2i, START_DENOISE_TIP)
         Tooltip(self.lbl_i2i, START_DENOISE_TIP)
         self._on_start_denoise()
+        self.f_selection_denoise = ttk.Frame(r)
+        self._slider_row(self.f_selection_denoise)
+        self.lbl_selection_denoise = ttk.Label(self.f_selection_denoise, text="Denoise")
+        self.lbl_selection_denoise.grid(row=0, column=0, sticky="w")
+        self.w_selection_denoise = Slider(self.f_selection_denoise, scale=self.ui, from_=0.05, to=1.0,
+                                          variable=self.v_denoise, command=self._on_selection_denoise,
+                                          length=self._px(SLIDER_W))
+        self.w_selection_denoise.grid(row=0, column=1, sticky="e", padx=8)
+        self.lbl_selection_denoise_val = ValueBox(self.f_selection_denoise, self.w_selection_denoise,
+                                                  self._on_selection_denoise, step=0.05)
+        self.lbl_selection_denoise_val.grid(row=0, column=2, sticky="e")
+        Tooltip(self.w_selection_denoise, "How much the selected area changes; lower values keep more of the original.")
+        self._on_selection_denoise()
         self._show_advanced()
         self._show_negative()
 
