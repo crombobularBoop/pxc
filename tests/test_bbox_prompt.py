@@ -29,4 +29,15 @@ for _name in (
     _suite[_name] = lambda: None
 
 _suite["main"]()
-del _parts, _source, _suite, _name, _bbox_prompt, gzip, Path
+
+# Runtime dependency regression: the editor's file-backed helpers use pathlib.Path
+# after the bundled source has been executed by pccomfy.bbox_prompt.
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as _folder:
+    _templates = {"Runtime regression": {"label": "object", "caption": "path remains available"}}
+    assert _bbox_prompt.save_box_templates(_folder, _templates)
+    assert _bbox_prompt.load_box_templates(_folder) == _templates
+print("bbox_prompt runtime Path dependency: ok")
+
+del _parts, _source, _suite, _name, _bbox_prompt, gzip, Path, TemporaryDirectory, _folder, _templates
