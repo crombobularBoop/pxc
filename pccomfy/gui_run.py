@@ -76,6 +76,8 @@ class RunMixin:
         the history); elsewhere "Enhance my Prompt with LLM" decides."""
         m = self._model()
         spec = m.modes.get(self.v_mode.get()) if m else None
+        if self.v_mode.get() == "bbox_prompt":
+            return False
         if self.v_mode.get() in ("sketch", "scribble"):
             return bool(spec is not None and spec.settings.get("enhance", True)) and self._has_text_model() and not self._written_active()
         return bool(self.v_enhance.get()) and self._llm_row_wanted()
@@ -90,10 +92,22 @@ class RunMixin:
     def _request(self) -> Request:
         wf = self.v_workflow.get()
         wf_path = None if wf == BUILTIN else str(self.workflows_dir / wf)
+        if self.v_mode.get() == "bbox_prompt":
+            import json
+            try:
+                payload = json.loads(self.t_prompt.get("1.0", "end").strip())
+                valid = (isinstance(payload, dict) and isinstance(payload.get("summary"), dict)
+                         and isinstance(payload.get("items"), list)
+                         and payload.get("bbox_coord_space") == "abs_centralized"
+                         and payload.get("bbox_format") == "yxyx")
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                raise ValueError("Click Edit boxes to create a valid MOSS JSON/BBOX prompt before generating.")
         p = GenParams(prompt=self.t_prompt.get("1.0", "end").strip(), negative=self.t_neg.get("1.0", "end").strip(),
                       checkpoint=self.v_ckpt.get().strip(), steps=int(self.v_steps.get()), cfg=float(self.v_cfg.get()),
                       sampler=self.v_sampler.get(), scheduler=self.v_scheduler.get(), seed=int(self.v_seed.get()),
-                      denoise=1.0 if self.v_mode.get() == "txt2img" else float(self.v_denoise.get()))
+                      denoise=1.0 if self._run_mode() == "txt2img" else float(self.v_denoise.get()))
         p.clip = "" if self.v_clip.get() in ("", CLIP_DEFAULT) else self.v_clip.get().strip()
         p.writer_seed = self._writer_seed_value()
         m = self._model()
@@ -190,7 +204,7 @@ class RunMixin:
         if mode in ("inpaint", "remove", "outpaint"):
             return QUEUE_LOCKED.format(fn=fn)
         try:
-            if self._bbox_on():
+            if mode != "bbox_prompt" and self._bbox_on():
                 return QUEUE_NO_BBOX
         except Exception:
             pass
