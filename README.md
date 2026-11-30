@@ -1,5 +1,7 @@
 <div align="center">
 
+This is a feature branch that includes a UI for BBOX editor for Moss as well as a Edit Selection mode for Krea2 and Moss.
+
 <h1><img src="readme-images/logo.png" alt="PxC" width="418"></h1>
 
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue)](#license)
