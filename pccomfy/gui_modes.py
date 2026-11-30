@@ -52,10 +52,10 @@ class ModeMixin:
             self._pack_post(self.f_native)
         else:
             self.f_native.pack_forget()
-        self.w_denoise.configure(state="disabled" if mode == "txt2img" or self._ignores_mask() else "normal")   # an editor always runs at 1.0
+        self.w_denoise.configure(state="disabled" if mode in ("txt2img", "bbox_prompt") or self._ignores_mask() else "normal")   # an editor always runs at 1.0
         self._sync_start_denoise()
         expand = mode == "outpaint"        # Expand image: the plugin's own defaults, none of the finishing options
-        if self._run_mode() in ("txt2img", "edit") + SCALE_MODES or expand:    # nothing to blend into / a new document / the whole picture: no layer mask
+        if self._run_mode() in ("txt2img", "edit") + SCALE_MODES or expand or mode == "selection_refine":  # fixed Krita-style blend mask
             self.f_lm.pack_forget()
         else:
             self._pack_post(self.f_lm)                 # the last row of the finishing options
@@ -114,8 +114,9 @@ class ModeMixin:
         self._on_mode()
 
     def _on_edit_fn(self):
-        """The Edit button was clicked: it always opens on the tab "Edit canvas" (user 7.11.); the other two tabs are under the prompt."""
-        self.v_mode.set("edit")
+        """Open Edit canvas, or Edit Selection directly when the chosen model only offers that Edit submode."""
+        m = self._model()
+        self.v_mode.set("selection_refine" if m is not None and "selection_refine" in m.modes and "edit" not in m.modes else "edit")
         if getattr(self, "v_bbox", None) is not None:
             self.v_bbox.set(False)
         self._on_mode()
@@ -224,7 +225,7 @@ class ModeMixin:
             item.shown = False
             if key == "img2img" and not self._custom_workflow():
                 continue                   # no model uses it
-            if key in ("multi_edit", "sketch", "scribble"):        # tabs of the Edit function (refslots.py), no entry of their own
+            if key in ("multi_edit", "sketch", "scribble", "selection_refine"):  # tabs of Edit, no entry of their own
                 item.state = "normal"
                 continue
             own = EDIT_MODES if key == "edit" else (key,)
@@ -622,18 +623,20 @@ class ModeMixin:
         self._fit_height()
 
     def _model_for_mode(self, mode: str) -> str:
-        """The model a function opens with when the chosen one cannot do it: the one last used for the function, else the first in the fixed order of the tabs.
-        Hidden models are left out; a model whose files are missing comes last."""
+        """Pick the last-used model for a function; the top-level Edit function also accepts its model-specific submodes."""
         hidden = cfgmod.hidden_tabs()
-        usable = [m.key for m in models.MODELS if mode in m.modes and m.key not in hidden]
+        wanted = EDIT_MODES if mode == "edit" else (mode,)
+        usable = [(m.key, next(k for k in wanted if k in m.modes))
+                  for m in models.MODELS if m.key not in hidden and any(k in m.modes for k in wanted)]
         if not usable:
             return ""
         last = self.__dict__.setdefault("_mode_model", dict(self.state.get("model_by_mode") or {})).get(mode)
         ok = getattr(self, "_model_usable", lambda key, mode: True)
-        for key in [k for k in (last,) if k in usable] + usable:
-            if ok(key, mode):
+        ordered = [item for item in usable if item[0] == last] + [item for item in usable if item[0] != last]
+        for key, actual_mode in ordered:
+            if ok(key, actual_mode):
                 return key
-        return usable[0]
+        return usable[0][0]
 
     def _remember_model_for_mode(self):
         key, mode = self.v_model.get(), self.v_mode.get()
@@ -654,6 +657,11 @@ class ModeMixin:
         self._written_for = ""
         self._remember_model_for_mode()
         self._reset_detail()
+        if self.v_mode.get() in ("edit", "selection_refine") and self.v_mode.get() not in m.modes:
+            if "selection_refine" in m.modes:
+                self.v_mode.set("selection_refine")
+            elif "edit" in m.modes:
+                self.v_mode.set("edit")
         if (self.v_mode.get() == "multi_edit" and getattr(self, "v_bbox", None) is not None and self.v_bbox.get()
                 and not m.bbox and "inpaint" in m.modes):
             self.v_bbox.set(False)               # Insert reference is a tab of Fill: a model without it stays on Fill
@@ -921,6 +929,10 @@ class ModeMixin:
             key = self._model_for_mode(mode)
             if key:
                 self.v_model.set(key)
+                candidate = models.BY_KEY.get(key)
+                if (mode == "edit" and candidate is not None and "edit" not in candidate.modes
+                        and "selection_refine" in candidate.modes):
+                    self.v_mode.set("selection_refine")
                 self._on_model()
                 return
         self._remember_model_for_mode()
@@ -936,10 +948,10 @@ class ModeMixin:
     def _mode_denoise(self):
         """The Denoise a function starts with (after the workflow's own value was read)."""
         mode = self.v_mode.get()
-        if mode in ("inpaint", "remove", "outpaint", "edit", "multi_edit", "txt2img"):
+        if mode in ("inpaint", "remove", "outpaint", "edit", "multi_edit", "txt2img", "bbox_prompt"):
             self.v_denoise.set(1.0)  # full denoise inside the mask; lower it to keep more of the original (text to image: always 1.0)
-        elif mode == "img2img" and self.v_denoise.get() >= 0.99 and not self._ignores_mask():
-            self.v_denoise.set(0.6)   # not for Fibo-type editors: below 1.0 they produce a different, broken picture
+        elif mode in ("img2img", "selection_refine") and self.v_denoise.get() >= 0.99 and not self._ignores_mask():
+            self.v_denoise.set(0.6)   # image-to-image / selection refinement start strength; not for instruction editors
 
     def reset_settings(self, factory: bool = False):
         """Everything in the window back to what a fresh start has: this tab and function stay, their starting settings come back,
@@ -1290,6 +1302,17 @@ class ModeMixin:
             self.v_start_denoise.set(v)
         self.lbl_i2i_val.configure(text=f"{v:.1f}")
 
+    def _on_selection_denoise(self, _value=None):
+        """Keep masked img2img Denoise strength on 0.05 steps."""
+        try:
+            raw = float(self.v_denoise.get())
+        except (tk.TclError, ValueError):
+            raw = 0.6
+        value = min(1.0, max(0.05, round(raw * 20) / 20))
+        if abs(value - raw) > 1e-9:
+            self.v_denoise.set(value)
+        self.lbl_selection_denoise_val.configure(text=f"{value:.2f}".rstrip("0").rstrip("."))
+
     def _sync_start_denoise(self):
         """The Denoise row: only in Text to image, directly above the Advanced settings; never grey (user 27.11.: Text to image runs only on an
         open picture anyway, like every function but the folder batch)."""
@@ -1297,6 +1320,13 @@ class ModeMixin:
         if f is None:
             return
         want = self.v_mode.get() == "txt2img"
+        want_selection = self.v_mode.get() == "selection_refine"
+        selection_row = getattr(self, "f_selection_denoise", None)
+        if selection_row is not None:
+            if want_selection and not selection_row.winfo_manager():
+                selection_row.pack(fill="x", padx=10, pady=(4, 2), before=self.f_adv)
+            elif not want_selection and selection_row.winfo_manager():
+                selection_row.pack_forget()
         if want and not f.winfo_manager():
             f.pack(fill="x", padx=10, pady=(4, 2), before=self.f_adv)
             if getattr(self, "_sized", False):
