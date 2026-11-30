@@ -1316,27 +1316,31 @@ class ModeMixin:
         self.lbl_selection_denoise_val.configure(text=f"{value:.2f}".rstrip("0").rstrip("."))
 
     def _sync_start_denoise(self):
-        """The Denoise row: only in Text to image, directly above the Advanced settings; never grey (user 27.11.: Text to image runs only on an
-        open picture anyway, like every function but the folder batch)."""
+        """Show Text to Image's start Denoise or Edit Selection's masked img2img Denoise, above Advanced."""
         f = getattr(self, "f_i2i", None)
         if f is None:
             return
         want = self.v_mode.get() == "txt2img"
         want_selection = self.v_mode.get() == "selection_refine"
+        changed = False
+
         selection_row = getattr(self, "f_selection_denoise", None)
         if selection_row is not None:
             if want_selection and not selection_row.winfo_manager():
                 selection_row.pack(fill="x", padx=10, pady=(4, 2), before=self.f_adv)
+                changed = True
             elif not want_selection and selection_row.winfo_manager():
                 selection_row.pack_forget()
+                changed = True
+
         if want and not f.winfo_manager():
             f.pack(fill="x", padx=10, pady=(4, 2), before=self.f_adv)
-            if getattr(self, "_sized", False):
-                self.root.after_idle(self._fit_height)
+            changed = True
         elif not want and f.winfo_manager():
             f.pack_forget()
-            if getattr(self, "_sized", False):
-                self.root.after_idle(self._fit_height)
+            changed = True
+        if changed and getattr(self, "_sized", False):
+            self.root.after_idle(self._fit_height)
 
     def _start_denoise_value(self) -> float:
         """What the run gets: below 1.0 only in Text to image."""
