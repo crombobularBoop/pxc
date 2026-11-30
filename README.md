@@ -48,16 +48,17 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 ## Features
 
 - **Seven SOTA models:** Flux 3 Klein, Flux 2 Klein, Qwen Image 2.1, Fibo 2.0 Edit Turbo, Krea 2 Turbo, MOSS Image and the newly released MiniMax H3 Image. Local only: of course the models run in ComfyUI on your GPU.
-- **Seven generation modes:**
+- **Eight generation modes:**
   - <img src="readme-images/icons/text-to-image.png" alt="" width="20" height="20">&nbsp; Text to Image
+  - **JSON/BBox prompt** (MOSS only): draw and describe object, character and text boxes in the MOSS prompt editor.
   - <img src="readme-images/icons/expand.png" alt="" width="20" height="20">&nbsp; Expand Image
   - <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp; Fill Selection, with Insert reference for Flux 3
   - <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp; Remove Selection
-  - <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp; Edit, with five modes in a list: Edit canvas · Multi image edit · Sketch to image · Scribble on photo · Scribble with reference
+  - <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp; Edit, with six modes in a list: Edit canvas · Edit Selection · Multi image edit · Sketch to image · Scribble on photo · Scribble with reference
   - <img src="readme-images/icons/refine.png" alt="" width="20" height="20">&nbsp; Refine Image
   - <img src="readme-images/icons/upscale.png" alt="" width="20" height="20">&nbsp; Upscale
 
-  Not every model offers every function or mode: MOSS and Krea, for example, only do Text to Image. Every function and model starts with its tested settings; change them under Advanced settings if you like.
+  Not every model offers every function or mode: MOSS and Krea 2 also offer Edit Selection; MOSS additionally offers JSON/BBox prompt. Every function and model starts with its tested settings; change them under Advanced settings if you like.
 - **LLMs included:** tick “Enhance my Prompt with LLM” in Text to Image, Fill Selection, Edit canvas or Multi image edit, and a text model rewrites your prompt in detail; for edits it looks at the canvas and reference images first, and **Reroll prompt** has it write a new one. In Sketch to image, Scribble on photo and Scribble with reference it reads your drawing and writes the full prompt itself, so you only draw. In Remove Selection it names what to remove when you leave the prompt empty.
 - **Your own prompts:** save any prompt under a name; it waits in Style prompts ▸ Custom prompts and brings back the function and model you made it with.
 - **Model files made easy:**
@@ -406,6 +407,8 @@ to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, w
 | <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp;**Fill Selection** | Select an area and type what should appear there. With Flux 3, the tab **Insert reference** puts a reference image into your rectangular selection (using Flux 3's bounding-box feature). |
 | <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp;**Remove Selection** | Draw a selection around any object, with a little margin, and name it in the prompt field ("car"). It is removed and the background is filled in. With Flux 3 Klein, Flux 2 Klein and Fibo you can leave the prompt empty: their text model names the subject itself. |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Edit canvas | Changes the whole picture based on your prompt, or use one of the many **Style prompts** (painting, comic, film look …). |
+| **JSON/BBox prompt** | MOSS: open **Edit boxes…** to build a structured JSON prompt with object, character and text boxes, then generate with MOSS Image. |
+| <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Edit Selection | Refines only the current PhotoCraft selection with MOSS Image or Krea 2 Turbo. **Denoise** controls how much the selected area changes; a separate softened layer mask blends the result back into the original, leaving pixels outside the blend boundary untouched. |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Multi image edit | Edits the picture with reference images (drop or paste images into the slots). Type @ in the prompt to pick a reference image, or click the tag on a slot to put it where your cursor is. |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Sketch to image | Turns a sketch on a white canvas into a picture in the style you choose under **Style prompts** (photo, painting, comic …). Simply replace `SUBJECT` in the prompt box with the subject. Needs the model's prompt writer file (see [Model downloads](#model-downloads)); without it this entry of the Edit list is greyed out. MiniMax runs it without a prompt writer. |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Scribble on photo | Turns scribbles on a photo into real objects: scribble in bright red or green, or on a layer of its own; only that place changes. Replace `SUBJECT` in the prompt with what goes there. |
@@ -423,6 +426,8 @@ to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, w
 | Remove Selection | ✓ | ✓ | ✓ | ✓ | | | |
 | Expand Image | ✓ | ✓ | ✓ | ✓ | | | |
 | Edit › Edit canvas | ✓ | ✓ | ✓ | ✓ | | | ✓ |
+| Edit › Edit Selection | | | | | ✓ | ✓ | |
+| JSON/BBox prompt | | | | | | ✓ | |
 | Edit › Multi image edit | ✓ | ✓ | ✓ | ✓ | | | ✓ |
 | Upscale (new file) | ✓ | ✓ | ✓ | ✓ (up to 3x) | | | |
 | Refine Image (same size) | ✓ | ✓ | ✓ | ✓ | | | ✓ |
