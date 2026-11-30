@@ -254,12 +254,18 @@ class PromptMixin:
 
     def open_bbox_editor(self):
         """Open the native MOSS JSON/BBOX editor and put its JSON in the ordinary prompt field."""
-        if self.v_mode.get() != "bbox_prompt" or self.v_model.get() != "moss":
+        if self.v_mode.get() != "bbox_prompt":
+            self._status("Select Json/bbox prompt before opening the BBox editor.", error=True)
             return
-        from . import config as cfgmod
-        from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
+        model = self._model()
+        if model is None or model.key != "moss":
+            self._status("The BBox editor is available only with MOSS Image selected.", error=True)
+            return
 
         try:
+            from . import config as cfgmod
+            from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
+
             doc = self.pc.document()
             width, height = int(doc.get("width", 0)), int(doc.get("height", 0))
             if width < 1 or height < 1:
@@ -270,39 +276,40 @@ class PromptMixin:
                 width, height = int(current.get("width", 0)), int(current.get("height", 0))
             if width < 1 or height < 1:
                 raise ValueError("PhotoCraft did not report the active document size.")
+
+            prompt = self._prompt_text()
+            saved = getattr(self, "_bbox_prompt_data", None)
+            state = None
+            if isinstance(saved, dict):
+                try:
+                    old_w, old_h = int(saved.get("width", width)), int(saved.get("height", height))
+                    expected = build_prompt(saved, old_w, old_h)
+                    if prompt.strip() == expected.strip():
+                        state = normalise_state(saved, width, height)
+                except (TypeError, ValueError):
+                    state = None
+            if state is None:
+                state = parse_prompt(prompt, width, height) or (normalise_state(saved, width, height)
+                        if isinstance(saved, dict) else empty_state(width, height))
+
+            editor = BBoxPromptEditor(self.root, state, width, height, cfgmod.CONFIG_DIR,
+                                      canvas_image_callback=self.bridge.canvas_image)
+            result = editor.show()
+            if result is None:
+                return
+            self._bbox_prompt_data = normalise_state(result, width, height)
+            text = build_prompt(self._bbox_prompt_data, width, height)
+            self.t_prompt.edit_separator()
+            self.t_prompt.delete("1.0", "end")
+            self.t_prompt.insert("1.0", text)
+            self.t_prompt.edit_separator()
+            self.v_enhance.set(False)
+            self._update_prompt_hint()
+            self._status("MOSS JSON/BBOX prompt updated. Click Generate to run it.")
         except Exception as e:
-            self._status(f"Could not read PhotoCraft document size: {e}", error=True)
-            return
-
-        prompt = self._prompt_text()
-        saved = getattr(self, "_bbox_prompt_data", None)
-        state = None
-        if isinstance(saved, dict):
-            try:
-                old_w, old_h = int(saved.get("width", width)), int(saved.get("height", height))
-                expected = build_prompt(saved, old_w, old_h)
-                if prompt.strip() == expected.strip():
-                    state = normalise_state(saved, width, height)
-            except (TypeError, ValueError):
-                state = None
-        if state is None:
-            state = parse_prompt(prompt, width, height) or (normalise_state(saved, width, height)
-                    if isinstance(saved, dict) else empty_state(width, height))
-
-        editor = BBoxPromptEditor(self.root, state, width, height, cfgmod.CONFIG_DIR,
-                                  canvas_image_callback=self.bridge.canvas_image)
-        result = editor.show()
-        if result is None:
-            return
-        self._bbox_prompt_data = normalise_state(result, width, height)
-        text = build_prompt(self._bbox_prompt_data, width, height)
-        self.t_prompt.edit_separator()
-        self.t_prompt.delete("1.0", "end")
-        self.t_prompt.insert("1.0", text)
-        self.t_prompt.edit_separator()
-        self.v_enhance.set(False)
-        self._update_prompt_hint()
-        self._status("MOSS JSON/BBOX prompt updated. Click Generate to run it.")
+            import traceback
+            traceback.print_exc()
+            self._status(f"Could not open the MOSS BBox editor: {type(e).__name__}: {e}", error=True)
 
     def _llm_file(self) -> str:
         """The text model file the LLM button uses: the first of the model's describe writers that ComfyUI lists ("" = none)."""
