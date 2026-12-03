@@ -500,8 +500,8 @@ Settings and the PhotoCraft token live in `~/.config/pccomfy/`. A different Comf
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The models are not part of this
-repository and have their own licences (on each model's page).
+PxC's code is free to use under your choice of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). The AI models are not
+included; each has its own licence on its model page.
 
 ## Credits
 
