@@ -14,5 +14,5 @@ You need: a Mac, [PhotoCraft](https://github.com/storytold/photocraft/releases) 
    Then gear ▸ pick a model ▸ Download missing files (on the machine that runs ComfyUI), restart ComfyUI.
 7. **Generate:** pick a function, type a prompt, press Generate (Cmd+Enter may differ; the button always works).
 
-Please tell us: your Mac model and macOS version, what looked wrong (window, fonts, menus, right-click, copy and paste of pictures),
+Please tell me: your Mac model and macOS version, what looked wrong (window, fonts, menus, right-click, copy and paste of pictures),
 and for errors the Terminal output plus the file `~/.cache/pccomfy/exchange/window-start.log`.
