@@ -19,6 +19,20 @@ Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.0 an
 
 Many test rounds went into PxC, written with the help of Claude Code. Coming from graphic design, I built it for real work: it is already in professional use as a local stand-in for Photoshop's generative functions. I use PxC every day and keep developing it, so bug reports and ideas go straight into the next versions.
 
+## Coming up with version 1.3.0
+
+- ★ **New models:** Z-Image Turbo and Ideogram 4.
+- ★ **Fill without a prompt:** leave the prompt empty and the selection blends into its surroundings, for example to cover a stain.
+- **Choose your variant:** Fill and Remove make three variants; a small window shows them all, one click puts that one in PhotoCraft.
+- ★ **Layout to Image:** draw boxes where objects, people and texts go, say what each one is, and generate (MOSS Image, Flux 3 and Ideogram 4).
+- ★ **Cut out with RMBG-3.0:** soft masks even for glass, hair and smoke, as a selection or a new layer with a mask.
+- **Your models:** your own SD 1.5, SDXL and other model files, each with its own settings and LoRAs.
+- **LoRA trigger words:** with the LoRA Manager, one click puts a LoRA's trigger words into the prompt.
+- **Expand Image for MiniMax H3 Image:** the new margin is filled and the picture stays in place.
+- **Higher resolution:** pictures can be generated at up to 8 MP (more than 4 MP is experimental).
+- **Saved pictures keep their settings:** every picture can be saved automatically; drop one on PxC to load its prompt or all its settings again.
+- **Faster and more reliable:** many optimisations and bug fixes.
+
 ## New in 1.2.0
 
 - **Portable Windows version:** unzip and start, no Python, no setup.
