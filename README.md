@@ -48,7 +48,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 
 ## Examples
 
-All pictures in this table are made with **Ideogram 4.6**.
+All pictures in this table are made with **Ideogram 4.6**. (Github/Browsers zoom in, so the actual pictures are sharp.)
 
 <table>
 <tr>
