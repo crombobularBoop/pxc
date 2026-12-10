@@ -364,6 +364,9 @@ MOSS = Model(
         "txt2img": Mode("moss-image-t2i.json", {**_MOSS, "turbo": False, "native": True, "base_res": 1280,
                                                 "layer_mask": "none", "enhance": False},
                         prompt_tip=T2I_TIP, steps_tip=MOSS_STEPS_TIP),
+        "bbox_prompt": Mode("moss-image-t2i.json", {**_MOSS, "turbo": False, "native": True, "base_res": 1280,
+                                                    "layer_mask": "none", "enhance": False},
+                            prompt_tip="Use Edit boxes to build the structured JSON prompt.", run_as="txt2img"),
         # Layout to Image (LB1, user 30.11.): Text to image with the drawn boxes, the same workflow and start values; the
         # KJNodes builder goes in only with boxes, the writer is off (2A, 8A)
         "layout": Mode("moss-image-t2i.json", {**_MOSS, "turbo": False, "native": True, "base_res": 1280,

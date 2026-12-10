@@ -81,6 +81,8 @@ class RunMixin:
         the history) and Ideogram Text to image (user 1.12.); elsewhere "Enhance my Prompt with LLM" decides."""
         m = self._model()
         spec = m.modes.get(self.v_mode.get()) if m else None
+        if self.v_mode.get() == "bbox_prompt" or self._bbox_prompt_active():
+            return False
         if self._writer_always_mode():
             return bool(spec is not None and spec.settings.get("enhance", True)) and self._has_text_model() and not self._written_active()
         return bool(self.v_enhance.get()) and self._llm_row_wanted()
@@ -130,6 +132,10 @@ class RunMixin:
     def _request(self) -> Request:
         wf = self.v_workflow.get()
         wf_path = None if wf == BUILTIN else str(self.workflows_dir / wf)
+        if self.v_mode.get() == "bbox_prompt":
+            from .bbox_prompt import is_bbox_prompt
+            if not is_bbox_prompt(self.t_prompt.get("1.0", "end").strip()):
+                raise ValueError("Click Edit boxes to create a valid structured JSON/BBox prompt before generating.")
         p = GenParams(prompt=self.t_prompt.get("1.0", "end").strip(), negative=self.t_neg.get("1.0", "end").strip(),
                       checkpoint=self.v_ckpt.get().strip(), steps=int(self.v_steps.get()), cfg=float(self.v_cfg.get()),
                       sampler=self.v_sampler.get(), scheduler=self.v_scheduler.get(), seed=int(self.v_seed.get()),
@@ -264,7 +270,7 @@ class RunMixin:
         if mode in ("inpaint", "remove", "outpaint"):
             return QUEUE_LOCKED.format(fn=fn)
         try:
-            if self._bbox_on():
+            if mode != "bbox_prompt" and self._bbox_on():
                 return QUEUE_NO_BBOX
         except Exception:
             pass

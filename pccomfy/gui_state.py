@@ -215,11 +215,14 @@ class StateMixin:
             "layer_mask": layer_mask_key(self.v_lmask.get()),
             "feather_pct": round(float(self.v_feather.get()), 1),
             "prompt": self._prompt_text(), "negative": self.t_neg.get("1.0", "end").strip(),
+            "bbox_prompt_data": getattr(self, "_bbox_prompt_data", None),
         }
 
     def _apply_settings(self, s: dict) -> list[str]:
         """Put a saved preset into the window. Returns notes about anything that could not be applied."""
         notes: list[str] = []
+        if isinstance(s.get("bbox_prompt_data"), dict):
+            self._bbox_prompt_data = s["bbox_prompt_data"]
 
         def put(var, key, conv=lambda v: v):
             if key in s:
@@ -327,4 +330,5 @@ class StateMixin:
             "win_pos": list(getattr(self, "_win_pos", None) or self.state.get("win_pos") or []) or None,
             "queue_cols": self.state.get("queue_cols"), "queue_size": self.state.get("queue_size"),   # the queue window (19.11.)
             "unlocked_windows": self.state.get("unlocked_windows") or {},   # the lock in Layout, Cut out, Queue, Settings (9.12.)
+            "bbox_prompt_data": getattr(self, "_bbox_prompt_data", self.state.get("bbox_prompt_data")),
         })

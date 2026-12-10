@@ -202,6 +202,7 @@ TABS: dict[str, TabSpec] = {
         required=("moss_image_sft_int8_convrot.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors", "flux2-vae_small.safetensors"),
         # Text to image starts with the UltraReal LoRA on: a file the start values use is required (user 30.10.)
         modes={"txt2img": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",)),
+               "bbox_prompt": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",)),
                # Layout to Image (LB1, 30.11.): the KJNodes builder; an older KJNodes greys out only this function (9A)
                "layout": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",), nodes=("MossImagePromptBuilderKJ",), alone=True)},
         optional=("Moss\\lora_dmd2.safetensors", _TAEF2)),      # its own required 9B writer describes (6.11.)

@@ -523,7 +523,7 @@ def on_screen(x: int, y: int, api=None) -> bool | None:
         return None
 
 
-def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rect, ui: float = 1.0) -> dict:
+def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rect, ui: float = 1.0, owned_rects=()) -> dict:
     """The "menus win" rule for a bridge window that lies over PhotoCraft's menus (PhotoCraft draws its menus inside its own
     window, so no z-order trick can put them above ours). Pure: state {hidden, l} in, state out.
     A click in the menu bar (the top band of PhotoCraft's window) while the bridge window overlaps the area an open menu
@@ -538,7 +538,13 @@ def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rec
     rects = [win_rect] if win_rect and isinstance(win_rect[0], (int, float)) else [r for r in win_rect if r]
     in_owner = L <= x < R and T <= y < B
     # a click on one of our windows (its title bar) is no menu click
-    on_us = not hidden and any(wl <= x < wr and wt <= y < wb for wl, wt, wr, wb in rects)
+    def contains(rect):
+        try:
+            l, t, r, b = rect
+            return l <= x < r and t <= y < b
+        except (TypeError, ValueError):
+            return False
+    on_us = not hidden and (any(contains(r) for r in rects) or any(contains(r) for r in owned_rects))
     in_band = in_owner and not on_us and y < T + MENU_BAND * ui
     over = any(not (wr <= L or wl >= R or wb <= T or wt >= T + (MENU_BAND + MENU_DROP) * ui) for wl, wt, wr, wb in rects)
     if not hidden:
@@ -581,6 +587,29 @@ def guard_menus(root, state: dict, ui: float = 1.0, api=None, small=()) -> dict:
                 if not state.get("hidden"):
                     api.show(top, True)
         rects = [api.rect(top)]
+        # A modal BBox editor (Tk Toplevel) is a native owned window. Count it as PxC
+        # so clicking the editor over PhotoCraft's menu strip does not hide the main window.
+        owned_hwnds = {top}
+        owned_rects = []
+        try:
+            infos = api.windows()
+        except (AttributeError, TypeError):
+            infos = []
+        changed = True
+        while changed:
+            changed = False
+            for info in infos:
+                try:
+                    hwnd = int(info.get("hwnd") or 0)
+                    owner_hwnd = int(info.get("owner") or 0)
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                if hwnd and hwnd not in owned_hwnds and owner_hwnd in owned_hwnds:
+                    owned_hwnds.add(hwnd)
+                    rect = info.get("rect")
+                    if info.get("visible") and rect:
+                        owned_rects.append(tuple(rect))
+                    changed = True
         for w in small:
             try:
                 h = api.toplevel(w)
@@ -588,7 +617,8 @@ def guard_menus(root, state: dict, ui: float = 1.0, api=None, small=()) -> dict:
                     rects.append(api.rect(h))
             except Exception:
                 pass
-        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B), api.rect(owner), rects, ui)
+        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B),
+                        api.rect(owner), rects, ui, owned_rects=owned_rects)
         if new["hidden"] != bool(state.get("hidden")):
             api.show(top, not new["hidden"])
         return {**new, "min": False}

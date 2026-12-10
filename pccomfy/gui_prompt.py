@@ -229,6 +229,12 @@ class PromptMixin:
                 b.pack(anchor="w", padx=10, pady=(4, 0), after=self.f_hint)
             else:
                 b.pack_forget()
+        bbox_button = getattr(self, "b_bbox", None)
+        if bbox_button is not None:
+            if self._bbox_editor_available():
+                bbox_button.pack(anchor="w", padx=10, pady=(4, 0), after=self.f_hint)
+            else:
+                bbox_button.pack_forget()
 
     def _needs_description(self) -> bool:
         """Krea 2 / MOSS Expand: the model needs a prompt (an empty one fills the margin with unrelated things)."""
@@ -271,6 +277,83 @@ class PromptMixin:
             put_in_front(self.t_prompt, box["text"])
             self._status("Described. Edit the text as you like, then Generate.")
         self.root.after(200, check)
+
+    def _bbox_editor_available(self) -> bool:
+        """The editor is a MOSS-only function, or an overlay on Ideogram 4.6 Text to Image / Edit."""
+        from .bbox_prompt import supports_bbox_editor
+        model = self._model()
+        return bool(model and supports_bbox_editor(model.key, self.v_mode.get()))
+
+    def _bbox_prompt_active(self) -> bool:
+        """Ideogram 4.6 can consume structured BBox JSON in either existing generation mode."""
+        from .bbox_prompt import is_ideogram46_bbox_prompt
+        model = self._model()
+        mode = self.v_mode.get()
+        return bool(model and model.key == "ideogram46"
+                    and is_ideogram46_bbox_prompt(self.t_prompt.get("1.0", "end").strip(), mode))
+
+    def open_bbox_editor(self):
+        """Open the structured JSON/BBox editor and put its JSON in the ordinary prompt field."""
+        if not self._bbox_editor_available():
+            self._status("Choose MOSS JSON / BBox prompt or Ideogram 4.6 Text to Image / Edit first.", error=True)
+            return
+        model = self._model()
+
+        self._status("Opening the JSON/BBox editor…")
+        self.root.update_idletasks()
+        try:
+            from . import config as cfgmod
+            from .bbox_prompt import (BBoxPromptEditor, build_prompt, build_ideogram46_prompt, empty_state,
+                                      normalise_state, parse_prompt)
+
+            doc = self.pc.document()
+            width, height = int(doc.get("width", 0)), int(doc.get("height", 0))
+            if width < 1 or height < 1:
+                session = self.pc.session()
+                active = session.get("active")
+                docs = session.get("documents", [])
+                current = docs[active] if isinstance(active, int) and 0 <= active < len(docs) else {}
+                width, height = int(current.get("width", 0)), int(current.get("height", 0))
+            if width < 1 or height < 1:
+                raise ValueError("PhotoCraft did not report the active document size.")
+
+            prompt = self._prompt_text()
+            saved = getattr(self, "_bbox_prompt_data", None)
+            state = None
+            if isinstance(saved, dict):
+                try:
+                    old_w, old_h = int(saved.get("width", width)), int(saved.get("height", height))
+                    expected = (build_ideogram46_prompt(saved, old_w, old_h, self.v_mode.get())
+                                if model and model.key == "ideogram46"
+                                else build_prompt(saved, old_w, old_h))
+                    if prompt.strip() == expected.strip():
+                        state = normalise_state(saved, width, height)
+                except (TypeError, ValueError):
+                    state = None
+            if state is None:
+                state = parse_prompt(prompt, width, height) or (normalise_state(saved, width, height)
+                        if isinstance(saved, dict) else empty_state(width, height))
+
+            editor = BBoxPromptEditor(self.root, state, width, height, cfgmod.CONFIG_DIR,
+                                      canvas_image_callback=self.bridge.canvas_image)
+            result = editor.show()
+            if result is None:
+                return
+            self._bbox_prompt_data = normalise_state(result, width, height)
+            text = (build_ideogram46_prompt(self._bbox_prompt_data, width, height, self.v_mode.get())
+                    if model and model.key == "ideogram46"
+                    else build_prompt(self._bbox_prompt_data, width, height))
+            self.t_prompt.edit_separator()
+            self.t_prompt.delete("1.0", "end")
+            self.t_prompt.insert("1.0", text)
+            self.t_prompt.edit_separator()
+            self.v_enhance.set(False)
+            self._update_prompt_hint()
+            self._status("structured JSON/BBox prompt updated. Click Generate to run it.")
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self._status(f"Could not open the JSON/BBox editor: {type(e).__name__}: {e}", error=True)
 
     def _llm_file(self) -> str:
         """The text model file the LLM button uses: the first of the model's describe writers that ComfyUI lists ("" = none)."""

@@ -117,6 +117,7 @@ Window too small or too big? Gear <img src="readme-images/icons/gear.png" alt="g
 - **Clean VRAM** (⋯ menu) unloads every model from the GPU memory in ComfyUI.
 
 **Prompts**
+- **JSON / BBox prompt editor:** draw and describe regions for MOSS Image. With Ideogram 4.6, the same editor converts boxes to its native 0–1000 structured caption for Text to Image, or its native instruction-caption format for Edit; Magic Prompt is bypassed only for these structured prompts.
 - <img src="readme-images/icons/palette.png" alt="" width="20" height="20">&nbsp;**Prompt Templates** add a ready-made style (examples below).
 - <img src="readme-images/icons/describe.png" alt="" width="20" height="20">&nbsp;**Describe Canvas:** an LLM describes your picture, so you can reuse the description as a prompt for Text to Image.
 

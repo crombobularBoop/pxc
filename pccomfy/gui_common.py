@@ -36,7 +36,7 @@ REF_NATIVE_DEFAULT = False                  # "Send reference images in original
 NO_NATIVE_MODELS = ("flux3",)               # no "Original size" row, never sent (user 13.11., choice 1a: 3 and 4 MP not better,
                                             # only slower; its base 1536² = 2.36 MP is above the 2 MP start value anyway).
                                             # Text to image ("Canvas size") and Expand (fixed 2 MP) are not touched.
-T2I_MODES = ("txt2img", "layout")      # the window functions that make a new picture from text (Layout to Image: LB1)
+T2I_MODES = ("txt2img", "layout", "bbox_prompt")      # the window functions that make a new picture from text (Layout to Image: LB1)
 NATIVE_KEEP_MODES = T2I_MODES + ("outpaint", "inpaint")   # Flux 3 Fill gets the row again, to test it (user 8.12., starts off)
 
 
@@ -122,6 +122,7 @@ NATIVE_TIP_END = " Larger pictures take more VRAM and time; the models are made 
 
 MODE_LABELS = [
     ("txt2img", "Text to Image"),     # English title case in the function list (user 24.11.)
+    ("bbox_prompt", "JSON / BBox prompt"),
     ("layout", "Layout to Image"),    # Text to image with drawn boxes (LB1, user 30.11.: its own function, 1B)
     ("outpaint", "Expand Image"),
     ("inpaint", "Fill Selection"),
@@ -138,7 +139,7 @@ MODE_LABELS = [
 OLD_MODE_LABELS = {"Text to image": "txt2img", "Expand image": "outpaint", "Refine": "refine", "Image → image": "img2img",
                    "Multi Image Edit": "multi_edit"}
 SHORT_MODES = {"txt2img": "Text", "layout": "Layout", "edit": "Edit", "inpaint": "Fill Selection", "outpaint": "Expand", "multi_edit": "Multi Edit", "sketch": "Sketch", "scribble": "Scribble",
-               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img"}   # layer names
+               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img", "bbox_prompt": "BBox"}   # layer names
 EXPAND_HINT = "Don't use a prompt for expanding."   # user 3.11.
 BUILTIN = "Built-in (checkpoint)"
 PROMPT_LINES = 5     # height of the prompt field in lines (it can be dragged taller or smaller)
@@ -1109,7 +1110,7 @@ ADD_QUEUE_TIP = ("Add this run to the queue (Ctrl+Enter): the picture in front a
 STOP_RUN_TIP = "Stop the run that is on (Ctrl+Alt+Enter); what waits in the queue goes on."
 STOP_ALL_TIP = ("Stop the run that is on and everything of this window that waits in the queue. Batches of the ⋯ menu "
                 "that wait go on.")      # A2, user 1.12.
-QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img", "layout")   # the window modes Generate can queue, each only
+QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img", "layout", "bbox_prompt")   # the window modes Generate can queue, each only
                      # behind itself (user 23.11. evening, choice D; Multi Edit, Sketch, Scribble were taken out again;
                      # Layout to Image since 2.12., sixth round of the Layout window: it runs as Text to image)
 QUEUE_LOCKED = "{fn} can't wait in the queue. Wait until the run is over, or press stop."   # no reason given (user 23.11.; "or press stop", user 1.12.)
@@ -1167,7 +1168,7 @@ CLOSE_RUN_ASK = "A run is still going in ComfyUI."
 CLOSE_RUN_STOP, CLOSE_RUN_FINISH, CLOSE_RUN_KEEP = "Stop run & close", "Close & let it finish", "Keep open"
 CLOSE_RUN_FINISH_TIP = "ComfyUI finishes the run; its result is not placed in PhotoCraft."
 CLOSE_SURE_ASK, CLOSE_SURE_CLOSE = "Are you sure you want to close PxC?", "Close"     # X with no run (user 26.11.)
-NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "layout") + SCALE_MODES   # no "Enhance my Prompt with LLM" row: fixed or ready-made prompts (user 30.10.);
+NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "layout", "bbox_prompt") + SCALE_MODES   # no "Enhance my Prompt with LLM" row: fixed or ready-made prompts (user 30.10.);
 # Sketch: the upsampler always runs with Flux 3, Flux 2 and Qwen, Fibo never has one (user 10.11.)
 EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble")     # the window modes behind the one function button Edit (its tabs)
 LLM_TIP = "Describe Canvas: describes the picture in PhotoCraft and puts the text in front of your prompt. Ctrl+Z undoes it."   # the Describe Canvas button (user 3.11.)

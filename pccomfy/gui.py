@@ -40,6 +40,7 @@ class App(SettingsMixin, SdxlMixin, RefSlotsMixin, ThemeMixin, PromptMixin, Lora
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.state = sdxl.old_anima_state(cfgmod.load_state())     # a window on the old model Anima opens on Your models (CM5)
+        self._bbox_prompt_data = self.state.get("bbox_prompt_data")
         self._version_note = cfgmod.check_version()       # "Updated from X to Y" / newer settings / unwritable folder: shown once at the start (gui_state._apply_refresh)
         d = cfg["defaults"]
         pcc, cc = cfg["photocraft"], cfg["comfyui"]
@@ -506,6 +507,8 @@ class App(SettingsMixin, SdxlMixin, RefSlotsMixin, ThemeMixin, PromptMixin, Lora
         self.b_describe = ttk.Button(r, text="Describe", style="Small.TButton", command=self.describe_scene)
         Tooltip(self.b_describe, "The text model describes the surroundings of your picture (not the main subject) and writes "
                                  "it into the prompt. Edit it as you like.")
+        self.b_bbox = ttk.Button(r, text="Edit boxes…", style="Small.TButton", command=self.open_bbox_editor)
+        Tooltip(self.b_bbox, "Draw and describe bounding boxes for a structured JSON prompt (MOSS Image / Ideogram 4.6).")
         # the prompt field starts empty: the function's default fills it (_apply_model_mode); the last session's text is not
         # restored (user 3.11.: after a start every prompt field is on its default)
         # "Sharpen result" removed everywhere (user 17.11.), Fibo Refine's 10 % too
