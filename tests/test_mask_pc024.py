@@ -96,20 +96,35 @@ def main():
         assert res["layers"], v024
         assert pc.docs[0].channels == {} and len(pc.docs) == 1, v024
 
-    # the version: updates.status (0.23.1), else ui.inspect "updates" (0.24), else None
+    # the version: ui.inspect "updates" (0.24), else updates.status (0.23.1), else None. With 0.24 updates.status is never
+    # sent: 0.24.2 shows "unknown command" in its own window for it (window test 7.12., G41)
     p = PhotoCraft.__new__(PhotoCraft)
     p.headless = False
-    p.execute = lambda cmd, params=None: {"currentVersion": "0.23.1"}
-    assert p.version() == "0.23.1"
+    sent = []
 
     def gone(cmd, params=None):
+        sent.append(cmd)
         raise PhotoCraftError("unknown command updates.status")
     p.execute = gone
-    p.call = lambda method, params=None: {"updates": {"currentVersion": "0.24.0-rc.2"}, "session": {}}
-    assert p.version() == "0.24.0-rc.2"
-    p.call = lambda method, params=None: {"session": {}}
+    p.call = lambda method, params=None: {"updates": {"currentVersion": "0.24.2"}, "session": {}}
+    assert p.version() == "0.24.2" and sent == [], sent
+    p.call = lambda method, params=None: {"updates": {}, "session": {}}      # 0.24 without a version: still not asked
+    assert p.version() is None and sent == [], sent
+    p.call = lambda method, params=None: {"session": {}}                      # 0.23.1: no "updates" in ui.inspect
+    p.execute = lambda cmd, params=None: sent.append(cmd) or {"currentVersion": "0.23.1"}
+    assert p.version() == "0.23.1" and sent == ["updates.status"], sent
+    p.execute = gone
     assert p.version() is None
+
+    def no_inspect(method, params=None):
+        raise PhotoCraftError("ui.inspect: unknown method")
+    p.call = no_inspect
+    p.execute = lambda cmd, params=None: {"currentVersion": "0.22.0"}
+    assert p.version() == "0.22.0"
     p.headless = True
+    p.call = lambda method, params=None: (_ for _ in ()).throw(AssertionError("headless asks no ui.inspect"))
+    assert p.version() == "0.22.0"
+    p.execute = gone
     assert p.version() is None
     print("test_mask_pc024: ok")
 

@@ -77,6 +77,13 @@ QUEUE_MODES = ("refine", "upscale", "edit", "txt2img")   # the run modes a Gener
 NO_PICTURE_MODES = ("txt2img",)   # a queued Generate that takes only the canvas size, no picture (nothing stored)
 
 
+def window_fn(req) -> str:
+    """The function of the window a queued request comes from, as far as Generate's queue rule needs it (choice D: only
+    behind the same function): Layout to Image runs as Text to image but is a function of its own (2.12.)."""
+    layout = getattr(req, "box_layout", None)
+    return "layout" if isinstance(layout, dict) and layout.get("boxes") else str(getattr(req, "mode", "") or "")
+
+
 def needs_picture(mode: str, req=None) -> bool:
     """Whether a queued job needs the picture: every mode but Text to image, and Text to image too when Denoise below 1.0
     starts it from the picture (window test 27.11.: a queued run at 0.7 started from a white canvas, "fast weiß")."""
@@ -304,6 +311,7 @@ class Batch:
     kind: str = K_BATCH                        # K_GENERATE: Generate clicked while a run was on (no dry run, no undo point)
     label: str = ""                            # "Refine · Qwen Image 2.1": the queue window's Function and the bar's model
     model: str = ""                            # the model's label ("Qwen Image 2.1")
+    fn: str = ""                               # the window's function when it is not the run mode ("layout"); "" = mode
     created: float = 0.0
     finished: float = 0.0
 
@@ -502,8 +510,11 @@ class QueueRunner:
         """The run modes of the batches and queued Generate clicks that are not over (a job waits or runs, or the batch
         collects its pictures or waits for its dry run): Generate may only queue the same function (user 23.11., choice D)."""
         with self._lock:
-            modes = {j.mode for j in self.store.jobs if j.status in (WAITING, RUNNING)}
-            modes |= {b.mode for b in self.store.batches.values() if b.state in (B_PREPARING, B_CONFIRM)}
+            def fn(b, mode):
+                return (b.fn or b.mode) if b is not None else mode
+            batches = self.store.batches
+            modes = {fn(batches.get(j.batch_id), j.mode) for j in self.store.jobs if j.status in (WAITING, RUNNING)}
+            modes |= {fn(b, b.mode) for b in batches.values() if b.state in (B_PREPARING, B_CONFIRM)}
             return modes
 
     @property
@@ -607,6 +618,7 @@ class QueueRunner:
                       dry_run=bool(spec.dry_run) and not gen, dry_pending=bool(spec.dry_run) and not gen,
                       also_save=bool(spec.also_save_file) and not gen, owner=self.owner, workflow=self._wf_stem(req),
                       kind=K_GENERATE if gen else K_BATCH, label=str(spec.label or ""), model=str(spec.model or ""),
+                      fn=window_fn(req) if window_fn(req) != req.mode else "",
                       created=time.time())
             self.store.batches[bid] = b
             self._requests[bid] = copy_request(req)
@@ -632,7 +644,7 @@ class QueueRunner:
         with self._lock:
             b = Batch(id=bid, mode=req.mode, source=SOURCE_ACTIVE, dry_run=False, dry_pending=False, owner=self.owner,
                       workflow=self._wf_stem(req), kind=K_GENERATE, label=str(spec.label or ""), model=str(spec.model or ""),
-                      created=time.time())
+                      fn=window_fn(req) if window_fn(req) != req.mode else "", created=time.time())
             self.store.batches[bid] = b
             self._requests[bid] = req
             self._settings[bid] = spec.save_settings
@@ -1068,7 +1080,15 @@ class QueueRunner:
             items = [({"kind": SOURCE_ACTIVE, "name": spec.plan["doc"], "index": None, "size": list(spec.plan["size"])},
                       None, "")]
         else:
-            items = self._snapshot_items(b)
+            try:
+                items = self._snapshot_items(b)
+            except Exception:
+                # the picture could not be taken (PhotoCraft): the batch ends here. Left "preparing" it kept busy() True for
+                # good, and the window's Generate row stayed "Add to queue" (window test 1.12., Fehler 4)
+                with self._lock:
+                    b.state = B_CANCELLED
+                    self._check_batch(batch_id, force=True)
+                raise
             if b.kind == K_GENERATE:        # ×n of a queued Generate: n jobs on the same picture (decision 22.11.)
                 items = items[:1] * max(1, int(spec.copies or 1))
         with self._lock:
@@ -1448,9 +1468,10 @@ class QueueRunner:
     def _file_image(req, im: Image.Image, src_size) -> Image.Image:
         """The result as the file gets it: Upscale (and MiniMax at full size) as drawn; Refine and Edit in the picture's
         own size, like the layer Generate places."""
-        if req.mode == "upscale" or (getattr(req, "gen_mp", 0) > 0 and getattr(req, "new_document", False)):
+        from .bridge import opens_new_document
+        if opens_new_document(req):
             return im.convert("RGB")
-        out = im.convert("RGB")
+        out = imaging.edit_result(im) if req.mode == "edit" else im.convert("RGB")
         if tuple(out.size) != tuple(src_size):
             out = out.resize(tuple(src_size), Image.LANCZOS)
         return out
@@ -1515,7 +1536,8 @@ class QueueRunner:
         name, index, size = job.source.get("name", ""), job.source.get("index"), job.source.get("size") or [0, 0]
         before = self._active_name()
         try:
-            new_doc = req.mode == "upscale" or (getattr(req, "gen_mp", 0) > 0 and getattr(req, "new_document", False))
+            from .bridge import opens_new_document
+            new_doc = opens_new_document(req)
             idx = self._find_open(name, index, size)
             if idx is None and not new_doc and self.has_plan(job.batch_id):
                 from .bridge import BridgeError
@@ -1565,7 +1587,7 @@ class QueueRunner:
         """Open a picture in PhotoCraft as a new document (through the exchange folder, the only place PhotoCraft reads)."""
         fname = f"{stem}.png"
         full = Path(self.bridge.exchange) / fname
-        im.convert("RGB").save(full)
+        (im if im.mode == "RGBA" else im.convert("RGB")).save(full)      # RGBA: an Edit result with real transparency
         self.bridge._tmp.append(full)
         self.bridge.pc.connect().open(fname)
 
@@ -1623,14 +1645,15 @@ class QueueRunner:
         status = hist.get("status") or {}
         if status.get("status_str") == "error":
             raise ComfyError("ComfyUI reported an error for this job.")
-        im = comfy.output_images(hist, job.out_node or None)[0].convert("RGB")
+        im = comfy.output_images(hist, job.out_node or None)[0]
+        im = imaging.edit_result(im) if job.mode == "edit" else im.convert("RGB")
         src = None
         if job.input_png and Path(job.input_png).exists():
             with Image.open(job.input_png) as f:
                 f.load()
                 src = imaging.to_rgb(f.copy())
         if src is not None and job.mode in ("upscale", "refine", "edit") and job.detail < 0.999:
-            im = Image.blend(src.resize(im.size, Image.LANCZOS), im, max(0.0, job.detail))
+            im = Image.blend(src.resize(im.size, Image.LANCZOS), im.convert("RGB"), max(0.0, job.detail))
         size = job.source.get("size") or list(im.size)
         if job.mode != "upscale" and tuple(im.size) != tuple(size) and all(size):
             im = im.resize(tuple(size), Image.LANCZOS)

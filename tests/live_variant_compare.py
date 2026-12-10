@@ -127,7 +127,7 @@ def main():
     ap.add_argument("--dry", action="store_true", help="build the graphs only, run nothing")
     ap.add_argument("--only", default="", help="comma-separated keys: " + ",".join(CASES))
     ap.add_argument("--probe", action="store_true", help="B (first-run values) against C (model card values): " + ",".join(PROBE))
-    ap.add_argument("--edit", action="store_true", help="Edit canvas, Qwen and Fibo: our file against the variant")
+    ap.add_argument("--edit", action="store_true", help="Edit image, Qwen and Fibo: our file against the variant")
     ap.add_argument("--images", default="", help="--edit: folder with the test photos")
     ap.add_argument("--pick", default="", help="--edit: comma-separated file name starts (e.g. 01_,06_)")
     ap.add_argument("--moss-nolora", action="store_true", help="MOSS Text to image, DMD2 off: SFT (A) against Base (B), 3 prompts")
@@ -235,7 +235,7 @@ def probe_round(args):
     print(f"\nResults: {out_dir.as_uri()}/index.html")
 
 
-# --edit (user 20.11.: "ein testlauf mit einem canvas edit bei qwen und fibo"): Edit canvas as the window starts it, our file
+# --edit (user 20.11.: "ein testlauf mit einem canvas edit bei qwen und fibo"): Edit image as the window starts it, our file
 # (A) against the variant with its chosen values (B; docs/plan/entscheidungen.md 20.11.: model card values, Fibo 30 steps)
 EDIT_PROMPT = "Make it winter, with snow on the ground and snow falling"
 EDIT = {
@@ -292,7 +292,7 @@ def edit_round(args):
     jobs = []
     for f in files:
         im = Image.open(f).convert("RGB")
-        k = (1024 * 1024 / (im.width * im.height)) ** 0.5          # about 1 MP, a multiple of 16, as Edit canvas sends it
+        k = (1024 * 1024 / (im.width * im.height)) ** 0.5          # about 1 MP, a multiple of 16, as Edit image sends it
         size = (max(16, round(im.width * k / 16) * 16), max(16, round(im.height * k / 16) * 16))
         jobs.append((f.stem, im.resize(size, Image.LANCZOS), size))
     for case in EDIT:
@@ -322,7 +322,7 @@ def edit_round(args):
                 print(f"{case} {stem} {tag}: {times[tag]:.1f} s")
             wf, da, _p, db = EDIT[case]
             rows.append(dict(key=f"{case}-{stem}", label=f"{CASES[case][0]} · {stem}", a=f"{CASES[case][2]} ({da})",
-                             b=f"{CASES[case][3]} ({db})", note=f"Edit canvas, prompt: {EDIT_PROMPT}",
+                             b=f"{CASES[case][3]} ({db})", note=f"Edit image, prompt: {EDIT_PROMPT}",
                              result=times.get("error") or f"time A {times['A']:.0f} s, B {times['B']:.0f} s"))
     (out_dir / "index.html").write_text(page(out_dir, rows), encoding="utf-8")
     print(f"\nResults: {out_dir.as_uri()}/index.html")

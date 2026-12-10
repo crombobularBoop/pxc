@@ -33,6 +33,8 @@ LAYER_MAX_SHARE = 0.5      # a scribble layer covers at most half of the canvas
 LAYER_ONE_COLOUR = 0.9     # ... and at least 90 % of its solid pixels are near its main colour
 LAYER_THIN_PX = 0.004      # ... and it is thin: shrunk by 0.4 % of the shorter canvas side (at least 4 px) ...
 LAYER_THIN_LEFT = 0.5      # ... at most half of it is left
+GRID_PX = 8                # strokes closer than about 3 grid cells are one area: the grid is at least 8 px ...
+GRID_SIDE = 133            # ... and 1/133 of the shorter side (8 px at 1067 px, 17 px at 2309 px; T1 retest p08, 5.12.)
 
 
 @dataclass
@@ -56,17 +58,21 @@ def _pad(x0: int, y0: int, x1: int, y1: int, size: tuple[int, int], pad: float) 
     return imaging.Box(int(x0), int(y0), int(x1 - x0 + 1), int(y1 - y0 + 1))
 
 
-def _largest_area(hit: np.ndarray) -> tuple[int, tuple | None]:
-    """(pixels, (x0, y0, x1, y1)) of the largest connected area of `hit`; connected on a grid 8 times smaller with the
-    lines thickened, so a scribble drawn in several strokes stays one area (as tests/live_sketch.py scribble_box)."""
+def _areas(hit: np.ndarray) -> list[tuple[int, tuple]]:
+    """[(pixels, (x0, y0, x1, y1)), ...] of every connected area of `hit`, largest first; connected on a grid GRID_PX times
+    smaller with the lines thickened, so a scribble drawn in several strokes stays one area (as tests/live_sketch.py
+    scribble_box). The grid grows with the picture (GRID_SIDE), so a gap between two strokes counts the same at 2 MP and
+    at 8 MP (T1 retest p08, 5.12.: two stick figures were one area in 1 MP and two in 8 MP, and only one was redrawn).
+    Only the largest area is the scribble: taking every large area in (tried 5.12.) also took a red garland (p08) and
+    an orange table (p02) of the photos."""
     if hit.sum() < 1:
-        return 0, None
+        return []
     H, W = hit.shape
-    k = 8
+    k = max(GRID_PX, round(min(W, H) / GRID_SIDE))
     small = Image.fromarray((hit * 255).astype("uint8")).resize((max(1, W // k), max(1, H // k)), Image.BOX)
     grid = np.asarray(small.point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(7))) > 0
     seen = np.zeros_like(grid, dtype=bool)
-    best = (0, None)
+    out = []
     for y0, x0 in zip(*np.nonzero(grid)):
         if seen[y0, x0]:
             continue
@@ -83,10 +89,16 @@ def _largest_area(hit: np.ndarray) -> tuple[int, tuple | None]:
         cx0, cx1 = min(c[1] for c in comp) * k, (max(c[1] for c in comp) + 1) * k
         part = hit[cy0:cy1, cx0:cx1]
         n = int(part.sum())
-        if n > best[0]:
+        if n:
             ys, xs = np.nonzero(part)
-            best = (n, (int(xs.min() + cx0), int(ys.min() + cy0), int(xs.max() + cx0), int(ys.max() + cy0)))
-    return best
+            out.append((n, (int(xs.min() + cx0), int(ys.min() + cy0), int(xs.max() + cx0), int(ys.max() + cy0))))
+    return sorted(out, key=lambda a: -a[0])
+
+
+def _largest_area(hit: np.ndarray) -> tuple[int, tuple | None]:
+    """(pixels, (x0, y0, x1, y1)) of the largest connected area of `hit`."""
+    areas = _areas(hit)
+    return areas[0] if areas else (0, None)
 
 
 def colour_area(im: Image.Image, colour) -> tuple[int, imaging.Box | None]:
@@ -239,22 +251,7 @@ def _areas_touching(hit: np.ndarray, box: tuple[int, int, int, int], k: int = 4)
     return np.asarray(Image.fromarray((keep * 255).astype("uint8")).resize((W, H), Image.NEAREST)) > 0
 
 
-def _grow_square(a: np.ndarray, size: int) -> np.ndarray:
-    """`a` (bool) grown by a size x size square: the same as PIL's MaxFilter(size), but in two passes of shifted maxima
-    (MaxFilter(31) took 12 s on a 9 MP crop and 30 s on a 20 MP canvas; the plugin seemed to hang, user 15.11.)."""
-    r = size // 2
-    out = a.copy()
-    for axis in (1, 0):
-        src, out = out, out.copy()
-        n = src.shape[axis]
-        for d in range(1, min(r, n - 1) + 1):
-            if axis == 1:
-                out[:, d:] |= src[:, :-d]
-                out[:, :-d] |= src[:, d:]
-            else:
-                out[d:, :] |= src[:-d, :]
-                out[:-d, :] |= src[d:, :]
-    return out
+_grow_square = imaging.grow_square      # moved to imaging (user 8.12.: tone_offset and outside_drift use it too)
 
 
 def whole_canvas_fade(hard: Image.Image, radius: int) -> Image.Image:

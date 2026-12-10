@@ -83,6 +83,13 @@ def main():
         app3._watching = False
         app3.events = queue.Queue()
         app3.root.after = lambda *a, **k: None
+        # during a run it asks nothing (user 10.12.: /system_stats can deadlock Qwen on 8 GB, ComfyUI issue #17435)
+        app3._running = True
+        app3._watch_comfy()
+        import time
+        time.sleep(0.3)
+        assert seen == [] and app3.events.empty() and not app3._watching, seen
+        app3._running = False
         app3._watch_comfy()
         got = app3.events.get(timeout=3)
     finally:

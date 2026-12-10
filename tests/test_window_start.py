@@ -148,13 +148,19 @@ def test_lift_settings_above_plugin():
     a = api([10, 5])
     a.state_of = lambda h: (False, False)                     # hidden: not touched
     assert winlink.lift_owned_above(5, 10, api=a) == "" and not a.calls
+    # two small windows (5 the queue, 6 the Cut out window) under PhotoCraft: both go right above the plugin (F5 28.11.)
+    a = api([30, 10, 20, 5, 6, 40])
+    a.owner_of = lambda h: {5: 10, 6: 10, 10: 20}.get(h, 0)
+    winlink.lift_owned_above(5, 10, api=a)
+    winlink.lift_owned_above(6, 10, api=a)
+    assert a.order == [30, 5, 6, 10, 20, 40], a.order
     print("ok lift settings above plugin")
 
 
 def test_hidden_until_placed():
     wl = gui.winlink
-    saved = (wl.available, wl.link, wl.owner_present, wl.owner_rect, wl.window_state, wl.lift_above_owner)
-    lifts = []
+    saved = (wl.available, wl.link, wl.owner_present, wl.owner_rect, wl.window_state, wl.lift_above_owner, wl.lift_owned_above)
+    lifts, owned = [], []
     found = {"v": False}
     try:
         wl.available = lambda: True
@@ -163,6 +169,7 @@ def test_hidden_until_placed():
         wl.owner_rect = lambda api=None: (0, 0, 1600, 900)
         wl.window_state = lambda root, api=None: "state"
         wl.lift_above_owner = lambda root, api=None: lifts.append(1) or "lifted above PhotoCraft"
+        wl.lift_owned_above = lambda win, root, api=None: owned.append(win) or ""
         alpha, scheduled = [], []
         orig = gui.tk.Tk
 
@@ -197,6 +204,19 @@ def test_hidden_until_placed():
         text = log.read_text(encoding="utf-8")
         assert "linked to PhotoCraft" in text and "moved to 16," in text and "shown (placed at PhotoCraft)" in text, text
         assert len(lifts) == 2 and "lifted above PhotoCraft" in text          # every linked watchdog round checks it
+        # the gear window and every open small window are lifted above the plugin too (F5 28.11.: the queue stayed
+        # behind PhotoCraft); a closed one is skipped
+
+        class Win:
+            def __init__(self, alive=True):
+                self.alive = alive
+
+            def winfo_exists(self):
+                return self.alive
+        app._settings_win, app._queue_win, app._pick_win, app._layout_win = Win(), Win(), Win(), Win(False)
+        owned.clear()
+        app._try_link()
+        assert owned == [app._settings_win, app._queue_win, app._pick_win], owned
         app._start_log_tick()
         assert text.splitlines()[-1] != "state" and "state" in log.read_text(encoding="utf-8").splitlines()[-1]
 
@@ -213,11 +233,34 @@ def test_hidden_until_placed():
         app._hide_until_placed()
         assert alpha == [1.0] and app._revealed                              # shown at once
     finally:
-        wl.available, wl.link, wl.owner_present, wl.owner_rect, wl.window_state, wl.lift_above_owner = saved
+        wl.available, wl.link, wl.owner_present, wl.owner_rect, wl.window_state, wl.lift_above_owner, wl.lift_owned_above = saved
     print("ok hidden until placed")
 
 
+def test_crash_log():
+    """A hard crash (abort in Tk, 2.12.) leaves the Python stack in crash.log: faulthandler is on and writes there."""
+    import faulthandler
+    path = Path(tempfile.mkdtemp()) / "x" / "crash.log"
+    try:
+        assert gui.crash_log(path) == path
+        assert faulthandler.is_enabled()
+        assert gui.crash_log(path) == path            # a second start in the same file appends
+        faulthandler.dump_traceback(file=gui._CRASH_FILE)
+        gui._CRASH_FILE.flush()
+        text = path.read_text(encoding="utf-8")
+        assert text.count("=== start") == 2 and "test_crash_log" in text, text
+        path.write_text("x" * 200_001, encoding="utf-8")
+        gui.crash_log(path)                           # too big: starts again
+        assert path.read_text(encoding="utf-8").startswith("=== start")
+    finally:
+        faulthandler.disable()
+        gui._CRASH_FILE.close()
+        gui._CRASH_FILE = None
+    print("ok crash log")
+
+
 def main():
+    test_crash_log()
     test_startlog()
     test_window_state()
     test_lift_above_owner()

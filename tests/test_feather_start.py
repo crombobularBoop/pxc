@@ -28,7 +28,7 @@ def start(model, mode, workflow, **extra):
 def main():
     assert start("fibo", "inpaint", "fibo2-edit.json").v_feather.get() == 10.0
     assert start("qwen", "inpaint", "qwen-image-21-edit.json").v_feather.get() == 4.0
-    assert start("qwen", "remove", "qwen-image-21-edit.json").v_feather.get() == 10.0
+    assert start("qwen", "remove", "qwen-image-21-edit.json").v_feather.get() == 8.0    # the edge outside (kanten-1B, 8.12.)
     # a function without a value of its own starts at 2 %, as after Reset; an old state with a feather does not win
     assert start("qwen", "txt2img", "qwen-image-21-t2i.json").v_feather.get() == 2.0
     assert start("fibo", "inpaint", "fibo2-edit.json", feather_pct=3.0).v_feather.get() == 10.0

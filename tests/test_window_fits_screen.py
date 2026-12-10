@@ -142,7 +142,7 @@ def main():
     settle(app)
     for model, mode, wanted in (("qwen", "inpaint", True), ("qwen", "upscale", False), ("qwen", "refine", False),
                                 ("fibo", "refine", False), ("flux3", "txt2img", True), ("flux3", "edit", False),
-                                ("flux3", "inpaint", False), ("flux3", "remove", False), ("qwen", "edit", True)):   # Flux 3: no row (1a, 13.11.)
+                                ("flux3", "inpaint", True), ("flux3", "remove", False), ("qwen", "edit", True)):   # Flux 3: no row (1a, 13.11.), Fill again to test (8.12.)
         app.v_model.set(model)
         app.v_mode.set(mode)
         app._on_model()
@@ -157,16 +157,26 @@ def main():
             # Text to image: no switch, a plain "Use canvas size up to" label; the others keep the "Original size, up to" switch
             assert bool(app.cb_native.winfo_manager()) is (mode != "txt2img"), (model, mode)
             assert bool(app.lbl_canvas.winfo_manager()) is (mode == "txt2img"), (model, mode)
-            assert str(app.cb_native.cget("text")) == "Send canvas in original size, up to"
+            assert str(app.cb_native.cget("text")) == ("Send selection in original size, up to" if mode in ("inpaint", "remove")
+                                                       else "Send canvas in original size, up to"), (model, mode)   # user 8.12.
+            # Qwen below 20 GB (and memory unknown, as here): 4 MP outside Text to image (user 8.12. late, choice C)
+            top = "4" if model == "qwen" and mode not in ("txt2img", "layout") else "8"
+            assert str(app.w_native_mp.cget("to")) in (top + ".0", top), (model, mode, app.w_native_mp.cget("to"))
+            # Text to image ends with the experimental note; the switch tips start with the warning (user 8.12. late)
+            assert all(("More than 4 MP is experimental" in t.text) == (mode == "txt2img") for t in app.tt_native), (model, mode)
+            if mode != "txt2img":
+                assert all(t.text.startswith("WARNING: This may need more time and VRAM") for t in app.tt_native), (model, mode)
+                assert all(("your selection and the context area" in t.text) == (mode in ("inpaint", "remove")) for t in app.tt_native), (model, mode)
             assert str(app.lbl_canvas.cget("text")) == "Use canvas size up to"
             # font like the other Advanced settings (Muted, 9 pt), and the box only as wide as "x.x" (user 6.11.)
             assert str(app.cb_native.cget("style")) == "Muted.TCheckbutton" and str(app.lbl_canvas.cget("style")) == "Muted.TLabel"
             assert int(app.w_native_mp.cget("width")) == 3
-            # "Custom LoRAs" (no colon) is the last block of the Advanced settings (user 6.11.), only the row "Save settings" /
-            # "Load defaults" comes after it (user 25.11.)
-            last = int(app.f_xl.grid_info()["row"])
-            assert int(app.f_page_btns.grid_info()["row"]) == last + 1
-            assert all(int(w.grid_info()["row"]) < last for w in app.adv_body.grid_slaves() if w not in (app.f_xl, app.f_page_btns))
+            # "Custom LoRAs" is its own fold-out directly above the Advanced settings (user 3.12.; until then their last block);
+            # "Save settings" / "Load defaults" is the last row of the Advanced settings (user 25.11.)
+            last = int(app.f_page_btns.grid_info()["row"])
+            assert all(int(w.grid_info()["row"]) < last for w in app.adv_body.grid_slaves() if w is not app.f_page_btns)
+            sl = app.f_adv.master.pack_slaves()
+            assert sl.index(app.f_lora) + 1 == sl.index(app.f_adv) and app.f_xl.master is app.f_lora
             assert all(t.text.startswith("The picture is made in the size of your canvas") == (mode == "txt2img") for t in app.tt_native), (model, mode)
     # "Send reference images in original size, up to N MP" (Multi Image Edit): off at every start (user 13.11.), 2 MP for all models, the MP box follows the tick
     for model in ("flux3", "flux2", "qwen", "fibo"):

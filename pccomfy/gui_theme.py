@@ -8,7 +8,7 @@ from .gui_common import *  # noqa: F401,F403
 from .gui_common import __all__ as _ALL  # noqa: F401
 from PIL import Image
 
-from . import config as cfgmod, hostos, icons, spacing, uiscale
+from . import config as cfgmod, hostos, icons, spacing, textkeys, uiscale
 from .popmenu import PopMenu
 
 ICON_PX = 20       # the window's button icons (vector, icons.py) before the display scaling; the slot icons have their own (19, refslots.py)
@@ -36,6 +36,7 @@ SPIN_ARROW = "#ffffff"     # the spin box arrows: full white (user 12.11.), blue
 SPIN_GAP = 3       # px between the up and the down chevron (user 30.10.: 2 to 3)
 CHECK_PX = 14.4    # the checkbox square: 90 % of PhotoCraft's 16 (measured from docs/design/photocraft-checkbox.png at 150 %; user 8.11.): 14 px at 100 %, 22 at 150 %
 CHECK_GAP = 6      # room between the checkbox and its text
+CHECK_GAP_TIGHT = 2   # "Reroll every run": 4 px closer to its text (user 9.12.)
 
 
 def stack_height(root) -> int:
@@ -108,8 +109,10 @@ class ThemeMixin:
             except Exception:
                 pass
         self.root.bind("<Button-1>", _click_away, add="+")
-        self.root.bind_class("TLabel", "<Button-3>", self._copy_menu, add="+")        # every text and link: right-click copies it (user 3.11.)
-        self.root.bind_class("TButton", "<Button-3>", self._copy_menu, add="+")       # a link symbol copies its address
+        hostos.bind_right_click(self.root, self._copy_menu, add="+", cls="TLabel")        # every text and link: right-click copies it (user 3.11.)
+        hostos.bind_right_click(self.root, self._copy_menu, add="+", cls="TButton")       # a link symbol copies its address
+        # Ctrl+letter by the key on every keyboard layout, and Cut / Copy / Paste / Select all on a right-click in a field (user 2.12.)
+        textkeys.install(self.root, lambda master: PopMenu(master, scale=getattr(self, "ui", 1.0)))
         s.configure("Muted.TLabel", foreground=MUTED, font=font(9))
         s.configure("Muted.TCheckbutton", foreground=MUTED, font=font(9))      # "Original size, up to": like the labels of the other Advanced settings
         # the rows of the settings window (ui_settings.py): a bold model line, green / red / orange marks, grey details
@@ -174,6 +177,12 @@ class ThemeMixin:
         s.configure("Link.TButton", background=BG, foreground=MUTED, padding=(0, 2), borderwidth=0, relief="flat", font=font(9),
                     width=0)   # Body size, grey (the one grey), white when hovered; as wide as its text: clam's minimum width would centre "Advanced" and push it right
         s.map("Link.TButton", foreground=[("active", FG)], background=[("active", BG)])
+        # the icons of a LoRA row (G42, user 8.12.: "abstand zwischen loras verringern, das ist zu groß"): no padding and no
+        # focus ring around the picture, so the row is barely higher than its name field
+        s.configure("LoraIcon.TButton", background=BG, foreground=MUTED, padding=0, borderwidth=0, relief="flat", width=0)
+        s.map("LoraIcon.TButton", foreground=[("active", FG)], background=[("active", BG)])
+        s.layout("LoraIcon.TButton", [("Button.border", {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
         # "Advanced settings" (closed row): without the 2 px above and below, 20 % less room around its text (user 12.11.,
         # the first try only trimmed the outer gaps, which was not visible)
         s.configure("Adv.Link.TButton", padding=(0, 0))
@@ -256,7 +265,10 @@ class ThemeMixin:
             pass
         s.layout("Thin.Horizontal.TProgressbar", [("Thin.Progressbar.trough", {"sticky": "nswe", "children": [
             ("Thin.Progressbar.pbar", {"side": "left", "sticky": "ns"})]})])
-        s.configure("Thin.Horizontal.TProgressbar", background=ACCENT, arrowsize=THIN_BAR_ARROW, thickness=THIN_BAR_ARROW + 4,
+        # macOS: the bar follows the interface scale like everything else (user 8.12.: at 80 % it looked too high, measured:
+        # 11 px at 100 % and at 80 %); Windows and Linux keep their fixed 9 px
+        bar = (lambda n: max(1, self._px(n))) if hostos.IS_MAC else (lambda n: n)
+        s.configure("Thin.Horizontal.TProgressbar", background=ACCENT, arrowsize=bar(THIN_BAR_ARROW), thickness=bar(THIN_BAR_ARROW + 4),
                     troughcolor=PANEL, troughrelief="flat", pbarrelief="flat", borderwidth=0)
         s.configure("Grip.TFrame", background="#454545")
         s.configure("Hint.TLabel", foreground=ACCENT_TEXT)
@@ -287,11 +299,50 @@ class ThemeMixin:
         s.map("Value.TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],
               foreground=[("disabled", DISABLED)], fieldbackground=[("disabled", BG)])
         s.map("TButton", foreground=[("disabled", DISABLED)])
+        # a greyed-out plain field keeps the field colour: on macOS clam painted it with the light disabled grey of "." and
+        # the hint label inside (PANEL) looked like a dark patch (Layout to Image without a chosen box, user 8.12. evening);
+        # Windows and Linux already showed PANEL there; only on the Mac, so clam's own readonly map stays on Windows and Linux
+        # (review of the Mac port 9.12.)
+        if hostos.IS_MAC:
+            s.map("TEntry", background=[("disabled", PANEL), ("readonly", "#dcdad5")], fieldbackground=[("disabled", PANEL)])
         self.root.option_add("*TCombobox*Listbox.background", FIELD_BG)     # the open list in the same colour (user 28.11.)
         self.root.option_add("*TCombobox*Listbox.foreground", FG)
+        if hostos.IS_MAC:       # Mac VM 8.12.: a hand over the drop-downs; the plain arrow as on Windows
+            self.root.option_add("*TCombobox.cursor", "arrow")
+            # the open list of every drop-down is our square PopMenu, not the round macOS one (user 9.12.)
+            from .popmenu import combobox_menus
+            combobox_menus(self.root, scale=lambda: getattr(self, "ui", 1.0))
         self._spin_arrows(s)
         self._checkbox_look(s)
         self._flat_tabs(s)
+        if hostos.IS_MAC:
+            self._mac_corners(s)
+
+    MAC_CORNER_STYLES = ("TButton", "LoraIcon.TButton", "TEntry", "TSpinbox", "TCombobox")
+    MAC_CORNER_PX = 256     # side of the corner image: its see-through middle is tiled in steps of 254 px, not 1 px
+
+    def _mac_corners(self, s):
+        """macOS: the clam theme leaves the corner pixel of every frame undrawn (a softly rounded look); on Windows the grey
+        behind it shows there, Aqua Tk paints nothing and it stayed black or white (user 8.12.: "kleine schwarze kreuze" at
+        the corners of the function and model chips and of the LoRA strength boxes). An image under each layout puts the
+        background grey into exactly those four pixels; the rest of it is see-through (measured in the Mac VM).
+        ttk tiles the image's middle and edges over the widget: a 3x3 image drew one 1-pixel tile per pixel of every
+        button and field (PxC started and opened Layout slower, user 8.12. evening); a MAC_CORNER_PX image needs a few."""
+        try:
+            n = self.MAC_CORNER_PX
+            img = self._mac_corner_img = tk.PhotoImage(master=self.root, width=n, height=n)
+            for x, y in ((0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)):
+                img.put(BG, to=(x, y, x + 1, y + 1))
+            if "Mac.corners" not in s.element_names():
+                # width/height 2: an image element asks for its image's size, so without them every button and field
+                # was at least 256 x 256 px (PxC opened distorted on the Mac, user 8.12. evening)
+                s.element_create("Mac.corners", "image", img, border=1, padding=0, sticky="nswe", width=2, height=2)
+            for name in self.MAC_CORNER_STYLES:
+                lay = s.layout(name)
+                if lay and lay[0][0] != "Mac.corners":
+                    s.layout(name, [("Mac.corners", {"sticky": "nswe", "children": lay})])
+        except tk.TclError:
+            pass
 
     def _checkbox_look(self, s):
         """Every checkbox in PhotoCraft's look (docs/design/photocraft-checkbox.png): a rounded square with a light grey
@@ -302,20 +353,23 @@ class ThemeMixin:
             looks = {"off": ("#454545", "#a0a0a0", None), "off-hover": ("#454545", FG, None),
                      "on": (ACCENT, ACCENT, "#ffffff"), "off-grey": (BG, "#6e6e6e", None),
                      "on-grey": ("#5a6678", "#5a6678", "#a8a8a8")}
-            imgs = {}
-            for k, v in looks.items():      # the gap to the text is part of the picture (an image element ignores padding)
-                wide = Image.new("RGBA", (px + self._px(CHECK_GAP), px), (0, 0, 0, 0))
-                wide.paste(icons.checkbox(*v, px), (0, 0))
-                imgs[k] = icons.photo(self.root, None, "", px, image=wide)
-            self._check_imgs = imgs         # Tk drops an image Python no longer holds
-            if "PC.Checkbutton.indicator" not in s.element_names():
-                s.element_create("PC.Checkbutton.indicator", "image", imgs["off"],
-                                 ("disabled", "selected", imgs["on-grey"]), ("disabled", imgs["off-grey"]),
-                                 ("selected", imgs["on"]), ("active", imgs["off-hover"]), sticky="")
-            s.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
-                ("PC.Checkbutton.indicator", {"side": "left", "sticky": ""}),
-                ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
-                    ("Checkbutton.label", {"sticky": "nswe"})]})]})])
+            self._check_imgs = {}           # Tk drops an image Python no longer holds
+            for prefix, gap in (("", CHECK_GAP), ("Tight.", CHECK_GAP_TIGHT)):
+                imgs = {}
+                for k, v in looks.items():      # the gap to the text is part of the picture (an image element ignores padding)
+                    wide = Image.new("RGBA", (px + self._px(gap), px), (0, 0, 0, 0))
+                    wide.paste(icons.checkbox(*v, px), (0, 0))
+                    imgs[k] = icons.photo(self.root, None, "", px, image=wide)
+                self._check_imgs[prefix] = imgs
+                el = f"PC.{prefix}Checkbutton.indicator"
+                if el not in s.element_names():
+                    s.element_create(el, "image", imgs["off"],
+                                     ("disabled", "selected", imgs["on-grey"]), ("disabled", imgs["off-grey"]),
+                                     ("selected", imgs["on"]), ("active", imgs["off-hover"]), sticky="")
+                s.layout(f"{prefix}TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+                    (el, {"side": "left", "sticky": ""}),
+                    ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
+                        ("Checkbutton.label", {"sticky": "nswe"})]})]})])
         except Exception:
             pass
 
@@ -506,8 +560,9 @@ class ThemeMixin:
 
     def _apply_linux_scale(self) -> None:
         """Sets Tk's scaling; fonts (in points) and ``self.ui`` follow. Linux (uiscale.py): Tk often reports 96 dpi on a scaled
-        display, so the first source that names a scale is used. Windows follows its display by itself: only the user's own
-        choice (PCCOMFY_SCALE, Other settings > Interface scale) is applied, relative to the display's scale (100 % = as
+        display, so the first source that names a scale is used. macOS (M2): Tk starts at 72 dpi in points, which made the
+        window three quarters of the Windows size; it is set to 96 dpi times the user's choice, fonts in pixels. Windows
+        follows its display by itself: only the user's own choice (PCCOMFY_SCALE, Other settings > Interface scale) is applied, relative to the display's scale (100 % = as
         Windows says, 120 % = a fifth bigger), "Auto" changes nothing. Nothing found: Tk's own
         value stays. ``self._own_scale`` is that choice (it may be below 100 %)."""
         own = uiscale.pick_scale(os.environ.get("PCCOMFY_SCALE"), cfgmod.get_setting("ui_scale"))
@@ -516,13 +571,15 @@ class ThemeMixin:
             dpi = float(self.root.winfo_fpixels("1i"))
             if hostos.IS_LINUX:
                 scale = uiscale.detect(os.environ, self.cfg, self.pc, dpi, cfgmod.get_setting("ui_scale"))
+            elif hostos.IS_MAC:
+                scale = own or 1.0       # macOS: Tk counts in points (72 per inch, Retina doubles them itself), so 100 % = Windows' 96 dpi
             else:
                 scale = own * dpi / 96 if own else None      # relative to Windows' own display scale: 120 % = 20 % bigger than Auto
             if scale:
                 start = float(self.root.tk.call("tk", "scaling"))
                 self.root.tk.call("tk", "scaling", uiscale.tk_scaling(scale))
                 now = float(self.root.tk.call("tk", "scaling"))
-                set_font_scaling(now if hostos.IS_LINUX and abs(now / start - 1.0) > 0.01 else 0.0)      # Linux: the fonts follow the scale (gui_common.set_font_scaling)
+                set_font_scaling(uiscale.font_px_per_pt(now, start, scale, hostos.IS_LINUX, hostos.IS_MAC))      # Linux, macOS: the fonts follow the scale (gui_common.set_font_scaling)
         except Exception:
             pass
 

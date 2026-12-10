@@ -21,7 +21,7 @@ def main():
             assert (t.ROOT / "workflows" / w).exists(), (m.key, w)
         for mode in m.modes:
             assert mode in dict(gui.MODE_LABELS), (m.key, mode)
-    assert [m.label for m in models.MODELS] == ["Flux 3 Klein Edit", "Flux 2 Klein Edit", "Qwen Image 2.1", "Fibo 2.0 Edit Turbo", "Krea 2 Turbo", "MOSS Image", "MiniMax H3 Image"]
+    assert [m.label for m in models.ALL_MODELS] == ["Flux 3 Klein Edit", "Flux 2 Klein Edit", "Qwen Image 2.1", "Fibo 2.0 Edit Turbo", "Krea 2 Turbo", "MOSS Image", "MiniMax H3 Image", "Ming Image 0.2 Design", "Z-Image", "Ideogram 4", "Ideogram 4.6", "Your models"]
 
     app = gui.App(cfgmod.load())
     wfdir = Path(app.workflows_dir)
@@ -41,7 +41,7 @@ def main():
     app._on_model()
     assert app.v_workflow.get() == "qwen-image-21-edit.json" and app.v_res.get() == 1024 and app.v_turbo.get() is False    # Qwen: Turbo off by default (27.10.)
     assert app.rb_modes["edit"]["state"] == "normal" and app.rb_modes["upscale"]["state"] == "normal"     # functions: never grey
-    assert [k for k, rb in app.rb_tabs.items() if not rb.dim] == ["flux3", "flux2", "qwen", "fibo"]          # models that can fill (Flux 2 since 10.11., Flux 3 since 11.11.)
+    assert [k for k, rb in app.rb_tabs.items() if not rb.dim] == ["flux3", "flux2", "qwen", "fibo", "ideogram46"]          # models that can fill (Flux 2 since 10.11., Flux 3 since 11.11., Ideogram 4.6 since 9.12.)
     assert all(rb["state"] == "normal" for rb in app.rb_tabs.values())       # the others grey but clickable (user 20.11., A)
     # a grey function: the chosen model (Qwen) cannot do Text to image? it can; MOSS cannot Fill: grey in the function list
     assert not app._fn_dim("inpaint") and not app._fn_dim("edit")
@@ -68,7 +68,7 @@ def main():
     app.v_mode.set("inpaint"); app._on_mode()
 
     # the modes follow each other in the order text, edit, fill, remove, expand, reference, upscale, refine
-    assert [k for k, _ in gui.MODE_LABELS] == ["txt2img", "outpaint", "inpaint", "remove", "edit", "multi_edit", "sketch", "scribble", "refine", "upscale", "img2img"]   # Refine below Edit (22.11.)
+    assert [k for k, _ in gui.MODE_LABELS] == ["txt2img", "layout", "outpaint", "inpaint", "remove", "edit", "multi_edit", "sketch", "scribble", "refine", "upscale", "img2img"]   # Refine below Edit (22.11.)
 
     # MOSS: text to image, Generative fill, Expand (a test); the DMD2 LoRA is its own LoRA, Lenovo and SLG are switches
     app.v_model.set("moss")
@@ -78,7 +78,7 @@ def main():
     assert app.v_enhance.get() is False and "Qwen 3.5 9B" in app.tt_enhance.text      # which text model writes the prompt (starts off)
     assert app.cb_enhance["text"] == "Enhance my Prompt with LLM" and "Qwen 3.5 9B" in app.tt_enhance.text   # name only in the tooltip
     assert app.v_turbo.get() is False and app.cb_turbo["text"] == "Turbo LoRA" and app.v_lora_str.get() == 1.0   # DMD2 starts off (user 29.10.)
-    assert list(models.MOSS.modes) == ["txt2img"]                                                       # Fill off (not good enough), Expand parked 29.10.
+    assert list(models.MOSS.modes) == ["txt2img", "layout"]                                                       # Fill off (not good enough), Expand parked 29.10.
     assert [c["text"] for c in app.stage_cbs][:2] == ["UltraReal LoRA", "Skip-layer guidance (SLG)"]
     assert app.v_stage.get() and not app.v_stage2.get()      # Lenovo on, SLG off (user 29.10.)
     r = app._request()
@@ -113,7 +113,7 @@ def main():
     app.v_model.set("flux2")
     app._on_model()
     assert app.v_res.get() == 1024
-    assert len(app.rb_tabs) == 7 and app.f_tabs is not None      # + MiniMax H3 Image (PLAN 2.0b)
+    assert len(app.rb_tabs) == 11 and app.f_tabs is not None     # Ming hidden for 1.3.0 (8.12.); + Ideogram 4.6 (9.12.); + MiniMax H3 Image (PLAN 2.0b), + Ming, + Ideogram 4 (30.11.), + SDXL, + Z-Image Turbo (3.12.); Anima in Your models (CM5)
 
     # Flux 3: upscale brings its workflow, 1.5 and the placeholder; edit takes the placeholder away again
     app.v_model.set("flux3")
@@ -124,7 +124,7 @@ def main():
     assert app._hint_text == ""                                                         # no tip since 12.11. (P8)
     app.v_mode.set("edit")
     app._on_mode()
-    assert app._hint_text == models.EDIT_TIP    # the tip under the prompt in Edit Canvas, the same for every model (user 3.11.)
+    assert app._hint_text == models.EDIT_TIP    # the tip under the prompt in Edit Image, the same for every model (user 3.11.)
     assert app.v_workflow.get() == "flux3-klein-edit.json" and app.t_prompt.get("1.0", "end").strip() == ""
     app.t_prompt.insert("1.0", "make it night")
     app.v_mode.set("upscale")
@@ -145,7 +145,7 @@ def main():
     app.v_mode.set("inpaint")
     app._on_model()
     assert app.v_mode.get() == "inpaint" and app.v_workflow.get() == "flux2-klein-edit.json"     # Flux 2 Fill (user 10.11.)
-    assert app._hint_text == models.FILL_TIP
+    assert app._hint_text == ""      # G35: Fill and Remove have no tip line, the placeholder is the tip
 
     # Fibo: one workflow with the LLM checkbox; its state stays while the mode changes; the tab follows a loaded workflow
     app.v_model.set("fibo")
@@ -199,14 +199,14 @@ def main():
     assert app._loras() == []
     app._set_loras([["qwen\\style_a.safetensors", 0.6]])
 
-    # text to image for Qwen, Expand for Flux 2 and Flux 3, not for Krea 2 (off 29.10.); Fibo Remove starts with a soft mask and 10 % feather
+    # text to image for Qwen, Expand for Flux 2 and Flux 3, not for Krea 2 (off 29.10.); Fibo Remove starts with a soft mask and 4 % feather (7.12.)
     for key, mode in (("qwen", "txt2img"), ("flux2", "outpaint"), ("flux3", "outpaint")):
         assert mode in models.BY_KEY[key].modes, (key, mode)
     assert "outpaint" not in models.BY_KEY["krea2"].modes
     app.v_model.set("fibo")
     app.v_mode.set("remove")
     app._on_model()
-    assert app.v_lmask.get() == gui.LAYER_MASKS["soft"] and app.v_feather.get() == 10.0
+    assert app.v_lmask.get() == gui.LAYER_MASKS["soft"] and app.v_feather.get() == 8.0      # Remove 8 % outside (kanten-1B, 8.12.)
     assert gui.LAYER_MASKS["soft"] == "soft"
     # Flux 2 refine: one prompt, Neutral (user 24.11.), no buttons to choose; upscale starts at 1.5
     app.v_model.set("flux2")
@@ -224,14 +224,14 @@ def main():
     assert app.t_prompt["highlightbackground"] != gui.ACCENT      # no blue frame with a tip any more (user 20.11.)
     app.v_mode.set("edit")
     app._on_model()
-    assert app._hint_text.startswith(models.EDIT_TIP)   # Edit Canvas: the tip under the prompt, also orange
+    assert app._hint_text.startswith(models.EDIT_TIP)   # Edit Image: the tip under the prompt, also orange
     app.v_mode.set("txt2img")
     app._on_model()
     assert app._hint_text == models.T2I_TIP             # Text to image: says that a new image is added, also orange
     app.v_model.set("qwen")
     app.v_mode.set("inpaint")
     app._on_model()
-    assert app._hint_text == models.FILL_TIP + " " + models.QWEN_SMALL and app.t_prompt["highlightbackground"] != gui.ACCENT   # no blue frame (20.11.); Fill: the tip under the prompt (28.10.)
+    assert app._hint_text == "" and app.t_prompt["highlightbackground"] != gui.ACCENT   # no blue frame (20.11.); Fill: the tip under the prompt (28.10.)
     app.v_model.set("flux2")
     app.v_mode.set("txt2img")
     app._on_model()
@@ -239,7 +239,7 @@ def main():
     assert gui.PROMPT_LINES == 5
     mm = models.BY_KEY
     assert mm["qwen"].modes["txt2img"].workflow == "qwen-image-21-t2i.json" and mm["qwen"].modes["txt2img"].settings["enhance"] is False and mm["qwen"].modes["txt2img"].settings["turbo"] is False
-    assert mm["qwen"].modes["remove"].settings["feather_pct"] == 10.0 and mm["fibo"].modes["inpaint"].settings["feather_pct"] == 10.0
+    assert mm["qwen"].modes["remove"].settings["feather_pct"] == 8.0 and mm["fibo"].modes["inpaint"].settings["feather_pct"] == 10.0
     assert mm["fibo"].modes["inpaint"].settings["layer_mask"] == "soft" == mm["qwen"].modes["inpaint"].settings["layer_mask"]   # soft edge outside the selection (28.10.)
     assert mm["flux3"].modes["txt2img"].settings["enhance"] is False
     # "auto" left the menu (28.10.): no mode uses it, and Expand keeps exactly what "auto" gave it before
@@ -257,9 +257,7 @@ def main():
     assert models.BY_KEY["fibo"].modes["outpaint"].settings["context"] == 1.0          # user 4.11.
     assert models.BY_KEY["flux3"].modes["outpaint"].settings["context"] == 1.0
     assert models.BY_KEY["qwen"].modes["outpaint"].settings["context"] == 0.4
-    assert mm["fibo"].modes["inpaint"].prompt_tip == models.FILL_TIP   # the user's wording
-    assert mm["qwen"].modes["inpaint"].prompt_tip == models.FILL_TIP + " Small selections don't work well with Qwen."   # user 30.10.
-    assert models.FILL_TIP == "Draw a selection and prompt e.g. “add a red flower”."   # user 3.11., second sentence dropped 17.11.
+    assert mm["fibo"].modes["inpaint"].prompt_tip == mm["qwen"].modes["inpaint"].prompt_tip == ""   # G35 (user 7.12.): the placeholder is the tip
     assert mm["flux2"].modes["refine"].prompts == () and mm["flux2"].modes["refine"].prompt_hint == models.RELIGHT_NEUTRAL
     assert mm["flux3"].modes["upscale"].prompts == () and mm["flux2"].modes["upscale"].prompts == ()   # Flux 3: the workflow's own prompt only
     # the prompt a refine starts with is the one the workflow sends by default
@@ -276,16 +274,14 @@ def main():
     assert {m.modes["refine"].prompt_tip for m in models.MODELS if "refine" in m.modes} == {models.REFINE_TIP}
     assert not hasattr(models, "DESCRIBE_TIP")          # dropped 12.11. (docs/tests/p8-upscale-prompt-ergebnis.md)
     assert models.REFINE_TIP == "Refine Image keeps the size and redraws fine detail."
-    # Remove (a test) for Flux 2 and 3: the Qwen way, soft mask with 10 % feather
+    # Remove (a test) for Flux 2 and 3: the Qwen way, soft mask with 4 % feather (7.12.)
     for k in ("flux2", "flux3"):
-        assert mm[k].modes["remove"].settings["feather_pct"] == 10.0 and mm[k].modes["remove"].settings["layer_mask"] == "soft"
+        assert mm[k].modes["remove"].settings["feather_pct"] == 8.0 and mm[k].modes["remove"].settings["layer_mask"] == "soft"
     # the tooltips of the tabs under Edit name no model (user 28.10.); model notes go under the prompt
     names = ("Qwen", "Fibo", "Flux", "MOSS", "Krea", "SeedVR")
     assert set(models.FUNCTION_TIPS) == {"edit", "multi_edit", "sketch", "scribble", "inpaint"}     # inpaint: the tab Fill selection (Flux 3)
     assert not [n for n in names for tip in models.FUNCTION_TIPS.values() if n.lower() in tip.lower()]
-    assert {m.key: m.modes["remove"].prompt_tip for m in models.MODELS if "remove" in m.modes} == {
-        "qwen": models.REMOVE_TIP, "flux3": models.REMOVE_AGAIN, "flux2": models.REMOVE_AGAIN, "fibo": models.REMOVE_AGAIN}   # user 16.11.: the placeholder names it
-    assert models.REMOVE_TIP == "Name what to remove (e.g. “car”). If unsuccessful, try removing a second time."
+    assert {m.modes["remove"].prompt_tip for m in models.MODELS if "remove" in m.modes} == {""}      # G35: no tip line, the placeholder names it
     assert all(k in models.SHORT for k in models.BY_KEY)      # no ranking anywhere (removed 7.11.)
     # "Sharpen result" removed everywhere (user 17.11.; Fibo Refine had 10 %): no function brings a value of its own
     assert not [m.key for m in models.MODELS for s in m.modes.values() if "sharpen" in s.settings]
@@ -311,7 +307,7 @@ def main():
         app.v_model.set(k)
         app.v_mode.set("remove")
         app._on_model()
-        assert str(app.t_prompt.cget("state")) == "normal" and app._hint_text.startswith(models.REMOVE_AGAIN), k
+        assert str(app.t_prompt.cget("state")) == "normal" and app._hint_text == "", k      # G35: no tip line, the placeholder is the tip
         assert app._request().remove_target == ""
         app.t_prompt.insert("1.0", "the dog")
         assert app._request().remove_target == "the dog" and app._request().mode == "remove"

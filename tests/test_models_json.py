@@ -32,7 +32,7 @@ def main():
     files = manifest.load_files()
     # the manifest adds the known model variants as aliases (pccomfy/variants.py, 20.11.); otherwise the same list
     assert [dataclasses.replace(f, aliases=()) for f in files] == [dataclasses.replace(f, aliases=()) for f in manifest._LIST]
-    assert len(files) == len(manifest.FILES) == 34, len(files)      # + the three MiniMax H3 Image files (PLAN 2.0b), + SAM 3 (Pick object, 25.11.)
+    assert len(files) == len(manifest.FILES) == 47, len(files)      # + the Ideogram 4.6 model and its Magic Prompt LoRA (9.12.); - the Anima DiT and text encoder (CM5, 5.12.: the user brings them); + the MiniMax outpaint LoRA (Expand, 4.12.); + the Anima DiT and text encoder (IA2, 3.12.); + the three Z-Image Turbo files (ZI2, 3.12.); + taesdxl (SDXL live preview, 3.12.); + the two Ideogram 4 models (LB3, 30.11.); + the three Ming Image 0.2 Design files (MI2, 30.11.); + RMBG-3.0 (Cut out window, 30.11.); + the three MiniMax H3 Image files (PLAN 2.0b), + SAM 3 (Pick object, 25.11.)
     for f in files:
         assert f.kind in manifest.KINDS, f
         assert f.url == "" or f.url.startswith("https://"), f

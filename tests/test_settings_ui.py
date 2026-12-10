@@ -54,6 +54,8 @@ def rows_text(app) -> str:
             out.append(f"{ui_settings.ALL_FILES_BUTTON} \u00b7 {row[2]['size']}")
         elif kind == "modes":
             out.append("Modes " + ", ".join(("\u2717 " if st == "missing" else "") + lb for _m, lb, st, _t in row[2] if st != "none"))
+        elif kind == "sdxl":         # SDXL (SX4): its checkpoint rows
+            out.append("checkpoints: " + ", ".join(n for _i, n, _f, _h in row[1]["rows"]))
         elif kind not in ("stop", "links"):   # the "Stop downloads" buttons and the top row (Undo, Reset) carry no text
             out.append(row[1])
     return "\n".join(out)
@@ -261,7 +263,9 @@ def test_page_layout_and_stop():
     app._apply_refresh({"_detect": True, "_inv": inventory.Inventory(td.full_lists(), NODES)})
     rows = app._settings_rows()
     heads = [r[1] for r in rows if r[0] == "head"]
-    assert heads.count(ui_settings.REQUIRED_HEAD) == len(models.MODELS) and ui_settings.REQUIRED_HEAD == "Required"
+    # SDXL shows its checkpoint rows under "Checkpoints" instead (SX4, 3.12.)
+    assert heads.count(ui_settings.REQUIRED_HEAD) == len(models.MODELS) - 1 and ui_settings.REQUIRED_HEAD == "Required"
+    assert heads.count(ui_settings.CHECKPOINTS_HEAD) == 1
     assert ui_settings.OPTIONAL_HEAD == "Optional" and not any(r[0] in ("sep", "intro", "enable", "line") for r in rows)
     opt = [h for h in heads if h.startswith(ui_settings.OPTIONAL_HEAD)]
     assert opt and all(h == ui_settings.OPTIONAL_HEAD for h in opt), opt        # no "(what for)" in the heading (user 16.11.)
@@ -392,7 +396,7 @@ def main():
     assert 'text="Credits"' not in src and "t_credits" not in src          # no Credits tab (user 16.11.: absolute minimum)
     assert "\u2717 /vae/qwen_image_vae.safetensors" in text          # the path with its folder (user 30.10.)
     assert "\u2713 /loras/Flux 3/flux-3-image-klein-restore.safetensors" in text
-    assert app._settings_size() == (app._px(ui_settings.SETTINGS_W), app._px(ui_settings.SETTINGS_H))   # wider at first
+    assert app._settings_width() == app._px(ui_settings.SETTINGS_W)        # wider at first; the height follows the page (user 3.12.)
     assert not hasattr(app, "lbl_set_dot")                 # no ComfyUI dot in the settings window (the footer has it)
     app._settings_close()
     assert app._settings_win is None
@@ -455,7 +459,13 @@ def main():
     win.winfo_width, win.winfo_height = (lambda: 900), (lambda: 640)     # the size you gave it ...
     app.toggle_settings()
     assert closed == [True] and app._settings_win is None
-    assert cfgmod.get_setting("settings_size3") == [900, 640] and app._settings_size() == (900, 640)   # ... comes back
+    assert cfgmod.get_setting(ui_settings.SET_WIDTH_KEY) == 900 and app._settings_width() == 900   # ... comes back, only the width (3.12.)
+    assert cfgmod.get_setting("settings_size3") is None                  # no height is kept any more
+    cfgmod.set_setting(ui_settings.SET_WIDTH_KEY, None)                   # the old key (width, height) of before: its width only
+    cfgmod.set_setting("settings_size3", [700, 1400])
+    assert app._settings_width() == 700
+    cfgmod.set_setting("settings_size3", None)
+    cfgmod.set_setting(ui_settings.SET_WIDTH_KEY, 900)
     app.toggle_settings()
     assert app._settings_win is not None and app._settings_win is not win
     app._settings_close()
@@ -467,16 +477,18 @@ def main():
     assert seed["url"] == manifest.FILES[seed["name"]].url and seed["size"] == "3.5 GB" and seed["path"] == "/diffusion_models/" + seed["name"]
     nodes = [row for row in app._settings_rows() if row[0] == "node"]
     assert not any(n[1].startswith("AUSBOSS_NODES_") for n in nodes)          # Flux 3 Upscale needs no AusBoss nodes any more (2.11.)
-    # BiRefNet and the preview decoders stand once, under "Additional models", with what they are for (user 30.10.)
+    # BiRefNet and the preview decoders stand once, on the page "Cut out & Preview", with what they are for (user 30.10.)
     extra = {d["name"]: d for d in file_rows(app) if d.get("use")}
-    assert set(extra) == {n for n, f in manifest.FILES.items() if f.kind in ("bg_removal", "preview", "checkpoint")}, set(extra)
-    assert extra["sam3.1_multiplex_fp16.safetensors"]["use"] == "Pick object"   # SAM 3, 25.11.
+    assert set(extra) == {n for n, f in manifest.FILES.items() if f.kind in ("bg_removal", "preview", "checkpoint")} | {"rmbg3_int8_convrot.safetensors"}, set(extra)   # + RMBG-3.0 (a diffusion model, 30.11.)
+    assert extra["sam3.1_multiplex_fp16.safetensors"]["use"] == "Cut out window, select by click"   # SAM 3, 25.11.
     # the scissors work with every model: the two cut-out files name no models (user 6.11.)
-    assert extra["birefnet.safetensors"]["use"] == "Remove background, Cut out in Multi image edit"
-    assert extra["rmbg-2.0.safetensors"]["use"] == "Remove background, second model"
+    assert extra["birefnet.safetensors"]["use"] == "Cut out window, and Cut out in the reference slots of Multi image edit"
+    assert extra["rmbg-2.0.safetensors"]["use"] == "Cut out window"
     assert extra["taef2_decoder.pth"]["use"] == "Live preview in Flux 3, Flux 2, Fibo, MOSS"
     assert sum(d["name"] == "taef2_decoder.pth" for d in file_rows(app)) == 1          # not again under each model
-    assert ui_settings.ADDITIONAL_HEAD in rows_text(app) and ui_settings.ADDITIONAL_HEAD == "Used by several models"
+    assert ui_settings.ADDITIONAL_HEAD in rows_text(app) and ui_settings.ADDITIONAL_HEAD == "Cut out"
+    heads = [r[1] for r in app._settings_rows() if r[0] == "head"]
+    assert heads[-2:] == [ui_settings.ADDITIONAL_HEAD, ui_settings.PREVIEW_HEAD], heads      # Cut out, then Live preview (user 30.11.)
     joined = rows_text(app)
     assert "optional" in joined and "(as " not in joined
     assert not hasattr(manifest, "CONTRIBUTORS") and not hasattr(app, "_credits_segments")          # no credits (user 16.11.)

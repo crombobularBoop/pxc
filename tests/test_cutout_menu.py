@@ -1,6 +1,8 @@
 # tags: workflows, multiedit
-"""The scissors with a model menu (user 6.11., PLAN: Cutout-Knopf): BiRefNet, RMBG-2.0, Both; the edge colour clean-up (imaging.defringe);
-the manifest entry of rmbg-2.0.safetensors. Against the fake PhotoCraft and ComfyUI and the Tk stub.
+"""Cut out (user 30.11.: one window with the tabs BiRefNet, RMBG-2.0, SAM 3, RMBG-3.0; before: the scissors' model menu of
+6.11.): the workflows (RMBG-3.0 from the official template, its note and Hard edge), the soft masks of the background removers
+on the picked area, the tabs' grey states; the edge colour clean-up (imaging.defringe); the manifest entry of
+rmbg-2.0.safetensors. Against the fake PhotoCraft and ComfyUI and the Tk stub.
 
     python tests/test_cutout_menu.py
 """
@@ -36,8 +38,36 @@ def workflow_checks():
     # the foreground mask is inverted before it becomes the alpha channel, as for BiRefNet
     inv = next(n for n in rm.values() if n["class_type"] == "InvertMask")
     assert rm[inv["inputs"]["mask"][0]]["class_type"] == "RemoveBackground"
-    assert [m[0] for m in workflows.CUTOUT_MODELS] == ["birefnet", "rmbg2"] and workflows.CUTOUT_BOTH == ("birefnet", "rmbg2")
-    assert [m[1] for m in workflows.CUTOUT_MODELS] == ["BiRefNet", "RMBG-2.0"]
+    assert [m[0] for m in workflows.CUTOUT_MODELS] == ["birefnet", "rmbg2", "rmbg3"] and not hasattr(workflows, "CUTOUT_BOTH")
+    assert [m[1] for m in workflows.CUTOUT_MODELS] == ["BiRefNet", "RMBG-2.0", "RMBG-3.0"]
+    assert workflows.CUT_TABS == ("sam3", "birefnet", "rmbg2", "rmbg3")        # the order of the tabs (user 30.11. afternoon)
+    assert workflows.CUT_START == "birefnet"
+    assert set(workflows.CUTOUT_FILES) == {m[0] for m in workflows.CUTOUT_MODELS}
+    # RMBG-3.0 (official template utility_rmbg3_remove_background, ComfyUI 0.46): core nodes only, the same output as BiRefNet
+    r3 = workflows.load_template(workflows.RMBG3_WORKFLOW)
+    assert links_ok(r3) and bridge.has_tag(r3, "image") and bridge.has_tag(r3, "output")
+    nodes = workflows.cutout_nodes("rmbg3")
+    assert "TextEncodeFibo2" in nodes and "TextGenerateV2" in nodes and "LoadBackgroundRemovalModel" not in nodes
+    by = {n["class_type"]: n for n in r3.values()}
+    assert by["UNETLoader"]["inputs"]["unet_name"] == "rmbg3_int8_convrot.safetensors"
+    assert by["VAELoader"]["inputs"]["vae_name"] == "flux2-vae.safetensors"
+    assert {n["inputs"]["clip_name"] for n in r3.values() if n["class_type"] == "CLIPLoader"} == {"qwen3vl_4b_int8_convrot.safetensors"}
+    k = by["KSampler"]["inputs"]
+    assert (k["steps"], k["cfg"], k["sampler_name"], k["scheduler"], k["seed"]) == (4, 1.0, "euler", "simple", 42)
+    assert set(workflows.CUTOUT_FILES["rmbg3"]) == {by["UNETLoader"]["inputs"]["unet_name"], by["VAELoader"]["inputs"]["vae_name"],
+                                                    "qwen3vl_4b_int8_convrot.safetensors"}
+    out = next(n for n in r3.values() if (n.get("_meta") or {}).get("title") == "pc:output")
+    assert r3[out["inputs"]["images"][0]]["class_type"] == "JoinImageWithAlpha"
+
+    def titled(g, t):
+        return next(n for n in g.values() if (n.get("_meta") or {}).get("title") == t)["inputs"]
+    assert titled(r3, "rmbg3:writer")["switch"] is False and titled(r3, "rmbg3:hard")["switch"] is False      # the template's defaults
+    assert "{a}" in next(n for n in r3.values() if n["class_type"] == "StringFormat")["inputs"]["f_string"]
+    workflows.rmbg3_options(r3, "  glass   vase ", hard=True)
+    assert titled(r3, "rmbg3:note")["value"] == "glass vase" and titled(r3, "rmbg3:writer")["switch"] is True
+    assert titled(r3, "rmbg3:hard")["switch"] is True
+    workflows.rmbg3_options(r3, " ", hard=False)        # an empty note: the fast way without the writer
+    assert titled(r3, "rmbg3:writer")["switch"] is False and titled(r3, "rmbg3:hard")["switch"] is False
     try:
         workflows.cutout_model("sam3")
         raise SystemExit("an unknown model is an error")
@@ -50,8 +80,11 @@ def manifest_checks():
     assert f.kind == "bg_removal" and f.size == 884878856 and len(f.sha256) == 64 and f.sha256.startswith("566ed80c")
     assert f.url.startswith("https://huggingface.co/") and f.url.endswith("RMBG-2.0/model.safetensors")
     assert "Bria" in f.note
-    for m in workflows.CUTOUT_MODELS:      # every menu file is a manifest file, optional in every model
-        assert m[2] in manifest.FILES
+    for m in workflows.CUTOUT_MODELS:      # every tab's file is a manifest file (RMBG-3.0 since 30.11.: PxC found it only then)
+        assert all(f in manifest.FILES for f in workflows.CUTOUT_FILES[m[0]]), m[0]
+    r3 = manifest.FILES["rmbg3_int8_convrot.safetensors"]
+    assert r3.kind == "unet" and r3.size == 8408562474 and r3.sha256.startswith("bc29b9a8") and "RMBG-3.0-Comfy" in r3.url
+    assert r3.name in manifest.TOOL_FILES       # listed on the gear's Additional page with its download
     for tab in manifest.TABS.values():
         spec = tab.modes.get("multi_edit")
         if spec is not None:
@@ -111,8 +144,9 @@ class ModelComfy(T.FakeComfy):
     """Gives each model's run its own result: the green of BiRefNet, the blue of RMBG-2.0 (told apart by the model file in the graph)."""
     def output_images(self, hist, node_id=None):
         g = self.graphs[-1]
-        name = next(n for n in g.values() if n["class_type"] == "LoadBackgroundRemovalModel")["inputs"]["bg_removal_name"]
-        colour = (0, 255, 0, 255) if name == "birefnet.safetensors" else (0, 0, 255, 255)
+        loader = next((n for n in g.values() if n["class_type"] == "LoadBackgroundRemovalModel"), None)
+        name = loader["inputs"]["bg_removal_name"] if loader else "rmbg3"
+        colour = {"birefnet.safetensors": (0, 255, 0, 255), "rmbg3": (255, 255, 0, 128)}.get(name, (0, 0, 255, 255))
         im = Image.new("RGBA", self.last_size, (255, 0, 0, 0))
         im.paste(colour, (10, 5, 25, 20))
         return [im]
@@ -123,178 +157,133 @@ class ModelComfy(T.FakeComfy):
 
 
 def bridge_checks():
-    def names(pc):
-        return {l["id"]: l.get("name") for l in pc.docs[0].layers}
-    # one model: one layer named after it
+    """Each background remover on the picked area: its soft mask at the area's full size, the right model in the graph;
+    RMBG-3.0 with its note and Hard edge; the mask becomes a layer with a soft layer mask or a soft selection."""
     for key, label, file, _wf in workflows.CUTOUT_MODELS:
         pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
         b.comfy = ModelComfy()
-        old = {l["id"] for l in pc.docs[0].layers}
-        res = b.remove_background_layer(None, (key,))
-        new = [l for l in pc.docs[0].layers if l["id"] not in old]
-        assert len(new) == 1 and new[0]["name"] == f"Background removed ({label})" and res["layers"] == [new[0]["id"]], (key, new)
-        g = b.comfy.graphs[0]
-        assert next(n for n in g.values() if n["class_type"] == "LoadBackgroundRemovalModel")["inputs"]["bg_removal_name"] == file
-    # the default is still BiRefNet
-    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
+        got = b.pick_open()
+        m = b.pick_cutout(key, note="glass" if key == "rmbg3" else "", hard=(key == "rmbg3"))
+        assert m.mode == "L" and m.size == (T.W, T.H), (key, m.size)
+        assert m.getpixel((12, 8)) == (128 if key == "rmbg3" else 255) and m.getpixel((2, 2)) == 0, key
+        g = b.comfy.graphs[-1]
+        if key == "rmbg3":
+            assert next(n for n in g.values() if n["class_type"] == "UNETLoader")["inputs"]["unet_name"] == file
+            sw = {n["_meta"]["title"]: n["inputs"] for n in g.values() if n["_meta"]["title"].startswith("rmbg3:")}
+            assert sw["rmbg3:note"]["value"] == "glass" and sw["rmbg3:writer"]["switch"] and sw["rmbg3:hard"]["switch"]
+        else:
+            assert next(n for n in g.values() if n["class_type"] == "LoadBackgroundRemovalModel")["inputs"]["bg_removal_name"] == file
+        assert got["image"].size == (T.W, T.H)
+    # with a selection: the area is its rectangle with a margin (user 30.11.), the full-size crop goes to the model; the
+    # layer is the visible picture with the soft mask at the area's place, the user's selection stays
+    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=True)
     b.comfy = ModelComfy()
-    b.remove_background_layer()
-    assert b.comfy.graphs[0] and any(n["inputs"].get("bg_removal_name") == "birefnet.safetensors" for n in b.comfy.graphs[0].values())
-    # Both: two layers, BiRefNet below, RMBG-2.0 on top, one run each, one bar over both
-    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
-    b.comfy = ModelComfy()
-    old = {l["id"] for l in pc.docs[0].layers}
-    fracs = []
-    res = b.remove_background_layer(lambda f, m, **kw: fracs.append(f), workflows.CUTOUT_BOTH)
-    stack = pc.docs[0].layers                                                   # bottom first (the fake's order)
-    new = [l for l in stack if l["id"] not in old]
-    assert [l["name"] for l in new] == ["Background removed (BiRefNet)", "Background removed (RMBG-2.0)"], [l["name"] for l in new]
-    assert stack[-1]["id"] == new[1]["id"] and stack.index(new[0]) < stack.index(new[1])     # RMBG-2.0 is the top layer
-    # since 17.11. each layer is a copy of the visible picture (not the cut-out's colours) with the cut-out's alpha as its layer mask
-    for l in new:
-        assert l.get("mask") is not None and l["mask"].getpixel((12, 8)) == 255 and l["mask"].getpixel((2, 2)) == 0, l["name"]
-        assert l["mask"].getpixel((25, 20)) == 0 and l["mask"].getpixel((24, 19)) == 255   # exactly the cut-out's box (10, 5, 25, 20)
-        assert l["img"].getpixel((12, 8)) not in ((0, 255, 0, 255), (0, 0, 255, 255)), l["img"].getpixel((12, 8))
-    assert new[0]["img"].tobytes() == new[1]["img"].tobytes()                  # both carry the same picture, only the masks differ
-    assert len(b.comfy.graphs) == 2 and res["layers"] == [l["id"] for l in new] and res["layer"] == new[1]["id"]
-    assert fracs == sorted(fracs) and max(fracs) <= 1.0                         # the bar never runs back
-    # the layer is the picture as it was visible before (the layers below are untouched), and no helper layer is left behind
-    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
-    b.comfy = ModelComfy()
+    sel = pc.docs[0].sel.copy()
     before = pc.composite(pc.docs[0]).convert("RGB")
-    n_before = len(pc.docs[0].layers)
-    b.remove_background_layer(None, ("birefnet",))
-    top = pc.docs[0].layers[-1]
-    assert len(pc.docs[0].layers) == n_before + 1 and top["img"].convert("RGB").tobytes() == before.tobytes()
-    assert pc.docs[0].sel is None and not pc.docs[0].channels, "without a selection: none afterwards, no channel left"
-    # with a selection of the user: it is the same afterwards, the saved channel is gone again (Both as well)
-    for models in (("birefnet",), workflows.CUTOUT_BOTH):
-        pc, _, b = T.make(tempfile.mkdtemp(), with_sel=True)
-        b.comfy = ModelComfy()
-        sel = pc.docs[0].sel.copy()
-        b.remove_background_layer(None, models)
-        d = pc.docs[0]
-        assert d.sel is not None and d.sel.tobytes() == sel.tobytes(), models
-        assert not d.channels, d.channels
-        assert all(l.get("mask") is not None for l in d.layers[-len(models):])
-    # a bad model name, or none, fails before anything is sent
+    got = b.pick_open()
+    reg = got["region"]
+    m = b.pick_cutout("rmbg3")
+    assert b.comfy.last_size == (reg.w, reg.h) and m.size == (reg.w, reg.h)
+    b.pick_layer(m, soft=True)
+    d = pc.docs[0]
+    top = d.layers[-1]
+    assert top["name"] == "Picked object" and top["img"].convert("RGB").tobytes() == before.tobytes()
+    assert top["mask"].getpixel((reg.x + 12, reg.y + 8)) == 128, "soft: the grey of the matte stays"
+    assert top["mask"].getpixel((reg.x + 2, reg.y + 2)) == 0
+    assert d.sel is not None and d.sel.tobytes() == sel.tobytes() and not d.channels
+    # Use as selection with the soft mask
     pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
     b.comfy = ModelComfy()
-    for bad in (("sam3",), ()):
+    b.pick_open()
+    b.pick_use(b.pick_cutout("birefnet"), soft=True)
+    assert pc.docs[0].sel.getbbox() == (10, 5, 25, 20)
+    # an unknown model fails before anything is sent; no pick open fails too
+    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=False)
+    b.comfy = ModelComfy()
+    b.pick_open()
+    n = len(b.comfy.graphs)
+    for bad in ("sam3", "both"):
         try:
-            b.remove_background_layer(None, bad)
+            b.pick_cutout(bad)
             raise SystemExit("must fail")
         except (ValueError, bridge.BridgeError):
             pass
-    assert not b.comfy.graphs and not b.comfy.uploads
+    assert len(b.comfy.graphs) == n
+    b.pick_close()
+    try:
+        b.pick_cutout("birefnet")
+        raise SystemExit("no pick open must fail")
+    except bridge.BridgeError as e:
+        assert "open Cut out again" in str(e)
 
 
 def gui_checks():
+    """The tabs' grey states (a missing file, RMBG-3.0 without ComfyUI 0.46, SAM 3 without its node), the button, a run."""
     import test_gui_presets as t  # noqa: E402
     gui = t.gui
+    from pccomfy import gui_pick, sampick
     app = gui.App(t.cfgmod.load())
-    assert app.b_cut.cget("command") is not None and "BiRefNet" in gui.CUTOUT_TIP and "RMBG-2.0" in gui.CUTOUT_TIP
+    assert app.b_cut.cget("command") == app.open_pick and "BiRefNet" in gui.CUTOUT_TIP and "RMBG-3.0" in gui.CUTOUT_TIP
 
     class Inv:
-        def __init__(self, files):
-            self.files = set(files)
+        def __init__(self, files, nodes=()):
+            self.files, self.gone = set(files), set(nodes)
 
         def has(self, name):
             return name in self.files
 
-    # both files there: three entries, all clickable
-    app.inv = Inv({"birefnet.safetensors", "rmbg-2.0.safetensors"})
-    rows = app._cutout_rows()
-    assert [r[0] for r in rows] == ["BiRefNet", "RMBG-2.0", "Both"] and [r[2] for r in rows] == ["item"] * 3, rows
+        def missing_nodes(self, names):
+            return [n for n in names if n in self.gone]
 
-    class B:
-        def __init__(self):
-            self.calls = []
-        reset_cancel_all = lambda self: None   # noqa: E731
-
-        def remove_background_layer(self, progress, models):
-            self.calls.append(tuple(models))
-            return {"layer": 1}
-    for row, want in zip(rows, (("birefnet",), ("rmbg2",), ("birefnet", "rmbg2"))):
-        app.bridge = B()
-        app._running = False
-        row[1]()
-        app.worker.join(5)
-        assert app.bridge.calls == [want], (row[0], app.bridge.calls)
-        done = []
-        while True:
-            try:
-                ev = app.events.get_nowait()
-            except Exception:
-                break
-            if ev[0] == "done":
-                done.append(ev[1])
-        assert done and done[-1].startswith("Done · background removed, ") and ("2 new layers" in done[-1]) == (len(want) == 2), done
-    # RMBG-2.0 missing: its entry and "Both" are greyed out, BiRefNet works, the scissors stays enabled
-    app.inv = Inv({"birefnet.safetensors"})
-    rows = app._cutout_rows()
-    assert [(r[0], r[2], r[1] is None) for r in rows] == [("BiRefNet", "item", False), ("RMBG-2.0 (file missing)", "disabled", True),
-                                                          ("Both (file missing)", "disabled", True)], rows
-    app._running = False        # the last cut above has ended (its "done" event is not handled here)
+    every = {f for fs in workflows.CUTOUT_FILES.values() for f in fs} | {sampick.SAM3_FILE}
+    app.inv = Inv(every)
+    assert app._cut_tabs_ok() == ["sam3", "birefnet", "rmbg2", "rmbg3"]
+    app.inv = Inv(every, nodes={"TextGenerateV2"})            # ComfyUI before 0.46: RMBG-3.0 grey with the reason
+    assert app._cut_tab_reason("rmbg3") == gui_pick.RMBG3_NO_NODE and app._cut_tabs_ok() == ["sam3", "birefnet", "rmbg2"]
+    app.inv = Inv(every - {"rmbg3_int8_convrot.safetensors"})
+    assert "rmbg3_int8_convrot.safetensors" in app._cut_tab_reason("rmbg3")
+    app.inv = Inv(every, nodes={sampick.SAM3_NODE})
+    assert app._cut_tab_reason("sam3") == gui.PICK_NO_NODE
+    app.inv = Inv({"rmbg-2.0.safetensors"})
+    assert app._cut_tabs_ok() == ["rmbg2"]
+    app._running = False
     app._update_cut_button()
     assert app.b_cut.cget("state") == "normal" and app.tt_cut.text == gui.CUTOUT_TIP
-    # only RMBG-2.0: BiRefNet is greyed out; a click on a missing model says so and starts nothing
-    app.inv = Inv({"rmbg-2.0.safetensors"})
-    rows = app._cutout_rows()
-    assert rows[0][2] == "disabled" and rows[1][2] == "item" and rows[2][2] == "disabled"
-    app.bridge = B()
-    app._running = False
-    app.cut_background(("birefnet",))
-    assert app.bridge.calls == [] and app._running is False
-    # no file at all: greyed out with the tooltip naming both files, the click only says so
+    # nothing there: grey, the tooltip says so, the click only says so
     app.inv = Inv(set())
     app._update_cut_button()
-    assert app.b_cut.cget("state") == "disabled" and "birefnet.safetensors" in app.tt_cut.text and "rmbg-2.0.safetensors" in app.tt_cut.text
-    opened = []
-    gui_run = sys.modules[type(app).__mro__[0].__module__.rsplit(".", 1)[0] + ".gui_run"]
-    real = gui_run.ListPopup
-    gui_run.ListPopup = lambda *a, **k: opened.append(a) or type("P", (), {"closed": False, "close": lambda s: None})()
+    assert app.b_cut.cget("state") == "disabled" and gui.CUTOUT_MISSING in app.tt_cut.text
+    said = []
+    real_status, app._status = app._status, lambda msg, **k: said.append(msg)
+    app.open_pick()
+    assert said == [gui.CUTOUT_MISSING] and getattr(app, "_pick_win", None) is None
+    # during a run (or a queue job) no Cut out (user 23.11.): grey with the reason, a click opens nothing; the slot's
+    # Cut out icon is grey too, "Undo cut" stays; after the run all is back
+    app.inv = Inv(every)
+    app._running = True
+    app._go_stop(True)
+    assert app.b_cut.cget("state") == "disabled" and gui.CUT_NOT_IN_RUN in app.tt_cut.text, app.tt_cut.text
+    said.clear()
+    app.open_pick()
+    assert said == [gui.CUT_NOT_IN_RUN] and getattr(app, "_pick_win", None) is None
+    app._status = real_status
+    it = type("It", (), {"cut_out": False})()
+    assert app._cut_slot_off(it) == gui.CUT_NOT_IN_RUN
+    it.cut_out = True
+    assert app._cut_slot_off(it) == "", "Undo cut stays clickable"
+    app._running = False
+    app._go_stop(False)
+    assert app.b_cut.cget("state") == "normal" and app.tt_cut.text == gui.CUTOUT_TIP
+    it.cut_out = False
+    assert app._cut_slot_off(it) == ""
+    real_busy, app._batch_busy = app._batch_busy, lambda: True        # a batch of the queue counts as a run
     try:
-        app._cutout_menu()
-        assert opened == [], "no model file: no menu"
-        app.inv = Inv({"birefnet.safetensors", "rmbg-2.0.safetensors"})
-        app._cutout_menu()
-        assert len(opened) == 1 and [r[0] for r in opened[0][2]] == ["BiRefNet", "RMBG-2.0", "Both"]
-        app._cutout_menu()      # a second click closes it
-        assert len(opened) == 1
-        # during a run (or a queue job) no Cut out (user 23.11.): the scissors is grey with the reason, an open menu
-        # closes, a click opens nothing; the slot's Cut out icon is grey too, "Undo cut" stays; after the run all is back
-        closed = []
-        app._cut_popup = type("P", (), {"closed": False, "close": lambda s: closed.append(1)})()
-        app._running = True
         app._go_stop(True)
-        assert closed == [1] and app._cut_popup is None
-        assert app.b_cut.cget("state") == "disabled" and gui.CUT_NOT_IN_RUN in app.tt_cut.text, app.tt_cut.text
-        said = []
-        real_status, app._status = app._status, lambda msg, **k: said.append(msg)
-        app._cutout_menu()
-        assert len(opened) == 1 and said == [gui.CUT_NOT_IN_RUN], said
-        app._status = real_status
-        it = type("It", (), {"cut_out": False})()
-        assert app._cut_slot_off(it) == gui.CUT_NOT_IN_RUN
-        it.cut_out = True
-        assert app._cut_slot_off(it) == "", "Undo cut stays clickable"
-        app._running = False
-        app._go_stop(False)
-        assert app.b_cut.cget("state") == "normal" and app.tt_cut.text == gui.CUTOUT_TIP
-        it.cut_out = False
-        assert app._cut_slot_off(it) == ""
-        # a batch of the queue counts as a run
-        real_busy, app._batch_busy = app._batch_busy, lambda: True
-        try:
-            app._go_stop(True)
-            assert app.b_cut.cget("state") == "disabled" and app._cut_slot_off(it) == gui.CUT_NOT_IN_RUN
-        finally:
-            app._batch_busy = real_busy
-            app._go_stop(False)
-        assert app.b_cut.cget("state") == "normal"
+        assert app.b_cut.cget("state") == "disabled" and app._cut_slot_off(it) == gui.CUT_NOT_IN_RUN
     finally:
-        gui_run.ListPopup = real
+        app._batch_busy = real_busy
+        app._go_stop(False)
+    assert app.b_cut.cget("state") == "normal"
 
 
 def main():

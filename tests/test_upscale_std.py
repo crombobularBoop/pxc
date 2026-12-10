@@ -35,8 +35,10 @@ def main():
     # every node pack named there is used by some workflow, and KJNodes is the only custom one (11.11.)
     used = {n["class_type"] for f in (ROOT / "workflows").glob("*.json") for n in json.loads(f.read_text(encoding="utf-8")).values()
             if isinstance(n, dict) and "class_type" in n}
+    from pccomfy import layout
+    used |= set(layout.BUILDERS.values())       # Layout to Image (LB1): the KJNodes builder goes in by code, not in a workflow
     assert all(any(c.startswith(prefix) for c in used) for prefix, _, _ in manifest.NODE_PACKS), manifest.NODE_PACKS
-    assert {pack for _, pack, _ in manifest.NODE_PACKS if not pack.startswith("ComfyUI itself")} == {"ComfyUI-KJNodes"}
+    assert {pack.split(" (")[0] for _, pack, _ in manifest.NODE_PACKS if not pack.startswith("ComfyUI itself")} == {"ComfyUI-KJNodes"}
     assert g["154"]["inputs"]["tile_width"] == ["170", 1] and "ceil" in g["170"]["inputs"]["expression"]    # equal tiles
     off = workflows.bypass_stage(g)
     assert links_ok(off) and not any("SeedVR2" in n["class_type"] for n in off.values())   # 166 (size) survives the switch

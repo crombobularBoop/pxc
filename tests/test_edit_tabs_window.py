@@ -1,5 +1,5 @@
 # tags: edit, sketch, multiedit, window
-"""The tabs under Edit (Edit canvas / Multi image edit; Sketch to image / Scribble on photo / Scribble with reference, plan B
+"""The tabs under Edit (Edit image / Multi image edit; Sketch to image / Scribble on photo / Scribble with reference, plan B
 10.11.) in the real window: since 20.11. (user) one list chip in the look of the function chip, with its arrow, the full
 width, a little higher than the tabs were and lower than the function chip; and a chosen chip is blue to its edge (no
 dark ring inside the blue border). Real Tk window (hidden); skipped when Tk cannot open a window.
@@ -63,12 +63,16 @@ def check_tabs(app, model):
         (model, app.rb_edtabs["edit"].winfo_reqheight(), chip.winfo_reqheight(), app.b_mode.winfo_height())
     if "sketch" in models.BY_KEY[model].modes:      # MiniMax since 21.11. too (step 8), without Scribble with reference
         want = ["sketch", "scribble"] + (["refscribble"] if models.offers_ref_scribble(models.BY_KEY[model]) else [])
-        assert shown == ["edit", "multi"] + want, (model, shown)
+        multi = ["multi"] if "multi_edit" in models.BY_KEY[model].modes else []     # Fibo has none since 5.12.
+        assert shown == ["edit"] + multi + want, (model, shown)
     # the list: one entry per tab, greyed out where the tab is
     app._edtab_menu()
     assert app.m_edtab.index("end") == len(shown) - 1, (model, app.m_edtab.index("end"))
     assert [str(app.m_edtab.entrycget(i, "state")) == "disabled" for i in range(len(shown))] == \
         [str(app.rb_edtabs[k].cget("state")) == "disabled" for k in shown]
+    # the flask after Multi image edit only (experimental, user 5.12.), and its tooltip says why
+    assert [bool(str(app.m_edtab.entrycget(i, "badge"))) for i in range(len(shown))] == [k == "multi" for k in shown],         (model, shown)
+    assert app._edtab_tips["multi"].endswith(models.MULTI_EXPERIMENTAL)
     app.m_edtab.unpost()
     return shown
 
@@ -109,17 +113,14 @@ def main():
             seen[m.key] = check_tabs(app, m.key)
     # Insert reference is a tab of Fill since 11.11. (plan B step 4): Flux 3 has the same 2 + 2 under Edit as the others
     assert all(seen[k] == ["edit", "multi", "sketch", "scribble", "refscribble"] for k in ("flux3", "flux2", "qwen")), seen
-    assert seen["fibo"] == ["edit", "multi", "sketch", "scribble"], seen     # no tab with reference (user 15.11.)
-    # under Fill (Flux 3 only): Fill selection and Insert reference in the same list
+    assert seen["fibo"] == ["edit", "sketch", "scribble"], seen     # no tab with reference (user 15.11.), no Multi (5.12.)
+    # under Fill no list any more (FR4, user 7.12.): Insert reference went into Fill Selection's own reference slot
     app.v_model.set("flux3")
     app.v_mode.set("inpaint")
     app._on_model()
     app.root.update()
-    assert app._edtab_shown == ["fill", "bbox"] and app.v_fn.get() == "inpaint", app._edtab_shown
-    assert str(app.b_edtab.cget("text")).startswith("Fill selection")
-    app.v_edtab.set("bbox")             # a pick in the list: what a click on the tab did
-    app._edtab_clicked()
-    assert app.v_mode.get() == "multi_edit" and app.v_bbox.get() and str(app.b_edtab.cget("text")).startswith("Insert reference")
+    assert not app.f_edtabs.winfo_manager() and app.v_fn.get() == "inpaint" and not app.v_bbox.get()
+    assert "bbox" not in dict(app.EDIT_TABS)
     assert seen["minimax"] == ["edit", "multi", "sketch", "scribble"], seen     # step 8 (21.11.), no tab with reference yet
 
     # the list chip starts at the same left edge as the function chip

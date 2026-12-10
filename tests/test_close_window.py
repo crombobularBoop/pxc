@@ -112,6 +112,61 @@ def main():
         side = ("right" if x >= rx + rw else "left" if x + 300 <= rx else "below" if y >= ry + rh else
                 "above" if y + 120 <= ry else "on")
         assert side == want, (area, x, y, side)
+    # the windows that open beside PxC with top edges level (queue, settings, Layout, Cut out; F6 28.11.): right of it,
+    # else left of it, else right of it pushed into the work area
+    for area, want in (((0, 0, 2000, 1000), rx + rw + 8), ((0, 0, rx + rw + 100, 1000), rx - 8 - 300),
+                       ((rx - 50, 0, rx + rw + 100, 1000), rx + rw + 100 - 300)):
+        f._monitor_at = lambda x, y, work=False, a=area: a
+        assert f._side_x(300) == want, (area, f._side_x(300), want)
+    # fits on neither side: the side with more room, pushed into the area (G27, user 3.12.: Cut out opened on the right
+    # with little room there); _side_room is that free strip
+    f._monitor_at = lambda x, y, work=False: (rx - 250, 0, rx + rw + 100, 1000)
+    assert f._side_x(300) == rx - 250, f._side_x(300)
+    assert f._side_room() == 250 - 8, f._side_room()
+    f._monitor_at = lambda x, y, work=False: None
+    assert f._side_x(300) == rx + rw + 8                     # no monitor known: right of it as before
+    assert f._side_room() == 0
+    # a window placed on the right with no room there moves to the left once it has its size; moved by hand: stays
+    f._monitor_at = lambda x, y, work=False: (0, 0, rx + rw + 100, 1000)
+    side = tk.Toplevel(root)
+    side.overrideredirect(True)                               # like the small windows: no frame (no offset)
+    side.geometry(f"300x120+{rx + rw + 8}+{ry}")
+    root.update()
+    f._place_side(side)
+    root.update()
+    assert side.winfo_rootx() == rx - 8 - 300, (side.winfo_rootx(), rx)
+    side.geometry(f"+{rx + rw + 8}+{ry}")
+    side._pcc_moved = True
+    root.update()
+    f._place_side(side)
+    root.update()
+    assert side.winfo_rootx() == rx + rw + 8
+    side.destroy()
+    # G5 (window test 2.12.): a window placed on the left keeps its right edge beside PxC when it grows afterwards (the
+    # Layout window builds its canvas later); invisible until placed, then visible
+    side = tk.Toplevel(root)
+    side.overrideredirect(True)
+    side.geometry(f"300x120+{rx + rw + 8}+{ry}")
+    side.attributes("-alpha", 0.0)
+    root.update()
+    f._place_side(side)
+    root.update()
+    assert side.winfo_rootx() == rx - 8 - 300 and float(side.attributes("-alpha")) == 1.0
+    side.geometry("360x120")
+    for _ in range(4):
+        root.update()
+    assert side.winfo_rootx() + side.winfo_width() == rx - 8, (side.winfo_rootx(), side.winfo_width(), rx)
+    side.destroy()
+    # the batch window (at="menu") also opens on the left when the right has no room (it always opened right)
+    batch = tk.Toplevel(root)
+    batch.overrideredirect(True)
+    batch.withdraw()
+    tk.Frame(batch, width=300, height=120).pack()
+    f._place_at_menu(batch)
+    for _ in range(4):
+        root.update()
+    assert batch.winfo_rootx() + batch.winfo_width() <= rx, (batch.winfo_rootx(), rx)
+    batch.destroy()
     root.destroy()
     print("test_close_window: ok")
 

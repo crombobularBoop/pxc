@@ -25,7 +25,7 @@ class RecStyle(t.Widget):
 
 def main():
     keys = [k for k, _label in gui.MODE_LABELS if k not in ("img2img", "sketch", "scribble")]     # Sketch and Scribble are tabs under Edit, no button
-    assert len(keys) == 8, keys
+    assert len(keys) == 9, keys       # Layout to Image since 30.11. (LB1)
     for k in keys:
         assert f"fn-{k}" in icons.SHAPES, k
         for px in (20, 30):                                     # ICON_PX at 100 % and 150 %

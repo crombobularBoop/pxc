@@ -74,9 +74,9 @@ def main():
 
     # narrower than before (640 until 19.11.), smallest 440; the size of the old key is not used
     assert ui_settings.SETTINGS_W == 520 and ui_settings.SET_MIN_W == 440
-    # always 700 px high, no longer as high as the plugin window (user 20.11.: a short window in Expand hid most models)
-    assert ui_settings.SETTINGS_H == 700 and not hasattr(app, "_root_height")
-    assert any(g and g.split("+")[0].endswith(f"x{app._px(700)}") for g in sizes), sizes
+    # no fixed height any more (user 3.12., replaces "always 700 px" of 20.11.): as high as the open page, tests/test_settings_height.py
+    assert not hasattr(ui_settings, "SETTINGS_H") and not hasattr(app, "_root_height")
+    assert sizes and all(g is None or g.startswith("+") or g.split("x")[0] == str(app._settings_width()) for g in sizes), sizes
     # but always inside the work area (review 21.11.): moved up first, then lower; 150 % on Full HD is 1050 px
     fit = ui_settings.fit_height
     assert fit(100, 700, 0, 1040) == (100, 700)
@@ -156,22 +156,22 @@ def main():
     assert tabs.bar.winfo_reqheight() < app._px(40), tabs.bar.winfo_reqheight()
     tabs.open_list()
     win.update()
-    assert [e["label"] for e in tabs.menu.entries] == [m.label for m in gui.models.PICK_ORDER] + ["Additional"]
-    assert [e["label"] for e in tabs.menu.entries][:7] == [      # user 22.11.: the order of the model chip
-        "MiniMax H3 Image", "MOSS Image", "Krea 2 Turbo", "Qwen Image 2.1", "Flux 3 Klein Edit", "Flux 2 Klein Edit",
-        "Fibo 2.0 Edit Turbo"]
+    assert [e["label"] for e in tabs.menu.entries] == [m.label for m in gui.models.PICK_ORDER] + ["Cut out & Preview"]
+    assert [e["label"] for e in tabs.menu.entries][:11] == [      # user 22.11.: the order of the model chip; alphabetical, Your models last (8.12.)
+        "Fibo 2.0 Edit Turbo", "Flux 2 Klein Edit", "Flux 3 Klein Edit", "Ideogram 4", "Ideogram 4.6", "Krea 2 Turbo",
+        "MiniMax H3 Image", "MOSS Image", "Qwen Image 2.1", "Z-Image", "Your models"]    # no Ming: hidden for 1.3.0 (user 8.12. late)
     assert all(e["icon"] for e in tabs.menu.entries[:-1] if app.inv.tab_status(next(m.key for m in gui.models.MODELS if m.label == e["label"])).state != "ready")
     tabs.menu.unpost()
 
     # room between the field and the model's name (user 19.11.)
     assert int(tabs.body.pack_info()["pady"][0]) == gui.spacing.scale(ui_settings.MODEL_GAP), tabs.body.pack_info()
-    # the modes name what the main window offers, with its tab names (user 19.11.): Edit canvas, Multi image edit, and the two
-    # tabs without a mode of their own, Insert reference (Flux 3) and Scribble with reference
+    # the modes name what the main window offers, with its tab names (user 19.11.): Edit image, Multi image edit, and the
+    # tab without a mode of its own, Scribble with reference; Insert reference is gone (FR4, user 7.12.)
     shown = {k: [lb for _m, lb, st, _t in app._mode_cover(k) if st != "none"] for k in ("flux3", "flux2", "fibo", "minimax")}
-    assert "Insert reference" in shown["flux3"] and "Insert reference" not in shown["flux2"]
+    assert all("Insert reference" not in v for v in shown.values()), shown
     assert "Scribble with reference" in shown["flux3"] and "Scribble with reference" in shown["flux2"]
     assert "Scribble with reference" not in shown["fibo"]                      # Fibo: no reference at the scribble
-    assert shown["minimax"] == ["Text to Image", "Edit canvas", "Multi image edit", "Sketch to image", "Scribble on photo", "Refine Image"], shown["minimax"]   # step 8 (21.11.), Refine 22.11.
+    assert shown["minimax"] == ["Text to Image", "Expand Image", "Edit image", "Multi image edit", "Sketch to image", "Scribble on photo", "Refine Image"], shown["minimax"]   # step 8 (21.11.), Refine 22.11., Expand 4.12.
     assert ui_settings.MODES_HEAD == "Supported Modes"
     assert "Edit" not in shown["flux3"] and "Multi Image Edit" not in shown["flux3"]
 
@@ -212,7 +212,7 @@ def main():
     # a LoRA the standard settings need: the functions that need it after its kind (user 28.11.)
     from pccomfy import ui_settings_data
     assert ui_settings_data.lora_use("flux3", r"Flux 3\flux-3-image-klein-outpaint.safetensors") == "Expand"
-    assert ui_settings_data.lora_use("moss", r"Moss\lenovo_moss.safetensors") == "Text to image"
+    assert ui_settings_data.lora_use("moss", r"Moss\lenovo_moss.safetensors") == "Text to image, Layout to image"   # LB1, 30.11.
     # one pair of brackets after the kind, with "for:" (user 29.11.); SAM 3 is a segmentation model, not "Checkpoint"
     from pccomfy.ui_settings import kind_text
     assert kind_text({"kind": "LoRA", "feature": "Upscale, Refine"}) == "LoRA (for: Upscale, Refine)"

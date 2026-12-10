@@ -16,6 +16,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -259,7 +260,7 @@ def git_update(root: Path = ROOT) -> tuple[bool, str]:
         changed = _git(root, "diff", "--name-only", before, after, timeout=20).stdout.split()
     except (OSError, subprocess.SubprocessError) as e:
         return False, f"git could not run ({type(e).__name__})."
-    setup = "setup-windows.bat" if os.name == "nt" else "./setup-linux.sh"
+    setup = "setup-windows.bat" if os.name == "nt" else ("./setup-mac.sh" if sys.platform == "darwin" else "./setup-linux.sh")
     if "requirements.txt" in changed:
         return True, f"Updated. Run {setup} again, then restart PxC."
     return True, "Updated. Restart PxC to use the new version."

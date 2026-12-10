@@ -61,6 +61,31 @@ def test_tiny_red_specks_are_no_scribble():
     assert scribble.find_by_colour(im).how == "red"
 
 
+def _two_figures(scale: float) -> Image.Image:
+    """T1 retest p08 (5.12.): two red stick figures with a small gap and a red garland far off, at 1067 px wide x scale."""
+    W, H = round(1067 * scale), round(1600 * scale)
+    im = Image.new("RGB", (W, H), PHOTO)
+    d = ImageDraw.Draw(im)
+    w = max(2, round(12 * scale))
+    for x0 in (230, 310):                                    # the figures, 80 px apart at 1 MP: one area there, two at 8 MP before
+        x0 = round(x0 * scale)
+        d.line([(x0, round(1000 * scale)), (x0 + round(60 * scale), round(1300 * scale))], fill=scribble.RED, width=w)
+    d.rectangle((0, round(640 * scale), round(30 * scale), round(700 * scale)), fill=scribble.RED)   # the garland, smaller
+    return im
+
+
+def test_two_figures_are_one_scribble_at_every_size():
+    """The gap between two parts counts the same at 1 MP and at 8 MP: the grid grows with the picture (before, at 8 MP only
+    the left figure was redrawn and the right one showed through the crop's fading edge). The garland stays out."""
+    for scale in (1.0, 2309 / 1067):
+        im = _two_figures(scale)
+        found = scribble.find_by_colour(im)
+        assert found.how == "red", scale
+        b = found.box
+        assert b.x < 230 * scale and b.x + b.w > 360 * scale, (scale, _t(b))         # both figures
+        assert b.x > 30 * scale and b.y > 700 * scale, (scale, _t(b))                # not the garland
+
+
 def test_a_thin_frame_round_an_area_is_a_scribble():
     """Writer round 10.11., picture 8: a 2 px red rectangle round a facade (481 pixels in 1.5 MP, the minimum is 762) was
     not found; a thin frame counts with half the pixels when its box covers 1 % of the picture. A speck still does not."""

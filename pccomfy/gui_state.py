@@ -44,7 +44,10 @@ class StateMixin:
         connection (in a thread), so a ComfyUI that was closed turns it red and a started one turns it green (user 4.11.)."""
         if os.environ.get("PCCOMFY_NO_WATCH"):
             return
-        if not getattr(self, "_watching", False):
+        # not during a run (user 10.12., "Immer an, kein Häkchen"): /system_stats asks ComfyUI for the GPU memory, which with
+        # Qwen Image 2.1 on 8 GB can deadlock the sampler that is moving its KV cache (ComfyUI issue #17435,
+        # docs/plan/qwen-haenger.md); the run reports a lost ComfyUI itself over the WebSocket, the dot asks again after it
+        if not getattr(self, "_watching", False) and not getattr(self, "_running", False):
             self._watching, url = True, self.comfy.url
 
             def work():
@@ -126,6 +129,9 @@ class StateMixin:
             except ComfyError as e:
                 info["comfy"] = False
                 info.setdefault("err", str(e))
+            if info["comfy"]:
+                vram = getattr(self.comfy, "vram_gb", None)   # the top of "Original size" for Qwen (user 8.12. late); None on error
+                info["vram"] = vram() if vram else None
             self.events.put(("refresh", info))
         threading.Thread(target=work, daemon=True).start()
 
@@ -142,10 +148,14 @@ class StateMixin:
                 self.v_clip.set(CLIP_DEFAULT)
         if info.get("loras") is not None:
             self.all_loras = list(info["loras"])
+            self._lora_words_all()          # rows shown before the list was read ask for their trigger words now (LM2)
         if info.get("samplers"):
             self.cb_sampler["values"] = info["samplers"]
         if info.get("scheds"):
             self._sched_names = list(info["scheds"])
+        if "vram" in info:
+            self._vram_gb = info["vram"]
+            self._update_native_max()
         self.templates = [t for t in list_templates(self.workflows_dir) if t.name not in models.PARKED_WORKFLOWS]
         self.cb_workflow["values"] = [BUILTIN] + [t.name for t in self.templates]
         if self.v_workflow.get() not in self.cb_workflow["values"]:
@@ -199,12 +209,11 @@ class StateMixin:
             "gen_mp": int(self.v_gen_mp.get()), "downsize": bool(self.v_downsize.get()),
             "mask_grow": int(self.v_grow.get()), "mask_blur": int(self.v_blur.get()), "overlap": int(self.v_overlap.get()),
             "scale": self._scale(),
-            "enhance": bool(self.v_enhance.get()),
+            "enhance": bool(self.v_enhance.get()), "reroll_every": bool(self.v_reroll_every.get()),
             "turbo": bool(self.v_turbo.get()), "stage_on": bool(self.v_stage.get()), "stage2_on": bool(self.v_stage2.get()), "stage3_on": bool(self.v_stage3.get()), "stage_strengths": [round(float(v.get()), 2) for v in self.v_sstr], "loras": self._lora_saved(), "detail": round(float(self.v_detail.get()), 2),
             "lora_strength": round(float(self.v_lora_str.get()), 2),
             "layer_mask": layer_mask_key(self.v_lmask.get()),
             "feather_pct": round(float(self.v_feather.get()), 1),
-            "mask_density": int(self.v_density.get()),
             "prompt": self._prompt_text(), "negative": self.t_neg.get("1.0", "end").strip(),
         }
 
@@ -262,6 +271,7 @@ class StateMixin:
         put(self.v_overlap, "overlap", int)
         put(self.v_scale, "scale", scale_text)
         put(self.v_enhance, "enhance", bool)
+        put(self.v_reroll_every, "reroll_every", bool)
         put(self.v_turbo, "turbo", bool)
         put(self.v_stage, "stage_on", bool)
         put(self.v_stage2, "stage2_on", bool)
@@ -284,8 +294,6 @@ class StateMixin:
         self._on_detail()
         put(self.v_feather, "feather_pct", float)
         self._on_feather()
-        put(self.v_density, "mask_density", int)
-        self._on_density()
         if "layer_mask" in s:
             self.v_lmask.set(LAYER_MASKS[layer_mask_key(s["layer_mask"])])
         self._update_feather_state()
@@ -311,11 +319,12 @@ class StateMixin:
             "native": req.native, "native_mp": req.native_mp,
             "gen_mp": int(self.v_gen_mp.get()), "downsize": bool(self.v_downsize.get()),
             "context": req.context, "mask_grow": req.mask_grow, "mask_blur": req.mask_blur, "overlap": req.overlap, "scale": req.scale,
-            "on_top": bool(self.v_top.get()), "adv_open": bool(self.v_adv_open.get()), "model": self.v_model.get(), "neg_open": bool(self.v_neg_open.get()), "prompt_h": self._prompt_lines(), "enhance": bool(self.v_enhance.get()), "turbo": req.turbo, "layer_mask": req.layer_mask, "mask_density": req.mask_density,
+            "on_top": bool(self.v_top.get()), "adv_open": bool(self.v_adv_open.get()), "lora_open": bool(self.v_lora_open.get()), "fill_refs_open": bool(self.v_fill_refs_open.get()) if hasattr(self, "v_fill_refs_open") else bool(self.state.get("fill_refs_open", False)), "model": self.v_model.get(), "neg_open": bool(self.v_neg_open.get()), "prompt_h": self._prompt_lines(), "neg_h": self._neg_lines(), "enhance": bool(self.v_enhance.get()), "turbo": req.turbo, "layer_mask": req.layer_mask,
             "stage_on": req.stage_on, "stage2_on": bool(self.v_stage2.get()), "stage3_on": bool(self.v_stage3.get()), "stage_strengths": [round(float(v.get()), 2) for v in self.v_sstr], "detail": req.detail, "loras": self._lora_saved(), "loras_by_model": self._lora_lists(), "lora_strength": req.lora_strength if req.lora_strength is not None else self.state.get("lora_strength", 1.0),
             "runs": dict(self.state.get("runs", {})),
             "model_by_mode": dict(getattr(self, "_mode_model", None) or self.state.get("model_by_mode") or {}),
             "mode_by_model": dict(getattr(self, "_model_mode", None) or self.state.get("mode_by_model") or {}),
             "win_pos": list(getattr(self, "_win_pos", None) or self.state.get("win_pos") or []) or None,
             "queue_cols": self.state.get("queue_cols"), "queue_size": self.state.get("queue_size"),   # the queue window (19.11.)
+            "unlocked_windows": self.state.get("unlocked_windows") or {},   # the lock in Layout, Cut out, Queue, Settings (9.12.)
         })

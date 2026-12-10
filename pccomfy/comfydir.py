@@ -11,7 +11,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
-from .hostos import IS_LINUX, IS_WINDOWS
+from .hostos import IS_LINUX, IS_MAC, IS_WINDOWS
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
@@ -92,6 +92,30 @@ def _find_root_linux(port: int, proc: str = "/proc") -> Path | None:
     return None
 
 
+def lsof_cwd(text: str) -> str:
+    """Pure: the working folder in `lsof -a -p <pid> -d cwd -Fn` output (the line that starts with "n")."""
+    for line in (text or "").splitlines():
+        if line.startswith("n") and len(line) > 1:
+            return line[1:]
+    return ""
+
+
+def _find_root_mac(port: int, run=subprocess.run) -> Path | None:
+    """macOS (docs/plan/mac.md M1, untested on a real Mac): the process that listens on ``port`` (lsof), its command line
+    (``ps``) and working folder (lsof again)."""
+    from .portowner import _mac_pid
+    pid = _mac_pid(port, run=run)
+    if pid is None:
+        return None
+    try:
+        cmd = run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout.strip()
+        cwd = lsof_cwd(run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    exe = cmd.split()[0] if cmd else ""
+    return root_from_process(exe, cmd, cwd)
+
+
 # Windows (user 17.11.): the port is asked for without "-State Listen": on PC B Windows reported ComfyUI's waiting socket as
 # FinWait1 or with no state at all, so the lookup found it in 1 of 6 tries and the window asked for the folder. The waiting socket
 # is the one with no remote end (RemotePort 0). Found none: the python processes that run a main.py (pick_process chooses).
@@ -136,11 +160,13 @@ def pick_process(answer: dict, port: int) -> Path | None:
 def find_root(url: str, timeout: float = 10.0) -> Path | None:
     """The ComfyUI folder of the process that waits on the port of ``url`` (only for a local server), or None."""
     parts = urllib.parse.urlsplit(url)
-    if (parts.hostname or "") not in LOCAL_HOSTS or not (IS_WINDOWS or IS_LINUX):
+    if (parts.hostname or "") not in LOCAL_HOSTS or not (IS_WINDOWS or IS_LINUX or IS_MAC):
         return None
     port = parts.port or 8188
     if IS_LINUX:
         return _find_root_linux(port)
+    if IS_MAC:
+        return _find_root_mac(port)
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_SCRIPT.format(port=int(port))],
                              capture_output=True, text=True, timeout=timeout,
@@ -152,6 +178,21 @@ def find_root(url: str, timeout: float = 10.0) -> Path | None:
 
 
 _EXTRA_KEYS = {"text_encoders": ("text_encoders", "clip"), "diffusion_models": ("diffusion_models", "unet")}      # old and new names of a folder
+
+
+def _strip_comment(raw: str) -> str:
+    """The line without its YAML comment: a "#" at the start or after a space or tab, outside quotes. A "#" inside a
+    path ("D:\\AI#2\\loras") stays part of it (issue pxc #7)."""
+    quote = ""
+    for i, ch in enumerate(raw):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'" and (i == 0 or raw[i - 1] in " \t:"):
+            quote = ch
+        elif ch == "#" and (i == 0 or raw[i - 1] in " \t"):
+            return raw[:i].rstrip()
+    return raw.rstrip()
 
 
 def extra_model_dirs(models_dir: Path, folder: str) -> list[Path]:
@@ -166,7 +207,7 @@ def extra_model_dirs(models_dir: Path, folder: str) -> list[Path]:
     sections: list[dict[str, list[str]]] = []
     key, key_indent, block = "", 0, False
     for raw in text.splitlines():
-        line = raw.split("#", 1)[0].rstrip()
+        line = _strip_comment(raw)
         if not line.strip():
             continue
         indent, body = len(line) - len(line.lstrip()), line.strip()

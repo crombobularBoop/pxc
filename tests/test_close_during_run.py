@@ -128,6 +128,29 @@ def gui_checks():
     assert stopped and destroyed and len(noted) == 1 and noted[0][1:] == ("Edit · Flux 2", "photo.png", 100.0), noted
     assert app._run_t0 is None, "the done event does not add a second row"
 
+    # the close question is open and PhotoCraft is closed (user 1.12.): the question goes first, before the slow stop at
+    # ComfyUI, together with the plugin window; the run is stopped and PxC closes as before
+    order = []
+
+    class Dlg:
+        def __init__(self):
+            self.alive = True
+
+        def winfo_exists(self):
+            return self.alive
+
+        def destroy(self):
+            self.alive = False
+            order.append("dialog")
+    dlg = Dlg()
+    reset()
+    app._close_dlg = dlg
+    app.root.withdraw = lambda: order.append("hide")
+    app.bridge.stop_at_comfy = lambda: order.append("stop") or True
+    app._quit(ask=False)
+    assert order[:2] == ["dialog", "hide"] and "stop" in order and destroyed, order
+    assert not dlg.alive and app._close_dlg is None
+
 
 def main():
     bridge_checks()

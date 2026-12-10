@@ -10,7 +10,7 @@ from __future__ import annotations
 import difflib
 from pathlib import Path
 
-from . import comfydir, inventory, manifest, namematch, sthead
+from . import comfydir, inventory, manifest, namematch, sdxl, sthead
 from .gui_common import *  # noqa: F401,F403
 from .gui_common import __all__ as _ALL  # noqa: F401
 from .ui_downloads import browser_only, site_hint, size_text
@@ -20,7 +20,7 @@ from .ui_downloads import browser_only, site_hint, size_text
 def lora_use(key: str, name: str) -> str:
     """"Upscale, Refine": the functions of the model ``key`` whose standard settings need the LoRA ``name``, in the order of
     the function list, short (SHORT_MODES; user 28.11.); "" when none does. The window puts it in "(for: ...)" (user 29.11.)."""
-    short = {**SHORT_MODES, "txt2img": "Text to image"}      # "Text" alone reads unclear
+    short = {**SHORT_MODES, "txt2img": "Text to image", "layout": "Layout to image"}      # "Text" alone reads unclear
     used = [short.get(m, m) for m, _l in MODE_LABELS if m in models.BY_KEY[key].modes and name in inventory.mode_files(key, m)]
     return ", ".join(used)
 
@@ -64,7 +64,11 @@ class SettingsDataMixin:
                                                           "size": size_text(sum(f.size for f in direct))}))
                 needed = [x for x in row["files"] if x[2] == "required"]
                 extra = [x for x in row["files"] if x[2] != "required"]
-                rows.append(("head", REQUIRED_HEAD))
+                if row["key"] in manifest.ANY_CHECKPOINT:      # SDXL (SX4): its checkpoint rows instead of fixed files
+                    rows.append(("head", CHECKPOINTS_HEAD))
+                    rows.append(("sdxl", self._sdxl_rows()))
+                else:
+                    rows.append(("head", REQUIRED_HEAD))
                 last_unet = max((i for i, x in enumerate(needed) if x[0].kind == "unet"), default=-1)
                 for i, (f, found, level) in enumerate(needed):
                     data = self._file_data(f, found, level)
@@ -83,22 +87,44 @@ class SettingsDataMixin:
                 rows.append(("stop", [f.name for f, _fd, _lv in row["files"]]))
             rows.append(("head", ADDITIONAL_HEAD))
             add_names = []
-            for f, found, use, keys in self.inv.additional_rows():
+            adds = sorted(self.inv.additional_rows(), key=lambda r: r[0].kind == "preview")     # Cut out first, then preview
+            for f, found, use, keys in adds:
+                if f.kind == "preview" and rows[-1] != ("head", PREVIEW_HEAD) and ("head", PREVIEW_HEAD) not in rows:
+                    rows.append(("head", PREVIEW_HEAD))
                 add_names.append(f.name)
                 rows.append(("file", {**self._file_data(f, found, "optional"),
                                       "use": manifest.ADDITIONAL_USE.get(f.name) or f"{use} in " + ", ".join(models.SHORT[k] for k in keys)}))
             rows.append(("stop", add_names))
         return rows
 
+    def _sdxl_rows(self) -> dict:
+        """The Custom model entry (CM4, user 4.12.; SX4): {"rows": ((index, name, found, hidden), ...), "choices": every model
+        file found, "presets": ((preset key, only suggested), ...) per row (SX8), "families": the family label per row ("" =
+        not recognised), "missing": per row what keeps the file from running ([] = it runs), "experimental": per row True for a
+        family or preset not tested with PxC (the flask sign, user 4.12.)}. Every file found is entered
+        once by itself (sdxl.entries); x deletes a row, "+" adds an empty one."""
+        inv = self.inv
+        found = inv.custom_names() if inv is not None else []
+        hid = sdxl.hidden()
+        names = sdxl.entries(found)
+        folder = getattr(inv, "models_dir", None) if inv is not None else None
+        fams = tuple(inv.custom_info(n)[1].label if inv is not None and n in found else "" for n in names)
+        miss = tuple(tuple(inv.custom_missing(n)) if inv is not None and n in found else () for n in names)
+        presets = tuple(sdxl.preset(n, folder) if n else ("", False) for n in names)
+        from . import custom_model
+        exp = tuple(bool(n) and n in found and custom_model.is_experimental(inv.custom_info(n)[1].family, presets[i][0])
+                    for i, n in enumerate(names)) if inv is not None else tuple(False for _ in names)
+        return {"rows": tuple((i, n, n in found, n in hid) for i, n in enumerate(names)), "choices": tuple(found),
+                "presets": presets, "families": fams, "missing": miss, "experimental": exp}
+
     def _mode_cover(self, key: str) -> list[tuple]:
         """The functions a model covers: (mode key, label, state, tooltip); state ready / missing (a file or node is missing) /
-        none (the model does not offer it). Named as in the main window (user 19.11.): the tab "Edit canvas" for the whole-picture
-        edit, and the two tabs that are no mode of their own: "Insert reference" (Flux 3, under Fill; runs as Multi image edit)
-        and "Scribble with reference" (runs as Scribble on photo)."""
+        none (the model does not offer it). Named as in the main window (user 19.11.): the tab "Edit image" for the whole-picture
+        edit, and the tab that is no mode of its own: "Scribble with reference" (runs as Scribble on photo). "Insert
+        reference" is gone (FR4, user 7.12.): its reference image is part of Fill Selection."""
         m = models.BY_KEY[key]
-        names = {"edit": "Edit canvas", "multi_edit": "Multi image edit"}      # the tab names under the prompt
-        extra = {"inpaint": ("bbox", "Insert reference", "multi_edit", bool(m.bbox)),
-                 "scribble": ("refscribble", models.REF_SCRIBBLE_LABEL, "scribble", "scribble" in m.modes and models.offers_ref_scribble(m))}
+        names = {"edit": "Edit image", "multi_edit": "Multi image edit"}      # the tab names under the prompt
+        extra = {"scribble": ("refscribble", models.REF_SCRIBBLE_LABEL, "scribble", "scribble" in m.modes and models.offers_ref_scribble(m))}
         out = []
 
         def add(mode, label, status_of, offered):
@@ -240,5 +266,5 @@ class SettingsDataMixin:
         return {n: h for n, h in hints.items() if h != HINT_SAME + expected}
 
 
-from .ui_settings import (ADDITIONAL_HEAD, HINT_INCOMPLETE, HINT_SAME, OPTIONAL_HEAD, REQUIRED_HEAD,  # noqa: E402
+from .ui_settings import (ADDITIONAL_HEAD, CHECKPOINTS_HEAD, PREVIEW_HEAD, HINT_INCOMPLETE, HINT_SAME, OPTIONAL_HEAD, REQUIRED_HEAD,  # noqa: E402
                           file_path)

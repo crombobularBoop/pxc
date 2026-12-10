@@ -93,7 +93,7 @@ def main():
     put("")
     app._sketch_away.clear()
 
-    # 1. own text -> Refine (ready-made prompts) and Upscale: the stock text wins; back in Edit canvas the own text
+    # 1. own text -> Refine (ready-made prompts) and Upscale: the stock text wins; back in Edit image the own text
     go("edit")
     put("make it night")
     go("refine")
@@ -128,7 +128,7 @@ def main():
     go("edit")
     assert text() == "a red bicycle", text()
 
-    # 5. Scribble on photo: its sentence wins, the own text comes back with Edit canvas
+    # 5. Scribble on photo: its sentence wins, the own text comes back with Edit image
     go("scribble")
     assert text() == models.SKETCH_SCRIBBLE, text()
     go("edit")

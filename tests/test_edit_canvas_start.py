@@ -1,5 +1,5 @@
 # tags: edit, start, window
-"""Edit starts on the tab "Edit canvas" (user 7.11.): a saved Multi image edit comes back as Edit canvas, other functions as they were.
+"""Edit starts on the tab "Edit image" (user 7.11.): a saved Multi image edit comes back as Edit image, other functions as they were.
 Hidden Tk window.
 
     python tests/test_edit_canvas_start.py
@@ -43,4 +43,4 @@ def start(mode):
 assert start("multi_edit") == "edit"
 assert start("edit") == "edit"
 assert start("inpaint") == "inpaint"
-print("ALL OK (edit canvas start)")
+print("ALL OK (edit image start)")

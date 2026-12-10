@@ -17,7 +17,7 @@ gui, cfgmod = t.gui, t.cfgmod
 def main():
     keys = [k for k, _ in gui.MODE_LABELS]
     assert ("multi_edit", "Multi image edit") in gui.MODE_LABELS and "reference" not in keys
-    assert keys.index("multi_edit") == keys.index("edit") + 1        # right of "Edit Canvas" (Expand and Edit swapped 27.10.)
+    assert keys.index("multi_edit") == keys.index("edit") + 1        # right of "Edit Image" (Expand and Edit swapped 27.10.)
     app = gui.App(cfgmod.load())
     wfdir = Path(app.workflows_dir)
     wfdir.mkdir(parents=True, exist_ok=True)
@@ -25,7 +25,8 @@ def main():
         if (t.ROOT / "workflows" / f).exists():
             shutil.copy(t.ROOT / "workflows" / f, wfdir / f)
     # every model that takes references has the mode, the others do not
-    for key in ("qwen", "fibo", "flux2", "flux3"):
+    assert "multi_edit" not in next(x for x in gui.models.MODELS if x.key == "fibo").modes     # taken out after T1 (user 5.12.)
+    for key in ("qwen", "flux2", "flux3"):
         m = next(x for x in gui.models.MODELS if x.key == key)
         assert "multi_edit" in m.modes and m.modes["multi_edit"].run_as == "edit" and m.max_refs > 0, key
         assert m.modes["multi_edit"].workflow == m.modes["edit"].workflow, key

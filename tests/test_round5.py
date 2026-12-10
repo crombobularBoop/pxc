@@ -60,12 +60,12 @@ def main():
         app.v_mode.set(mode)
         app._on_model()
 
-    # Layer mask: hidden for Text to image, Edit Canvas (every model) and Expand image; shown for Fill
+    # Layer mask: hidden for Text to image, Edit Image (every model) and Expand image; shown for Fill
     lm = rec(app.f_lm, "pack_forget")
     for key in ("qwen", "flux2", "flux3", "fibo"):
         lm.clear()
         pick(key, "edit")
-        assert lm, (key, "layer mask must be hidden in Edit Canvas")
+        assert lm, (key, "layer mask must be hidden in Edit Image")
     for key in ("qwen", "flux2", "flux3", "moss", "fibo", "krea2"):
         lm.clear()
         pick(key, "outpaint")
@@ -214,7 +214,7 @@ def main():
     # Remove Selection: the text box is usable on every model that has the function
     for key in ("qwen", "flux2", "flux3", "fibo"):
         assert models.BY_KEY[key].modes["remove"].remove_text, key
-    assert [k for k, _ in gui.MODE_LABELS][:6] == ["txt2img", "outpaint", "inpaint", "remove", "edit", "multi_edit"]
+    assert [k for k, _ in gui.MODE_LABELS][:7] == ["txt2img", "layout", "outpaint", "inpaint", "remove", "edit", "multi_edit"]
 
     # Flux 3: 15 steps in the edit and text to image workflows, 8 in Upscale (user 2.11.; the SeedVR2 pre-stage keeps its one step); Upscale shows "x 1.5"; a line above "Prompt"
     for wf, steps in (("flux3-klein-edit.json", 15), ("flux3-klein-t2i.json", 15), ("flux3-klein-upscale.json", 8)):
@@ -300,7 +300,7 @@ def main():
     for k in back: back[k].clear()
     pick("flux3", "edit")
     assert all(back.values())
-    # Flux 3 restore prompt without "people" (an older copy in the field is replaced); a tip under the prompt in Edit Canvas
+    # Flux 3 restore prompt without "people" (an older copy in the field is replaced); a tip under the prompt in Edit Image
     assert "people" not in models.FLUX3_DEFAULT and models.FLUX3_DEFAULT_OLD in models.STOCK_PROMPTS
     for key in ("qwen", "fibo", "flux2", "flux3"):     # the same tip for every model (user 3.11.)
         assert models.BY_KEY[key].modes["edit"].prompt_tip == models.EDIT_TIP, key
@@ -312,7 +312,7 @@ def main():
     assert gui.made_text(0, 1) == "opened 1 new document" and gui.made_text(0, 2) == "opened 2 new documents"
     assert gui.made_text(2, 1) == "created 2 layers"      # layers win when a run made both (not the case today)
     assert "people" not in models.FLUX2_DEFAULT and models.FLUX2_DEFAULT_OLD in models.STOCK_PROMPTS and models.FLUX2_DEFAULT.endswith("Keep the composition and colors exactly as they are.") and models.FLUX2_DEFAULT_PREV in models.STOCK_PROMPTS
-    assert models.EDIT_TIP == "Example: “Make the person smile.”"   # user 21.11.
+    assert models.EDIT_TIP == "Tip: Prompt Templates has ready-made edits."   # user 5.12.: short, a pointer to the styles
     assert app.lbl_hint["wrap"] == "word"      # selectable text
     # an info icon in front of the tip, both in one row (user 29.10.), in the brighter tip blue (user 3.11.)
     from pccomfy import gui_theme
@@ -329,8 +329,8 @@ def main():
     app.f_opts.winfo_manager = lambda: ""
     app._update_options_box(True, [])
     assert packs2[-1][1].get("after") is app.f_scale
-    # SeedVR2 (Flux 3 Upscale) and the Turbo LoRA (every Qwen function) sit in the Advanced settings, the rest under the prompt (user 6.11.)
-    for model, mode, adv in (("flux3", "upscale", True), ("qwen", "edit", True), ("qwen", "txt2img", True), ("flux3", "edit", False), ("flux2", "upscale", True), ("flux2", "refine", True), ("flux2", "edit", False), ("moss", "txt2img", False)):
+    # SeedVR2 (Flux 3 Upscale) sits in the Advanced settings, the rest under the prompt (user 6.11.); Qwen's Turbo LoRA under the prompt again (8.12.)
+    for model, mode, adv in (("flux3", "upscale", True), ("qwen", "edit", False), ("qwen", "txt2img", False), ("flux3", "edit", False), ("flux2", "upscale", True), ("flux2", "refine", True), ("flux2", "edit", False), ("moss", "txt2img", False)):
         pick(model, mode)
         assert app._opts_in_advanced() is adv, (model, mode)
     grids = rec(app.f_opts, "grid")
@@ -341,14 +341,24 @@ def main():
     app._update_options_box(True, [])
     assert grids and grids[-1][1].get("in_") is app.adv_body and grids[-1][1].get("row") == 7, grids     # under Sampler (20.11.)
     assert lifts
-    # Qwen: the Turbo LoRA at the top of the Advanced settings (17.11.), under the heading "Sampling" since 20.11. (f_samp)
+    # Qwen: the Turbo LoRA in the main window after "Enhance my Prompt" (user 8.12.; in the Advanced settings 17.11. to 8.12.)
     packs3, lifts[:] = rec(app.f_opts, "pack"), []
     pick("qwen", "edit")
     app.f_opts.winfo_manager = lambda: ""
+    app.f_scale.winfo_manager = lambda: ""       # no Upscale box in Qwen Edit
     app._opts_place = ""
     app._update_options_box(True, [])
-    assert packs3 and packs3[-1][1].get("in_") is app.f_samp and app._opts_place == "post", packs3
-    assert lifts, "the switch box must be lifted above the Advanced settings (it is no child of adv_body: else it is hidden there)"
+    assert packs3 and packs3[-1][1].get("after") is app._below_prompt() and app._opts_place == "", packs3
+    # Qwen Turbo has the LoRA in its file: no row at all (user 8.12.)
+    seen = []
+    app._update_options_box = lambda has_lora, stages: seen.append(has_lora)
+    app.v_turbo.set(True)
+    from pccomfy import variants as V
+    fake = next(v for v in V.VARIANTS if v.lora_off)        # Qwen Image 2.1 Turbo
+    app._variant = lambda: fake
+    app._on_workflow()
+    assert seen and seen[-1] is False, seen
+    del app._update_options_box, app._variant
 
     # Remove Selection with the name of the object (Flux Klein): the instruction names it; runs.jsonl says what was sent
     import tempfile
@@ -416,7 +426,7 @@ def main():
     # document unless "Downsize to canvas" is ticked, PLAN 2.0b)
     for m in models.MODELS:
         if "txt2img" in m.modes:
-            want = models.MINIMAX_T2I_TIP if m.key == "minimax" else models.T2I_TIP
+            want = {"minimax": models.MINIMAX_T2I_TIP, "ming": models.MING_T2I_TIP}.get(m.key, models.T2I_TIP)   # Ming: text in quotes (user 30.11.)
             assert m.modes["txt2img"].prompt_tip == want, m.key
     pick("flux3", "txt2img")
     assert app._hint_text == models.T2I_TIP

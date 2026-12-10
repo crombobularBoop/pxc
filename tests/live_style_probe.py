@@ -1,6 +1,6 @@
 """Manual GPU run (not part of run_all.py): the GPU probe of A+ (user 20.11., docs/plan/entscheidungen.md "Edit/Sketch-Stile
-heißen wie in Text to image, A+"). The Edit canvas and Sketch to image styles whose sentence changed with their new name
-run once on the owl photo (Edit canvas) and once on the owl sketch (Sketch to image) of data\\style-thumbs\\eingabe\\,
+heißen wie in Text to image, A+"). The Edit image and Sketch to image styles whose sentence changed with their new name
+run once on the owl photo (Edit image) and once on the owl sketch (Sketch to image) of data\\style-thumbs\\eingabe\\,
 with Qwen Image 2.1 through the real plugin path (live_style_thumbs: the window's request with Qwen's start settings, the
 bridge with the PhotoCraft simulator, the real ComfyUI).
 
@@ -90,7 +90,7 @@ def cmd_view(a):
              "body{background:#282828;color:#e6e6e6;font:14px Segoe UI,sans-serif;margin:16px}h2{margin:20px 0 6px}"
              ".row{display:flex;flex-wrap:wrap;gap:10px}.t{width:320px;font-size:12px}"
              ".t img{width:320px;display:block;background:#3a3a3a}.in{outline:2px solid #378ef0}</style>"]
-    for mode, label in (("edit", "Edit canvas (owl photo)"), ("sketch", "Sketch to image (owl sketch)")):
+    for mode, label in (("edit", "Edit image (owl photo)"), ("sketch", "Sketch to image (owl sketch)")):
         src = lt.OUT / "eingabe" / INPUT[mode]
         parts.append(f"<h2>{label}</h2><div class='row'><div class='t'><a href='{src.as_uri()}'>"
                      f"<img class='in' src='{src.as_uri()}'></a>Input</div>")

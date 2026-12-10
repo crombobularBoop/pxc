@@ -52,6 +52,8 @@ def pages_to_check(day: int, slow: bool) -> list[list[tuple[str, str, str]]]:
     (`day`), so over the days every page comes up (user 24.11., choice A3; the full run goes with every "fertig, lade hoch")."""
     out = []
     for key, m in models.BY_KEY.items():
+        if key == "sdxl":       # saves per checkpoint, not per page (SX5, 3.12.): tests/test_sdxl_window.py
+            continue
         pages = [(key, mode, m.modes[mode].workflow) for mode in m.modes if m.modes[mode].workflow]
         if pages and not slow:
             i = day % len(pages)

@@ -1,6 +1,6 @@
 # tags: styles, prompt
 """The Styles button beside the prompt (user 1.11.): styles.json (style prompts of the Krea 2 Style Explorer, MIT; for Text to image
-84 with descriptive names in 13 groups since plan B step 3, 10.11.; before 186 in 9 groups; + 7 own studio and stock styles), the loader (a broken file means no styles), the palette icon, the button (only in a mode that has styles), a click on an entry is ADDED to the prompt after a line break (Text to image; Edit canvas and Sketch to image set the whole sentence, 47 styles from tools/styles-looks.json), and the whole text of every entry is kept for the hover box.
+84 with descriptive names in 13 groups since plan B step 3, 10.11.; before 186 in 9 groups; + 7 own studio and stock styles), the loader (a broken file means no styles), the palette icon, the button (only in a mode that has styles), a click on an entry is ADDED to the prompt after a line break (Text to image; Edit image and Sketch to image set the whole sentence, 47 styles from tools/styles-looks.json), and the whole text of every entry is kept for the hover box.
 Stubbed Tk.
 
     python tests/test_styles.py
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def data_checks():
     from pccomfy import models
     got = styles.load()
-    assert list(got) == ["txt2img", "edit", "sketch"], list(got)    # Edit canvas and Sketch to image since plan B (10.11.)
+    assert list(got) == ["txt2img", "edit", "sketch"], list(got)    # Edit image and Sketch to image since plan B (10.11.)
     look_checks(got)
     sk = {s["name"]: s["text"] for g in got["sketch"] for s in g["styles"]}
     # a new style keeps what was typed for <WHAT IT SHOWS> (decision 8)
@@ -94,7 +94,7 @@ def data_checks():
 
 
 def look_checks(got):
-    """Edit canvas and Sketch to image (plan B, 10.11.): styles.json is what tools/build_style_looks.py makes of
+    """Edit image and Sketch to image (plan B, 10.11.): styles.json is what tools/build_style_looks.py makes of
     tools/styles-looks.json; 11 tested styles of the pilot + 36 chosen by the user (10.11.), 3D only in Sketch to image."""
     from pccomfy import models
     if not (ROOT / "tools" / "build_style_looks.py").exists():     # tools/ is private since 17.11. (release export)
@@ -114,21 +114,25 @@ def look_checks(got):
     three_d = {s["name"] for g in src if g["name"] == "3D & craft" for s in g["styles"]}
     assert len(three_d) == 4 and not three_d & set(ed) and three_d <= set(sk)      # 3D render 0/6 on photos (pilot); 2 merged 20.11.
     assert "Pencil gesture sketch" in ed and "Pencil gesture sketch" in sk     # took over Pencil drawing in Sketch (A+, 20.11.)
-    # A+ (user 20.11.): a style of Edit canvas / Sketch to image whose look Text to image has too carries its name there
+    # A+ (user 20.11.): a style of Edit image / Sketch to image whose look Text to image has too carries its name there
     t2i = {s["name"] for g in got["txt2img"] for s in g["styles"]}
     own = set(ed) | set(sk)
-    # every style of Edit canvas is in Text to image too, with the same picture (user 21.11.; the last three of 20.11. came in
+    # every style of Edit image is in Text to image too, with the same picture (user 21.11.; the last three of 20.11. came in
     # with their own Text to image words in tools/styles-own.json); Sketch has none of its own either
     assert own - t2i == set(), sorted(own - t2i)
     assert all(styles.thumb_path(n) is not None for n in set(ed) & t2i)
     # the tested sentences stay word for word; every other text is look in its frame
+    # Etching in Edit image: draft 2 word for word (user 5.12. evening, 3A); Sketch to image keeps the frame (Fibo good in T4N)
+    assert ed["Etching, cross-hatched"] == models.ETCHING_EDIT and "19th-century book engraving" in models.ETCHING_EDIT
+    assert sk["Etching, cross-hatched"].startswith("Turn this sketch of " + models.SKETCH_MARK + " into a copperplate etching")
     assert sk["Realistic photo"] == models.SKETCH_PHOTO and sk["Animated film"] == models.SKETCH_ILLUSTRATION
     mark = models.SKETCH_MARK
     assert all(t.count(mark) == 1 for t in sk.values()) and all(mark not in t for t in ed.values())
     for s in all_src:
+        fixed = s.get("fixed", {})
         if "edit" in s["tabs"]:
-            assert ed[s["name"]] == models.EDIT_FRAME.format(look=s["look"])
-        if "sketch" in s["tabs"] and "fixed" not in s:
+            assert ed[s["name"]] == (getattr(models, fixed["edit"]) if "edit" in fixed else models.EDIT_FRAME.format(look=s["look"]))
+        if "sketch" in s["tabs"] and "sketch" not in fixed:
             no_lines = "" if s.get("lines") else models.SKETCH_NO_LINES      # user 18.11.: no sketch lines left
             assert sk[s["name"]] == models.SKETCH_FRAME.format(look=s["look"]) + no_lines
     # 18.11.: the sentence on 31 styles (Realistic photo has it in its own words), never on the 14 line styles
@@ -171,9 +175,11 @@ def icon_checks():
 
 def gui_checks():
     app = ra.make()
-    assert set(app.m_styles) == {k for k, _l in gui_common.MODE_LABELS} | {"txt2img", "edit", "sketch"} and len(app._style_texts) == 73 + 7 + 3 + 34 + 38
+    # Layout to Image takes the styles of Text to image (user 1.12. evening): they count twice in the menus
+    assert set(app.m_styles) == {k for k, _l in gui_common.MODE_LABELS} | {"txt2img", "edit", "sketch"} and len(app._style_texts) == 2 * (73 + 7 + 3) + 34 + 38
+    assert app._styles["layout"] is app._styles["txt2img"]
     assert not str(app.b_styles.cget("text")) and app.b_styles.cget("image")      # an icon in the column right of the field (12.11.)
-    # the button: only in Text to image, Edit canvas and Sketch to image
+    # the button: only in Text to image, Edit image and Sketch to image
     ra.go(app, "flux3", "txt2img")
     app._on_mode_ui()
     assert app._styles_shown
@@ -208,7 +214,7 @@ def gui_checks():
 
 
 def edit_checks(app):
-    """Edit canvas (plan B, 10.11.): Styles sets the whole sentence and is remembered, but opening the tab leaves the field as
+    """Edit image (plan B, 10.11.): Styles sets the whole sentence and is remembered, but opening the tab leaves the field as
     it was (user 10.11.), and an empty field still runs as before (no style message)."""
     from pccomfy import config as cfgmod, models
     text = lambda: app.t_prompt.get("1.0", "end").strip()

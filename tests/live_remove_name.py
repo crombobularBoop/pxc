@@ -122,10 +122,14 @@ NEW_TARGET_PROMPT = ("Remove {target} inside the red {shape} completely, includi
 NEW_TARGET_PROMPT_D = ("Remove {target} inside the red {shape} completely, including every part of it and anything it holds. "
                        "Paint the empty scenery behind it, continuing the surroundings. Keep every other object that only "
                        "partly reaches into the red {shape} exactly as it is. Also remove the red {shape} itself.")
+# P (5.12., --pair DP --models flux3): sentence D plus the user's words from LP0 ("preserve contrast, preserve blur" helped
+# Flux 3 Remove against too sharp results in blurred parts and too bright layers); tested before the plugin changes
+NEW_TARGET_PROMPT_P = NEW_TARGET_PROMPT_D.replace(" Also remove the red", " Preserve contrast, preserve blur. Also remove the red")
 # F (16.11.): the user's own words as the name in sentence D, no text model (user_name)
-SENTENCES = {"C": "NEW_TARGET_PROMPT", "C2": "REMOVE_TARGET_PROMPT_ALT", "D": "NEW_TARGET_PROMPT_D", "F": "NEW_TARGET_PROMPT_D"}
+SENTENCES = {"C": "NEW_TARGET_PROMPT", "C2": "REMOVE_TARGET_PROMPT_ALT", "D": "NEW_TARGET_PROMPT_D", "F": "NEW_TARGET_PROMPT_D",
+             "P": "NEW_TARGET_PROMPT_P"}
 # the rating window of the Expand round pairs the "cap" 1.0 against 2.0: the first variant of --pair is 1.0, the second 2.0
-PAIRS = {"AC": ("A", "C"), "CD": ("C", "D"), "DE": ("D", "E"), "FE": ("F", "E")}
+PAIRS = {"AC": ("A", "C"), "CD": ("C", "D"), "DE": ("D", "E"), "FE": ("F", "E"), "DP": ("D", "P")}
 
 
 def case(cid: str) -> tuple:
@@ -312,6 +316,8 @@ def writers(models_: tuple) -> dict:
 
 
 def model_list(a) -> tuple:
+    if getattr(a, "models", None):         # --models flux3 (the P probe, 5.12.)
+        return tuple(a.models)
     return MODELS + (("qwen",) if getattr(a, "qwen", False) else ())
 
 
@@ -517,10 +523,14 @@ def run_case(comfy, app, folder: Path, model: str, cid: str, variant: str, seed:
     elif variant != "A":
         s = SENTENCES[variant]
         bridge.REMOVE_TARGET_PROMPT = getattr(bridge, s) if s.startswith("REMOVE_") else globals()[s]
+    keep_named = bridge.REMOVE_NAMED_PROMPT     # Flux 3 / Flux 2 / Fibo send sentence D from the plugin itself (16.11.)
+    if variant == "P":
+        bridge.REMOVE_NAMED_PROMPT = NEW_TARGET_PROMPT_P
     try:
         Bridge(pc, comfy, tmp).run(req)
     finally:
         bridge.REMOVE_TARGET_PROMPT = keep
+        bridge.REMOVE_NAMED_PROMPT = keep_named
     return pc.composite(pc.doc)
 
 
@@ -702,7 +712,7 @@ def cmd_rate(a):
         cid = ph.split("-")[0]
         return (f"{models.BY_KEY[model].label} · Remove · Fall {ph}\nEntfernen: {case(cid)[2]}\nWorauf achten: Ist das Objekt "
                 "in der Auswahl (rot umrandet im Eingabebild) ganz weg, ohne Reste? Nichts Neues hineingemalt? Hintergrund "
-                "glaubhaft, keine Kante, keine rote Linie, Umgebung gleich?\nFrage: Welches Bild ist insgesamt besser?  "
+                "glaubhaft, keine Kante, keine rote Linie, Umgebung gleich? Helligkeit und Unschärfe wie die Umgebung?\nFrage: Welches Bild ist insgesamt besser?  "
                 "(Klick auf das kleine Bild: Eingabe in voller Größe)"), task_picture(out, cid, folder)
 
     ler.cmd_rate(argparse.Namespace(mode="pairs", round=str(out), title="Remove mit Namen", describe=describe))
@@ -772,6 +782,7 @@ def main():
         s.add_argument("--images", required=True)
         s.add_argument("--url")
         s.add_argument("--qwen", action="store_true")
+        s.add_argument("--models", nargs="+", choices=MODELS + ("qwen",), help="only these models (default: Flux 2, Flux 3, Fibo)")
         if name in ("dry", "run"):
             s.add_argument("--question", choices=tuple(QUESTIONS), default="a")
             s.add_argument("--c2", action="store_true")

@@ -206,6 +206,26 @@ def test_queued_text_to_image_from_picture():
         srv.server_close()
 
 
+def test_layout_queues_as_its_own_function():
+    """Layout to Image (2.12., sixth round of the Layout window): it runs as Text to image, but Generate's rule "only behind
+    the same function" (choice D) sees it as Layout to Image: open_modes says "layout", not "txt2img"."""
+    tmp = tempfile.mkdtemp()
+    pc = Q.two_docs(tmp)
+    pc.active = 1
+    r, got, b = Q.runner("http://127.0.0.1:9", pc=pc, tmp=tmp, gate=lambda: False)
+    req = Request(mode="txt2img", workflow=str(Q.WF / "flux3-klein-t2i.json"))
+    req.params = workflows.GenParams(prompt="a poster", seed=3)
+    assert JQ.window_fn(req) == "txt2img"
+    req.box_layout = {"meta": "", "boxes": [{"type": "object", "x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3, "desc": "a car",
+                                            "text": "", "tags": "", "palette": []}]}
+    assert JQ.window_fn(req) == "layout"
+    bid = r.start_batch(gen_spec(req, label="Layout to Image · MOSS Image"))
+    Q.wait_until(lambda: len(r.jobs(bid)) == 1, what="the Layout to Image job")
+    assert r.batch(bid)["fn"] == "layout" and r.jobs(bid)[0]["mode"] == "txt2img"
+    assert r.open_modes() == {"layout"}, r.open_modes()
+    assert JQ.Batch.from_dict({"id": "x", "mode": "edit", "source": JQ.SOURCE_ACTIVE}).fn == "", "an old queue file loads"
+
+
 def test_only_four_functions_queue():
     """User 23.11. evening (choice D): Multi Edit (reference images), Sketch, Scribble (a scribble) and Insert reference
     (BBOX) never wait in the queue; start_batch refuses them before anything is collected."""
@@ -424,9 +444,9 @@ def window_tests():
     # which functions may wait in the queue (user 23.11. evening, choice D): Refine, Upscale, Edit, Text to image, and
     # only behind the same function; Multi Edit, Sketch, Scribble, Fill, Remove, Expand never
     mode0 = app.v_mode.get()
-    app._run_mode = lambda: {"multi_edit": "edit", "sketch": "edit", "scribble": "edit"}.get(app.v_mode.get(), app.v_mode.get())
+    app._run_mode = lambda: {"multi_edit": "edit", "sketch": "edit", "scribble": "edit", "layout": "txt2img"}.get(app.v_mode.get(), app.v_mode.get())
     app._bbox_on = lambda: False
-    for mode, ok in (("txt2img", True), ("multi_edit", False), ("refine", True), ("upscale", True), ("edit", True),
+    for mode, ok in (("txt2img", True), ("layout", True), ("multi_edit", False), ("refine", True), ("upscale", True), ("edit", True),
                      ("sketch", False), ("scribble", False), ("inpaint", False), ("remove", False), ("outpaint", False)):
         app.v_mode.set(mode)
         assert (app._queue_refusal() == "") == ok, (mode, app._queue_refusal())
@@ -441,8 +461,12 @@ def window_tests():
     assert app._queue_refusal() == ""
     app.v_mode.set("edit")
     assert app._queue_refusal() == gui.QUEUE_OTHER_FN.format(run="Text to Image"), app._queue_refusal()
+    app.v_mode.set("layout")                # Layout to Image runs as Text to image, but is a function of its own (2.12.)
+    assert app._queue_refusal() == gui.QUEUE_OTHER_FN.format(run="Text to Image"), app._queue_refusal()
+    app._run_wmode = "layout"
+    assert app._queue_refusal() == ""
     app._run_wmode = "multi_edit"           # a direct Multi Edit run: Edit may not wait behind it either
-    assert app._queue_refusal() == gui.QUEUE_OTHER_FN.format(run="Multi image edit")
+    assert app._queue_refusal() == gui.QUEUE_NOTHING.format(run="Multi image edit")
     app._running = real_running
     open_modes.add("refine")                # a batch or queued click of Refine waits
     assert app._queue_refusal() == gui.QUEUE_OTHER_FN.format(run="Refine Image")

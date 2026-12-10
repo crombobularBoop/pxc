@@ -290,7 +290,7 @@ def custom_checks(app):
     assert getattr(app, "_cp_win", None) is None
     saved = custom_prompts.load()
     assert len(saved) == 1 and saved[0]["name"] == "Meadow" and saved[0]["text"] == "Summer meadow", saved
-    assert saved[0]["function"] == "Edit canvas" and saved[0]["model"] == app._cp_tag()[0] and saved[0]["model"]
+    assert saved[0]["function"] == "Edit image" and saved[0]["model"] == app._cp_tag()[0] and saved[0]["model"]
     app.save_prompt()
     app._cp_win.v_name.set("MEADOW")
     with mock.patch.object(gui_prompt.messagebox, "askyesno", return_value=False) as ask:
@@ -309,7 +309,7 @@ def custom_checks(app):
     app._refresh_custom_menu("edit")
     cm = app.m_custom["edit"]
     lab = cm.entrycget(0, "label")
-    assert lab == "Edit canvas · " + app._cp_tag()[0] + " – MEADOW", lab      # no square brackets (user 21.11.)
+    assert lab == "Edit image · " + app._cp_tag()[0] + " – MEADOW", lab      # no square brackets (user 21.11.)
     sub = cm.entrycget(0, "menu")
     assert [sub.entrycget(i, "label") for i in range(4)] == ["Use", "Append", "Edit", "Delete"]
     t.configure(undo=True)
@@ -371,19 +371,16 @@ def custom_checks(app):
     app._cp_use("Bag", append=True)                     # Append: stays on Flux 2, the tag as Flux 2 writes it
     assert (app.v_mode.get(), app.v_model.get()) == ("multi_edit", "flux2")
     assert t.get("1.0", "end").strip() == "Keep it.\nPut the bag from image 2 on the table", t.get("1.0", "end")
-    # Insert reference (BBOX) of Flux 3 comes back as that tab
-    pick("multi_edit", "flux3")
-    app.v_edtab.set("bbox")
-    app._edtab_clicked()
-    t.delete("1.0", "end")
-    t.insert("1.0", "wine glass")
-    app.save_prompt()
-    app._cp_win.v_name.set("Glass")
-    app._cp_win.ok()
+    # a prompt saved under Insert reference (BBOX) of Flux 3 opens Fill Selection now (FR4, user 7.12.)
+    from pccomfy import custom_prompts as _cp
+    entries = _cp.load()
+    assert _cp.add(entries, "Glass", "wine glass", "Flux 3 Klein Edit", "Multi image edit",
+                   context={"model_key": "flux3", "mode": "multi_edit", "tab": "bbox"}) == ""
+    _cp.save(entries)
     pick("multi_edit", "qwen")
-    assert not app.v_bbox.get()
     app._cp_use("Glass")
-    assert (app.v_mode.get(), app.v_model.get(), app.v_edtab.get(), bool(app.v_bbox.get())) == ("multi_edit", "flux3", "bbox", True)
+    assert (app.v_mode.get(), app.v_model.get(), bool(app.v_bbox.get())) == ("inpaint", "flux3", False), app.v_mode.get()
+    assert t.get("1.0", "end").strip() == "wine glass"
     # the saved model hidden: the function still opens, with a model the plugin picks, the tags follow it
     cfgmod.set_tab_hidden("qwen", True)
     try:
@@ -396,7 +393,7 @@ def custom_checks(app):
     finally:
         cfgmod.set_tab_hidden("qwen", False)
     # an entry saved before 15.11. (only the two labels): the labels tell function and model
-    custom_prompts.save([{"name": "Old", "text": "A cat", "model": "Flux 2 Klein Edit", "function": "Edit canvas"}])
+    custom_prompts.save([{"name": "Old", "text": "A cat", "model": "Flux 2 Klein Edit", "function": "Edit image"}])
     pick("txt2img", "qwen")
     app._cp_use("Old")
     assert (app.v_mode.get(), app.v_model.get()) == ("edit", "flux2") and t.get("1.0", "end").strip() == "A cat"
@@ -453,7 +450,7 @@ def main():
     app.v_mode.set("edit")
     app._on_model()
     app.root.update()
-    assert shown(app.b_styles)                                      # Edit canvas has styles since plan B (10.11.)
+    assert shown(app.b_styles)                                      # Edit image has styles since plan B (10.11.)
     assert app.m_styles["edit"].index("end") == len(styles.load()["edit"]) + 1     # + Custom prompts and a separator (11.11.)
     app.v_mode.set("txt2img")
     app._on_model()
@@ -522,6 +519,17 @@ def main():
     b = app.b_styles
     assert (gy >= b.winfo_rooty() + b.winfo_height() or gy + g.top.winfo_height() <= b.winfo_rooty()
             or gx >= b.winfo_rootx() + b.winfo_width() or gx + g.top.winfo_width() <= b.winfo_rootx())   # never over the button
+    # user 8.12.: beside PxC with the Settings' gap and top edges level, and the title "Prompt Templates"
+    sx, sy = app._side_x(g.top.winfo_width()), app.root.winfo_rooty()     # PxC's top, like the Settings (user 8.12. evening)
+    x0, y0, x1, y1 = app._monitor_at(gx, gy, work=True)
+    assert gx == sx and gy == max(y0, min(sy, y1 - g.top.winfo_reqheight())), (g.pos, sx, sy)
+    assert stylegrid.TITLE == "Prompt Templates" and str(g.l_title.cget("text")) == "Prompt Templates"
+    # G48 (user 8.12.): an ✕ at the top right, level with the title; it closes the window
+    app.root.update()
+    xb, tb = g.b_close, g.l_title
+    assert str(xb.cget("text")) == "✕" and xb.winfo_ismapped()
+    assert abs((xb.winfo_rootx() + xb.winfo_width()) - (tb.winfo_rootx() + tb.winfo_width())) <= 2
+    assert abs((xb.winfo_rooty() + xb.winfo_height() // 2) - (tb.winfo_rooty() + tb.winfo_height() // 2)) <= 2
     assert [str(c.cget("text")) for c in g.chips] == ["Custom prompts"] + [x["name"] for x in groups]     # no ▸ (21.11., 2A)
     assert [t.style["name"] for t in g.tiles] == [x["name"] for x in groups[0]["styles"]]
     s0 = app._px(stylegrid.TILE)

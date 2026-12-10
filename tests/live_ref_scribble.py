@@ -9,6 +9,9 @@ reference: it gets the object's name, and the sentence "The ... looks exactly li
 
     python tests\\live_ref_scribble.py scribbles --photos <folder> --refs <folder>   (draw the scribbles, previews; no GPU)
     python tests\\live_ref_scribble.py run --photos <folder> --refs <folder> [--models flux3 flux2 qwen] [--dry] [--into <dir>]
+    python tests\\live_ref_scribble.py run ... --models fibo --built   (Fibo, user 1.12.: crop and whole canvas at 1 MP, 12 pictures)
+    python tests\\live_ref_scribble.py run --photos <his scribbles> --refs <objects> --models fibo --built --drawn
+        (user 1.12. abends: his own scribbles on new photos, the reference found by name, only the crop way)
     python tests\\live_sketch.py rate <folder>       (blind rating, the input shows photo + reference side by side)
     python tests\\live_sketch.py summary <folder>
 
@@ -27,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from PIL import Image, ImageDraw, ImageOps  # noqa: E402
+from PIL import Image, ImageDraw, ImageOps, ImageStat  # noqa: E402
 
 from pccomfy import config as cfgmod, imaging, inventory, models, refslots, scribble, workflows  # noqa: E402
 from pccomfy.bridge import Bridge  # noqa: E402
@@ -61,7 +64,44 @@ def load(path: Path) -> Image.Image:
     return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
 
 
+# --drawn: a photo name that is not part of its reference's name (user 1.12.: "bike" for 08-bicycle.png)
+ALIASES = {"bike": "bicycle"}
+PICS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _letters(t: str) -> str:
+    return "".join(ch for ch in t.lower() if ch.isalpha())
+
+
+def ref_for(photo: str, refs: list) -> str | None:
+    """The one reference whose name holds the photo's name (letters only, ALIASES first): leatherboot.jpg ->
+    04-leather-boot.png; None when none or several fit."""
+    stem = Path(photo).stem.lower()
+    want = _letters(ALIASES.get(stem, stem))
+    hits = [r for r in refs if want and (want in _letters(Path(r).stem) or _letters(Path(r).stem) in want)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def drawn_items(a) -> list:
+    """--drawn: every photo in --photos already carries his scribble; the reference comes from --refs by name, the object
+    is the reference's name ("04-leather-boot.png" -> "leather boot")."""
+    refs = sorted(p.name for p in a.refs.iterdir() if p.suffix.lower() in PICS)
+    out = []
+    for photo in sorted(p.name for p in a.photos.iterdir() if p.suffix.lower() in PICS):
+        ref = ref_for(photo, refs)
+        if ref is None:
+            print(f"  {photo}: no single reference found by name, left out", flush=True)
+            continue
+        k = len(out)
+        name = " ".join(w for w in Path(ref).stem.split("-") if not w.isdigit())
+        out.append({"k": k, "photo": photo, "ref": ref, "name": name, "pic": load(a.photos / photo),
+                    "refim": load(a.refs / ref), "input": f"{k + 1:02d} {name}.png"})
+    return out
+
+
 def items(a) -> list:
+    if getattr(a, "drawn", False):
+        return drawn_items(a)
     out = []
     for k, (photo, shape, fx, fy, fw, style, ref, name) in enumerate(PAIRS):
         pic = ls.draw_scribble(load(a.photos / photo), shape, fx, fy, fw, style, seed=100 + k)
@@ -114,16 +154,67 @@ def tagged(graph: dict, gen: str, suffix: str) -> None:
 
 
 BUILT = "Plugin-Weg · eigener Schreiber"
+# Fibo (user 1.12., choice C): the tab is off since 15.11. (ref_scribble=False); the probe runs both of its ways side by side,
+# the crop as the window would send it and the whole canvas at 1 MP (the better way of 15.11., its code removed since).
+# Fibo has no prompt writer in Scribble: the chip's text goes to the model as it is.
+BUILT_WAYS = {"fibo": (False, True)}       # whole canvas: no, yes
+FIBO_CROP, FIBO_WHOLE = "Plugin-Weg · Ausschnitt", "Plugin-Weg · ganzer Canvas 1 MP"
 
 
-def run_built(a, b, app, comfy, key, out, mk, s, n, total) -> bool:
+def built_name(mk: str, whole) -> str:
+    if mk not in BUILT_WAYS:
+        return BUILT
+    if isinstance(whole, str):          # --refprep: the crop way with a prepared reference
+        return f"{FIBO_CROP} · Referenz {whole}"
+    return FIBO_WHOLE if whole else FIBO_CROP
+
+
+# --refprep (user 1.12. abends, after the second Fibo probe): Fibo took the references' white studio background into the
+# crop. "eng": the reference cut tight to its object; "frei": that, and the white around the object (reached from the
+# border) replaced by the crop's mean colour. Only for references on a plain white ground (flux 3 objects); the plugin
+# would use BiRefNet instead of the white threshold.
+REFPREP = ("eng", "frei")
+WHITE = 222
+
+
+def prepare_ref(ref: Image.Image, how: str, tone: tuple) -> Image.Image:
+    from PIL import ImageChops
+    gray = ref.convert("L")
+    obj = gray.point(lambda v: 255 if v < WHITE else 0)
+    bbox = obj.getbbox() or (0, 0, *ref.size)
+    m = round(0.04 * max(bbox[2] - bbox[0], bbox[3] - bbox[1]))
+    box = (max(0, bbox[0] - m), max(0, bbox[1] - m), min(ref.width, bbox[2] + m), min(ref.height, bbox[3] + m))
+    ref = ref.crop(box)
+    if how != "frei":
+        return ref
+    # white reached from the border is background: flood the white mask from every border pixel
+    mask = ref.convert("L").point(lambda v: 128 if v >= WHITE else 0)
+    for x in range(0, ref.width, 4):
+        for y in (0, ref.height - 1):
+            if mask.getpixel((x, y)) == 128:
+                ImageDraw.floodfill(mask, (x, y), 255)
+    for y in range(0, ref.height, 4):
+        for x in (0, ref.width - 1):
+            if mask.getpixel((x, y)) == 128:
+                ImageDraw.floodfill(mask, (x, y), 255)
+    bg = mask.point(lambda v: 255 if v == 255 else 0)
+    from PIL import ImageFilter
+    bg = ImageChops.lighter(bg, bg.filter(ImageFilter.MaxFilter(3))).filter(ImageFilter.GaussianBlur(1.5))
+    return Image.composite(Image.new("RGB", ref.size, tone), ref, bg)
+
+
+def run_built(a, b, app, comfy, key, out, mk, s, n, total, whole: bool = False) -> bool:
     """One picture the way the window runs "Scribble with reference" (gebaut 15.11.): the model's Scribble mode request
     with its own prompt writer on, the chip's text with the object typed in, the reference in the one slot; Bridge._graph
     splits the reference sentence off and appends it to what the writer wrote. Put back as Bridge does (put_back, the layer
-    mask following the object). Returns False when nothing was made."""
+    mask following the object). Fibo: no writer; `whole` sends the whole canvas instead of the crop. Returns False when
+    nothing was made."""
     model = models.BY_KEY[mk]
+    way = whole
+    prep = whole if isinstance(whole, str) else None
+    whole = whole is True
     req, label = ls.edit_request(app, mk, models.SCRIBBLE_MODE)
-    req = replace(req, enhance=True, scribble=True)
+    req = replace(req, enhance=mk not in BUILT_WAYS, scribble=True)
     wf = req.workflow
     mult = max(workflows.size_multiple(workflows.load_template(wf)), 1)
     pic = s["pic"]
@@ -131,11 +222,19 @@ def run_built(a, b, app, comfy, key, out, mk, s, n, total) -> bool:
     if found is None:
         print(f"   {s['input']}: no scribble found, left out", flush=True)
         return False
-    reg = scribble.region(found, pic.size)
+    reg = imaging.Box(0, 0, *pic.size) if whole else scribble.region(found, pic.size)
     base = imaging.native_base(reg.w, reg.h, req.base_res, req.native_mp) if req.native else req.base_res
+    if whole:      # 1 MP (15.11.: at 2 MP Fibo built the whole picture anew), not Original size
+        base = 1024
     gw, gh = imaging.gen_size(reg.w, reg.h, base, multiple=mult)
     text = models.ref_scribble_text(model.tag_style).replace(models.REF_MARK, "a " + s["name"])
-    refim = refslots.prepare_image(s["refim"], mult, model.ref_side)
+    src = s["refim"]
+    if prep:
+        tone = tuple(round(c) for c in ImageStat.Stat(pic.crop(reg.pil())).mean[:3])
+        src = prepare_ref(src, prep, tone)
+        (out / "referenz").mkdir(exist_ok=True)
+        src.save(out / "referenz" / f"{s['input'][:-4]} {prep}.png")
+    refim = refslots.prepare_image(src, mult, model.ref_side)
     p = replace(req.params, prompt=text, seed=SEED, width=gw, height=gh, denoise=1.0)
     if a.dry:
         image_name, ref_name = "dry.png", ["dry-ref.png"]
@@ -148,9 +247,10 @@ def run_built(a, b, app, comfy, key, out, mk, s, n, total) -> bool:
     show = next((nid for nid, nd in graph.items() if isinstance(nd, dict) and "pc:vgl" in nd.get("_meta", {}).get("title", "")),
                 None)
     if a.dry:
-        print(f"{n}/{total} {label} · {BUILT} · {s['name']}: crop {reg.w}x{reg.h} -> {gw}x{gh}, reference "
+        print(f"{n}/{total} {label} · {built_name(mk, way)} · {s['name']}: crop {reg.w}x{reg.h} -> {gw}x{gh}, reference "
               f"{refim.width}x{refim.height}, writer + reference sentence {'yes' if joined else 'NO'}, "
-              f"sentence: {graph[joined[0]]['inputs']['string_b'] if joined else '-'}", flush=True)
+              f"sentence: {graph[joined[0]]['inputs']['string_b'] if joined else '-'}"
+              + ("" if req.enhance else f", prompt: {text}"), flush=True)
         return False
     t0 = time.time()
     hist = b._wait(comfy.queue(graph), graph, str(wf), 0, 1, "", lambda *x, **k: None)
@@ -162,17 +262,20 @@ def run_built(a, b, app, comfy, key, out, mk, s, n, total) -> bool:
     out_im.save(out / "bilder" / f"{fid}.png")
     res.save(out / "roh" / f"{fid}.png")
     rec = {"model": label, "model_key": mk, "file": s["photo"], "ref": s["ref"], "input": s["input"], "kind": "photo",
-           "desc": s["name"], "prompt": "Reference at scribble", "variant": BUILT, "way": BUILT, "seed": SEED,
+           "desc": s["name"], "prompt": "Reference at scribble", "variant": built_name(mk, way),
+           "way": built_name(mk, way), "seed": SEED,
            "box": [found.box.x, found.box.y, found.box.w, found.box.h], "region": [reg.x, reg.y, reg.w, reg.h],
            "text": text, "size": [gw, gh], "ref_size": [refim.width, refim.height], "seconds": round(time.time() - t0)}
     if show:
         rec["caption"] = ls.caption_of(hist, show)
     key[fid] = rec
-    print(f"{n}/{total} {label} · {BUILT} · {s['name']}: {rec['seconds']} s", flush=True)
+    print(f"{n}/{total} {label} · {built_name(mk, way)} · {s['name']}: {rec['seconds']} s", flush=True)
     return True
 
 
 def cmd_run(a):
+    if not a.built and set(a.models) & set(BUILT_WAYS):
+        sys.exit("fibo runs only with --built (its two ways: crop and whole canvas)")
     its = items(a)
     out = Path(a.into) if a.into else BASE / f"ref-scribble-{time.strftime('%Y%m%d-%H%M%S')}"
     for sub in ("bilder", "eingabe", "roh"):
@@ -189,10 +292,12 @@ def cmd_run(a):
                    "system_prompt": ls.EDIT_UPSAMPLER_SYSTEM}, open(kf, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 
     if a.built:      # the way the plugin runs it since 15.11.: Scribble mode workflow, the model's own prompt writer
-        jobs = [(mk, s, None, None) for mk in a.models for s in its]
+        ways = ((lambda mk: tuple(a.refprep) or (False,)) if a.drawn
+                else (lambda mk: BUILT_WAYS.get(mk, (False,))))     # --drawn: crop only, per --refprep variant
+        jobs = [(mk, s, None, whole) for mk in a.models for whole in ways(mk) for s in its]
     else:
         jobs = [(mk, s, box, up) for mk in a.models for (box, up) in VARIANTS[mk] for s in its]
-    url = cfgmod.load()["comfyui"]["url"]
+    url = "http://127.0.0.1:1" if a.dry else cfgmod.load()["comfyui"]["url"]   # a dry run never touches the real ComfyUI
     comfy = None
     if not a.dry:
         host, port = url.split("//")[-1].split(":")[0], int(url.rsplit(":", 1)[-1].strip("/"))
@@ -209,7 +314,7 @@ def cmd_run(a):
         ready = {mk for mk in a.models if inv.tab_status(mk).state == "ready"}
     t_start = time.time()
     for n, (mk, s, box, up) in enumerate(jobs, 1):
-        vname = BUILT if box is None else variant_name(box, up)
+        vname = built_name(mk, up) if box is None else variant_name(box, up)
         if mk not in ready:
             print(f"SKIPPED {mk}: its files are not all there", flush=True)
             continue
@@ -217,7 +322,7 @@ def cmd_run(a):
             continue
         model = models.BY_KEY[mk]
         if box is None:
-            if not run_built(a, b, app, comfy, key, out, mk, s, n, len(jobs)):
+            if not run_built(a, b, app, comfy, key, out, mk, s, n, len(jobs), whole=up):
                 continue
             write_key()
             continue
@@ -291,8 +396,12 @@ def main():
         s = sub.add_parser(name)
         s.add_argument("--photos", type=Path, required=True, help="the folder of the photos that get a scribble")
         s.add_argument("--refs", type=Path, required=True, help="the folder of the reference pictures")
+        s.add_argument("--drawn", action="store_true",
+                       help="the photos carry his own scribbles; references by name, Fibo only the crop way")
+        s.add_argument("--refprep", nargs="*", default=[], choices=REFPREP,
+                       help="--drawn: prepared references, eng (cut tight) and/or frei (white replaced by the crop's tone)")
         if name == "run":
-            s.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS))
+            s.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS) + list(BUILT_WAYS))
             s.add_argument("--into", help="a broken round's folder: keep its pictures, make only the missing ones")
             s.add_argument("--dry", action="store_true", help="build every graph, queue nothing")
             s.add_argument("--built", action="store_true",

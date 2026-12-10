@@ -3,7 +3,7 @@ docs/archiv/tests/stil-pilot-testplan.md, user 10.11.). Do the edit models carry
 people and the layout? Through the real plugin path (the window's request with the start settings of the mode, the
 bridge with the PhotoCraft simulator of test_reference_mode, the real ComfyUI), Flux 3 and Qwen Image 2.1 (pilot 7a) or Flux 2 and Fibo (round 7b, the default), one seed:
 
-- Part A, Edit canvas: 11 styles x 3 photos (03, 05, 11 of the 2 MP photo folder) x 2 models = 66 pictures;
+- Part A, Edit image: 11 styles x 3 photos (03, 05, 11 of the 2 MP photo folder) x 2 models = 66 pictures;
 - Part B, Sketch to image: the same 11 styles x 3 sketches of round 3 (house, hyenas, landscape; from
   data\\sketch-test\\round3-*\\eingabe, the subject typed there) x 2 models = 66 pictures;
 - Part C, Text to image: the 7 own studio and stock styles (tools\\styles-own.json) x 2 prompts x 2 models = 28 pictures,
@@ -13,7 +13,7 @@ The text of a style: its look in a frame sentence per tab (EDIT_FRAME, SKETCH_FR
 word for word the tested template (models.SKETCH_ILLUSTRATION).
 
     python tests\\live_style_round.py plan --photos <folder>                  (what would run; no ComfyUI)
-    python tests\\live_style_round.py run --photos <folder> [--part A B C] [--models flux2 fibo] [--sketches hyenas landscape] [--half | --other-half] [--url http://<ip>:8188] [--into <folder>]
+    python tests\\live_style_round.py run --photos <folder> [--part A B C] [--models flux2 fibo] [--sketches hyenas landscape] [--half | --other-half | --t4 | --t4-redo] [--url http://<ip>:8188] [--into <folder>]
                                           [--dry] [--free]                    (resumes in --into; key.json after every picture)
     python tests\\live_style_round.py rate [folder]       (blind: input left, result right; good / bad, faults 1 to 6)
     python tests\\live_style_round.py summary [folder]    (good and fault-free good per part, model, style; ergebnis.md)
@@ -48,14 +48,15 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 import live_sketch  # noqa: E402
 import test_reference_mode as tr  # noqa: E402
-from pccomfy import bridge, config as cfgmod, inventory, models  # noqa: E402
+from pccomfy import bridge, config as cfgmod, inventory, models, styles  # noqa: E402
 from pccomfy.comfy import ComfyUI  # noqa: E402
 
 BASE = DATA / "style-pilot"
 SEED = 1234
-MODELS = ("flux3", "qwen", "flux2", "fibo")    # flux3 + qwen: the pilot (7a); flux2 + fibo: round 7b (user 10.11.)
+MODELS = ("flux3", "qwen", "flux2", "fibo", "minimax", "ming")    # flux3 + qwen: the pilot (7a); flux2 + fibo: round 7b
+#                                                                   (user 10.11.); fibo + minimax + ming: T4 (user 5.12.)
 DEFAULT_MODELS = ("flux2", "fibo")             # the round now due; the pilot ran with --models flux3 qwen
-SECS = {"flux3": 30, "qwen": 30, "flux2": 45, "fibo": 70}   # rough seconds per picture for the plan (pilot: about 30 s)
+SECS = {"flux3": 30, "qwen": 30, "flux2": 45, "fibo": 70, "minimax": 40, "ming": 40}   # rough seconds per picture for the plan (pilot: about 30 s)
 PHOTOS = ("03_", "05_", "11_")                 # father with child, kid with goats on a meadow, construction site
 SKETCHES = ("house.jpg", "hyenas.jpg", "Landscape-Drawing.jpg")
 SKETCH_NAMES = {"house": "house.jpg", "hyenas": "hyenas.jpg", "landscape": "Landscape-Drawing.jpg"}  # --sketches
@@ -139,7 +140,62 @@ def photo_sources(folder) -> list:
     return out
 
 
+# T4 (docs/plan/teststrecke-2026-12-04.md, user 5.12.): the styles never run in Edit image (A) or Sketch to image (B),
+# read from docs/stile-uebersicht.md ("**offen**"), with the text the Styles button puts into the field (styles.json)
+T4_COLUMN = {"A": 3, "B": 4}
+T4_MODE = {"A": "edit", "B": "sketch"}
+T4_TEXT: dict = {}          # part -> {style: text}, filled by --t4
+
+
+def open_styles(part: str) -> list:
+    """The style names of part A or B that never ran on the GPU in that mode, in the overview's order."""
+    rows = [ln.split("|") for ln in (ROOT / "docs" / "stile-uebersicht.md").read_text(encoding="utf-8").splitlines()
+            if ln.startswith("| ") and not ln.startswith("| Stil")]
+    return [r[1].strip() for r in rows if len(r) > 5 and r[T4_COLUMN[part]].strip() == "**offen**"]
+
+
+# T4 re-run (user 5.12.): the 5 rewritten styles plus 2 regression checks per part, (part, model, style, source key);
+# the source key is the photo prefix (part A) or the --sketches name (part B)
+T4_REDO = (
+    ("A", "fibo", "1930s rubber-hose cartoon", "03_"), ("A", "minimax", "1930s rubber-hose cartoon", "05_"),
+    ("A", "ming", "Etching, cross-hatched", "11_"), ("A", "minimax", "Etching, cross-hatched", "05_"),
+    ("A", "fibo", "Film look, cool blue night", "03_"), ("A", "ming", "Synthwave, neon retro", "11_"),
+    ("A", "minimax", "90s anime, VHS grain", "05_"),
+    ("B", "fibo", "1930s rubber-hose cartoon", "hyenas"), ("B", "fibo", "Etching, cross-hatched", "hyenas"),
+    ("B", "fibo", "Film look, cool blue night", "landscape"),     # regression of item 0024
+    ("B", "minimax", "Synthwave, neon retro", "hyenas"),          # regression of 0041
+    ("B", "fibo", "90s anime, VHS grain", "house"),               # regression of 0034
+    ("B", "minimax", "Japanese ink wash", "house"),               # text unchanged
+)
+# Etching re-run (user 5.12. evening, 3A): the new Edit image text ("old 19th-century book engraving", draft 2) with the two
+# models that missed the old one, on all three photos
+ETCHING_REDO = tuple(("A", mk, "Etching, cross-hatched", src) for mk in ("ming", "minimax") for src in ("03_", "05_", "11_"))
+REDO = T4_REDO      # the list --t4-redo runs; --etching-redo puts ETCHING_REDO here
+
+
+def load_t4_redo() -> None:
+    """The current styles.json texts of every style the re-run names (not only the 'offen' ones)."""
+    by_mode = styles.load()
+    for part, mode in T4_MODE.items():
+        texts = {st["name"]: st["text"] for g in by_mode.get(mode, []) for st in g["styles"]}
+        T4_TEXT[part] = {st: texts[st] for p, _, st, _ in REDO if p == part}
+
+
+def load_t4() -> None:
+    by_mode = styles.load()
+    for part, mode in T4_MODE.items():
+        texts = {st["name"]: st["text"] for g in by_mode.get(mode, []) for st in g["styles"]}
+        T4_TEXT[part] = {n: texts[n] for n in open_styles(part) if n in texts}
+
+
+def supports(mk: str, part: str) -> bool:
+    return MODE[part] in (models.BY_KEY[mk].modes or {})
+
+
 def text_of(part: str, style: str, subject: str = "") -> str:
+    t4 = T4_TEXT.get(part, {}).get(style)
+    if t4 is not None:
+        return t4 if part == "A" else styles.fill(t4, subject, models.SKETCH_MARK)
     if part == "A":
         return EDIT_FRAME.format(look=LOOKS[style])
     if part == "B":
@@ -161,6 +217,19 @@ def jobs(a) -> list:
     sketches = sketch_sources(tuple(SKETCH_NAMES[n] for n in a.sketches)) if "B" in a.part else []
     half = getattr(a, "half", False)
     other = getattr(a, "other_half", False)       # --other-half: exactly the cells --half leaves out
+    if getattr(a, "t4_redo", False):    # the fixed list T4_REDO, in run order part by part, model by model
+        load_t4_redo()
+        photo = {s["file"][:3]: s for s in (photo_sources(a.photos) if "A" in a.part else [])}
+        sk = {n: s for n, s in zip(SKETCH_NAMES, sketch_sources(tuple(SKETCH_NAMES.values())))} if "B" in a.part else {}
+        items = [(p, mk, st, (photo if p == "A" else sk)[src]) for p, mk, st, src in REDO if p in a.part]
+        return sorted(items, key=lambda j: (j[0], j[1]))
+    if getattr(a, "t4", False):     # every open style once, models and sources in turn (user 5.12.: "nur stichproben")
+        load_t4()
+        for part in a.part:
+            srcs = photos if part == "A" else sketches
+            ms = [mk for mk in a.models if supports(mk, part)]
+            out += [(part, ms[i % len(ms)], st, srcs[i % len(srcs)]) for i, st in enumerate(T4_TEXT[part])]
+        return out
     for part in a.part:
         for m, mk in enumerate(a.models):
             srcs = photos if part == "A" else sketches
@@ -351,7 +420,7 @@ def latest(folder):
     return runs[-1]
 
 
-PART_NAME = {"A": "Edit canvas", "B": "Sketch to image", "C": "Text to image"}
+PART_NAME = {"A": "Edit image", "B": "Sketch to image", "C": "Text to image"}
 
 
 def cmd_rate(a):
@@ -531,6 +600,12 @@ def main():
                        help="parts A and B as a sample: half the pictures, every style once per model at least")
         r.add_argument("--other-half", action="store_true",
                        help="parts A and B: exactly the pictures --half leaves out (half + other-half = the full round)")
+        r.add_argument("--t4", action="store_true",
+                       help="T4 (user 5.12.): parts A and B with the styles never run there, each once, models in turn")
+        r.add_argument("--t4-redo", action="store_true", dest="t4_redo",
+                       help="T4 re-run (user 5.12.): the fixed list T4_REDO (13 pictures: the 5 rewritten styles and regression checks)")
+        r.add_argument("--etching-redo", action="store_true", dest="etching_redo",
+                       help="Etching re-run (user 5.12. evening): the new Edit image text with Ming and MiniMax on the three photos (6 pictures)")
         r.add_argument("--url", help="the ComfyUI address (default: config.toml of PCCOMFY_HOME), e.g. http://<ip of PC C>:8188")
         if name == "run":
             r.add_argument("--into", help="resume in this folder")
@@ -542,6 +617,12 @@ def main():
     a = ap.parse_args()
     if getattr(a, "half", False) and getattr(a, "other_half", False):
         ap.error("--half and --other-half exclude each other")
+    if getattr(a, "etching_redo", False):
+        global REDO
+        REDO, a.t4_redo, a.part = ETCHING_REDO, True, ["A"]
+    if getattr(a, "t4_redo", False):
+        a.part = [p for p in a.part if p in ("A", "B")] or ["A", "B"]
+        a.models = sorted({mk for p, mk, _, _ in REDO if p in a.part})
     if a.cmd in ("plan", "run") and "A" not in a.part:
         a.photos = a.photos or ""
     res = {"plan": cmd_plan, "run": cmd_run, "rate": cmd_rate, "summary": cmd_summary}[a.cmd](a)

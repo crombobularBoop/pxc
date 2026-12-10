@@ -208,8 +208,11 @@ class Win32Api:
         return int(self.u.MonitorFromPoint(self.w.POINT(int(x), int(y)), 0) or 0)
 
     def show(self, hwnd: int, visible: bool) -> None:
-        """Hide / show without activating (SW_HIDE / SW_SHOWNOACTIVATE)."""
-        self.u.ShowWindow(hwnd, 4 if visible else 0)
+        """Hide / show without activating (SW_HIDE / SW_SHOWNOACTIVATE). Asynchronous: ShowWindow ran Tk's window procedure
+        inside the ctypes call, with Python's lock released; Tk sent the <Unmap> straight to the Python binding of 2.12.
+        and Python ended with "PyEval_RestoreThread ... the GIL is released" (pythonw: 0xc0000409, PhotoCraft hung with
+        the frozen window; a click in PhotoCraft's title bar was enough). ShowWindowAsync queues it for Tk's own loop."""
+        self.u.ShowWindowAsync(hwnd, 4 if visible else 0)
 
     def place_below(self, hwnd: int, above: int) -> None:
         """Put `hwnd` directly below `above` in the z-order, without moving, resizing or activating it."""
@@ -248,6 +251,9 @@ class Win32Api:
 
     def foreground(self) -> int:
         return int(self.u.GetForegroundWindow() or 0)
+
+    def set_foreground(self, hwnd: int) -> bool:
+        return bool(self.u.SetForegroundWindow(hwnd))
 
     def wrapper_of(self, widget) -> int:
         """The real top-level window of a Tk Toplevel (GA_ROOT of its inner window), 0 when it does not exist yet."""
@@ -383,6 +389,27 @@ def own(win, root, api=None, others=()) -> bool:
         return False
 
 
+def activate(win, api=None) -> str:
+    """Make the small window `win` (no title bar) the active window of Windows, so the keys reach it. A click into such a
+    window does not do it by itself: after a run ended, Windows had no window in front at all and every key went nowhere,
+    while Tk still showed the focus in the Layout window's field (comfy-net.log, window test 1.12.). Called right after
+    the user's click, when Windows lets the clicked program come to the front. "" = not Windows / nothing to do,
+    "already", "ok", or "refused" (SetForegroundWindow said no). Never raises."""
+    if not available() and api is None:
+        return ""
+    try:
+        api = api or Win32Api()
+        hwnd = api.wrapper_of(win)
+        if not hwnd:
+            return ""
+        if api.foreground() == hwnd:
+            return "already"
+        api.set_foreground(hwnd)
+        return "ok" if api.foreground() == hwnd else "refused"
+    except Exception:
+        return ""
+
+
 def owner_present(api=None) -> bool | None:
     """Does PhotoCraft's main window exist? None = cannot tell (not Windows). Used to close the bridge with PhotoCraft."""
     if not available() and api is None:
@@ -501,16 +528,19 @@ def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rec
     window, so no z-order trick can put them above ours). Pure: state {hidden, l} in, state out.
     A click in the menu bar (the top band of PhotoCraft's window) while the bridge window overlaps the area an open menu
     covers hides the bridge window; it comes back with the next click outside the band (a menu item, a dismissal), Escape,
-    or when the pointer leaves PhotoCraft's window."""
+    or when the pointer leaves PhotoCraft's window.
+    `win_rect` is one rectangle or a list: the plugin window and its small windows (queue, Layout, Cut out …), which go
+    together (window test 2.12.: "queue, cut out, und layout bleiben noch vor PhotoCraftmenüs")."""
     hidden, was_down = bool(state.get("hidden")), bool(state.get("l"))
     click = lbutton and not was_down
     x, y = cursor
     L, T, R, B = owner_rect
-    wl, wt, wr, wb = win_rect
+    rects = [win_rect] if win_rect and isinstance(win_rect[0], (int, float)) else [r for r in win_rect if r]
     in_owner = L <= x < R and T <= y < B
-    on_us = not hidden and wl <= x < wr and wt <= y < wb     # a click on this window itself (its title bar) is no menu click
+    # a click on one of our windows (its title bar) is no menu click
+    on_us = not hidden and any(wl <= x < wr and wt <= y < wb for wl, wt, wr, wb in rects)
     in_band = in_owner and not on_us and y < T + MENU_BAND * ui
-    over = not (wr <= L or wl >= R or wb <= T or wt >= T + (MENU_BAND + MENU_DROP) * ui)
+    over = any(not (wr <= L or wl >= R or wb <= T or wt >= T + (MENU_BAND + MENU_DROP) * ui) for wl, wt, wr, wb in rects)
     if not hidden:
         if click and in_band and over:
             hidden = True
@@ -519,8 +549,9 @@ def menu_step(state: dict, cursor, lbutton: bool, esc: bool, owner_rect, win_rec
     return {"hidden": hidden, "l": lbutton}
 
 
-def guard_menus(root, state: dict, ui: float = 1.0, api=None) -> dict:
-    """Run `menu_step` against the real windows (a few times per second). Returns the new state."""
+def guard_menus(root, state: dict, ui: float = 1.0, api=None, small=()) -> dict:
+    """Run `menu_step` against the real windows (a few times per second). Returns the new state. `small`: the open small
+    windows (Tk); one of them over a menu hides PxC too, the caller takes them away (App._yield_popups)."""
     if not available() and api is None:
         return state
     try:
@@ -533,12 +564,34 @@ def guard_menus(root, state: dict, ui: float = 1.0, api=None) -> dict:
         # PhotoCraft gone the pointer was "outside PhotoCraft" and the rule showed the window again over the desktop (user
         # 29.11., measured: 70 ms after the minimise). It stays as it is until PhotoCraft is back, then the rule runs on.
         # The X11 api has no state_of: unchanged there.
-        if hasattr(api, "state_of") and api.state_of(owner)[1]:
-            return {**state, "l": api.key_down(0x01)}
-        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B), api.rect(owner), api.rect(top), ui)
+        # "min": PhotoCraft is minimised (the window takes its small windows away then, 2.12.)
+        if hasattr(api, "state_of"):
+            vis, mini = api.state_of(owner)
+            if mini:
+                return {**state, "l": api.key_down(0x01), "min": True}
+            # "gone": PhotoCraft's main window is invisible or no window any more (it is closing; G8 2.12.: "Are you
+            # sure?" and PxC stayed about 3 s, until the watchdog's second miss). PxC hides at once (the caller takes the
+            # small windows too) and comes back should PhotoCraft's window show again.
+            if not vis:
+                if not state.get("gone"):
+                    api.show(top, False)
+                return {**state, "gone": True, "min": False}
+            if state.get("gone"):
+                state = {k: v for k, v in state.items() if k != "gone"}
+                if not state.get("hidden"):
+                    api.show(top, True)
+        rects = [api.rect(top)]
+        for w in small:
+            try:
+                h = api.toplevel(w)
+                if h and api.state_of(h)[0]:
+                    rects.append(api.rect(h))
+            except Exception:
+                pass
+        new = menu_step(state, api.cursor(), api.key_down(0x01), api.key_down(0x1B), api.rect(owner), rects, ui)
         if new["hidden"] != bool(state.get("hidden")):
             api.show(top, not new["hidden"])
-        return new
+        return {**new, "min": False}
     except Exception:
         return state
 

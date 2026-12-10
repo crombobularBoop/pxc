@@ -18,8 +18,10 @@ import test_gui_presets as t  # noqa: E402  (installs the Tk stub and a temporar
 from pccomfy import models  # noqa: E402
 
 gui, cfgmod = t.gui, t.cfgmod
-KEPT = {"v_neg_open", "v_adv_open", "v_refs_open", "v_ckpt", "v_top"}
-SHOWN = {"v_conn", "v_status", "v_pl", "v_pl_rest", "v_empty", "v_model", "v_mode", "v_workflow", "v_pick_mode"}   # display only / the tab (v_pick_mode: the dot in the function list, 20.11.)
+KEPT = {"v_neg_open", "v_adv_open", "v_lora_open", "v_refs_open", "v_fill_refs_open", "v_ckpt", "v_top"}
+SHOWN = {"v_conn", "v_status", "v_pl", "v_pl_rest", "v_empty", "v_model", "v_mode", "v_workflow", "v_pick_mode",
+         "v_enhance_fixed"}   # display only / the tab (v_pick_mode: the dot in the function list, 20.11.; v_enhance_fixed: the
+#                           always ticked Enhance of Ideogram Text to image, 9.12.)
 
 
 def make():

@@ -160,7 +160,7 @@ class TipsMixin:
         """The window: the tip, the arrows, the tick and "OK". The tick is saved at once, so it also holds when the window is just closed."""
         win = tk.Toplevel(self.root, **hostos.TOP_KW)
         win.title("Tip of the day")
-        win.wm_overrideredirect(True)                  # no title bar (user 31.10.); the thin frame keeps it visible
+        hostos.frameless(win)                  # (macOS: -stylemask, 8.12.) no title bar (user 31.10.); the thin frame keeps it visible
         win.configure(bg=BG, highlightthickness=1, highlightbackground="#5c5c5c")
         self._tip_win = win
         v_hide = tk.BooleanVar(value=tips_hidden())
@@ -207,7 +207,7 @@ class TipsMixin:
         win.bind("<Left>", lambda e: self._tip_step(-1))
         win.bind("<Right>", lambda e: self._tip_step(1))
         try:
-            win.transient(self.root)
+            stay_above(win, self.root)      # owned, not transient: it can become the active window (1.12.)
             win.update_idletasks()
             w, h = max(self._px(POPUP_W), win.winfo_reqwidth()), win.winfo_reqheight()
             x, y = self._tip_position(w, h)

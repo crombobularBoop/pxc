@@ -1,0 +1,206 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Ideogram 4.6",
+   "pc_size_multiple": 32
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+   "type": "ideogram4",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Text encoder (Qwen3-VL 8B int8, the file of Ideogram 4 and Qwen)"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "flux2-vae.safetensors"
+  },
+  "_meta": {
+   "title": "Flux 2 VAE"
+  }
+ },
+ "5": {
+  "class_type": "Ideogram4PromptBuilderKJ",
+  "inputs": {
+   "width": 1024,
+   "height": 1024,
+   "high_level_description": "",
+   "background": "",
+   "style": "none",
+   "aesthetics": "",
+   "lighting": "",
+   "medium": "",
+   "style_palette_data": "[]",
+   "elements_data": "[]",
+   "bg_brightness": 25,
+   "import_mode": "when empty",
+   "output_format": "compact",
+   "coord_mode": "normalized",
+   "bbox_order": "yx"
+  },
+  "_meta": {
+   "title": "pc:prompt pc:size JSON prompt (KJNodes builder; Layout to Image fills its boxes; Magic Prompt off)",
+   "pc_prompt_key": "high_level_description"
+  }
+ },
+ "9": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": [
+    "5",
+    0
+   ],
+   "clip": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Prompt (the builder's JSON as it is, as the model card's hand-written captions)"
+  }
+ },
+ "10": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "11": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 1
+  },
+  "_meta": {
+   "title": "pc:sampler Noise"
+  }
+ },
+ "12": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "9",
+    0
+   ],
+   "negative": [
+    "63",
+    0
+   ],
+   "cfg": 1
+  },
+  "_meta": {
+   "title": "Guider (CFG 1: no CFG, as the template's BasicGuider)",
+   "pc_cfg_fixed": true
+  }
+ },
+ "13": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "11",
+    0
+   ],
+   "guider": [
+    "12",
+    0
+   ],
+   "sampler": [
+    "10",
+    0
+   ],
+   "sigmas": [
+    "15",
+    0
+   ],
+   "latent_image": [
+    "17",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "14": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "13",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Decode"
+  }
+ },
+ "15": {
+  "class_type": "Ideogram4Scheduler",
+  "inputs": {
+   "steps": 12,
+   "width": 1024,
+   "height": 1024,
+   "mu": 1.25,
+   "std": 2.25,
+   "alpha": 0.25
+  },
+  "_meta": {
+   "title": "pc:size Scheduler (12 steps, as the template)"
+  }
+ },
+ "16": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "14",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:output Result"
+  }
+ },
+ "17": {
+  "class_type": "EmptyFlux2LatentImage",
+  "inputs": {
+   "width": 1024,
+   "height": 1024,
+   "batch_size": 1
+  },
+  "_meta": {
+   "title": "pc:latent Empty latent"
+  }
+ },
+ "63": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "9",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Empty negative (CFG 1)"
+  }
+ }
+}

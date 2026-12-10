@@ -28,7 +28,8 @@ def main():
     gui, cfgmod = t.gui, t.cfgmod
     src = (ROOT / "pccomfy" / "gui.py").read_text(encoding="utf-8")
     assert 'text="Prompt writer seed' not in src and "f_wseed" not in src, "no seed row in the Advanced settings any more"
-    assert "self.b_reroll = ttk.Button(self.f_enh," in src, "the button sits in the Enhance row"
+    assert "self.b_reroll = ttk.Frame(self.f_enh)" in src, "the icon and its checkbox sit in the Enhance row"
+    assert 'text="Reroll prompt"' not in src, "an icon instead of the text button (30.11.)"
     app = gui.App(cfgmod.load())
     assert not hasattr(app, "f_wseed") and not hasattr(app, "w_writer_seed")
     wfdir = Path(app.workflows_dir)
@@ -65,6 +66,14 @@ def main():
             assert pick(model, mode, False), f"{model} {mode}: Reroll prompt, also with Enhance off (the writer always runs)"
             assert not tick["on"] and app._writer_only(), f"{model} {mode}: no Enhance tick"
     assert not pick("fibo", "sketch", True) and not pick("minimax", "sketch", True), "no writer that samples: no button"
+    # Ideogram Text to image (user 1.12.): its writer always runs; 9.12.: the Enhance tick is shown, ticked and grey (its
+    # own variable, the page's value stays), Reroll and "Reroll every run" always beside it; Layout to Image has no writer
+    assert pick("ideogram", "txt2img", False) and tick["on"] and app._writer_only() and app._writer_runs()
+    assert str(app.cb_enhance.cget("state")) == "disabled" and app.v_enhance_fixed.get() and not app.v_enhance.get()
+    assert str(app.cb_enhance.cget("variable")) == str(app.v_enhance_fixed) and app.tt_enhance.text == gui.ENHANCE_FIXED_TIP
+    assert not app._enforce_switch_files() and str(app.cb_enhance.cget("state")) == "disabled", "the file check leaves it grey"
+    assert not pick("ideogram", "layout", True) and not app._writer_runs()
+    assert str(app.cb_enhance.cget("variable")) == str(app.v_enhance) and str(app.cb_enhance.cget("state")) == "normal"
     pick("qwen", "sketch", True)
     app._written_for = "qwen"                     # a written prompt from the history runs without the writer: no button
     app._update_prompt_hint()
@@ -121,6 +130,53 @@ def main():
     app.v_writer_seed.set(777)
     app._reset_settings()
     assert app.v_writer_seed.get() == 0
+
+    # "Reroll every run" (30.11., promptschreiber.md 7): the circle-arrow icon does what the button did, the checkbox beside
+    # it starts off; while on, every Generate click draws a new writer seed (the queue keeps the one of its click)
+    assert app.b_reroll_icon.cget("command") is not None and app.tt_reroll.text == gui.REROLL_TIP
+    assert app.cb_reroll_every.cget("text") == "Reroll every run" and app.tt_reroll_every.text == gui.REROLL_EVERY_TIP
+    # the box 4 px closer to its text (user 9.12.): its own style with a narrower gap in the indicator picture
+    from pccomfy import gui_theme
+    assert str(app.cb_reroll_every.cget("style")) == "Tight.TCheckbutton" and gui_theme.CHECK_GAP - gui_theme.CHECK_GAP_TIGHT == 4
+    pick("flux3", "txt2img", True)
+    assert app.v_reroll_every.get() is False, "starts off"
+    app.v_writer_seed.set(5)
+    app._reroll_on_click()
+    assert app.v_writer_seed.get() == 5, "off: a click keeps the writer seed"
+    app.v_reroll_every.set(True)
+    seen = set()
+    for _ in range(10):
+        before = app.v_writer_seed.get()
+        app._reroll_on_click()
+        assert app.v_writer_seed.get() != before
+        seen.add(app.v_writer_seed.get())
+    assert len(seen) == 10
+    assert app._request().params.writer_seed == app.v_writer_seed.get(), "the request of the click takes the new seed"
+    pick("fibo", "txt2img", True)               # no icon (Fibo's writer takes the likeliest words): nothing changes
+    app.v_reroll_every.set(True)
+    app.v_writer_seed.set(5)
+    app._reroll_on_click()
+    assert app.v_writer_seed.get() == 5
+    # generate() draws it before anything else of the click (also when the click goes to the queue)
+    run_src = (ROOT / "pccomfy" / "gui_run.py").read_text(encoding="utf-8")
+    g = run_src[run_src.index("    def generate(self):"):]
+    assert g.index("self._reroll_on_click()") < g.index("self._something_runs()") < g.index("self._request()")
+    assert "self._reroll_on_click()" not in run_src[run_src.index("    def _enqueue("):run_src.index("    def _fn_label(")], \
+        "the other variants of a click (_enqueue with rest) share its text"
+    # saved with "Save settings" and the page; a new page starts off; Reset = off; the history leaves it as it is
+    pick("flux3", "txt2img", True)
+    app.v_reroll_every.set(True)
+    s = app._collect()
+    assert s["reroll_every"] is True and "reroll_every" not in gui.PAGE_NOT_SAVED
+    app.v_reroll_every.set(False)
+    app._apply_settings(s)
+    assert app.v_reroll_every.get() is True
+    pick("qwen", "txt2img", True)
+    assert app.v_reroll_every.get() is False, "another page starts off unless saved there"
+    app.v_reroll_every.set(True)
+    app._reset_settings()
+    assert app.v_reroll_every.get() is False
+    assert 's.pop("reroll_every", None)' in run_src[run_src.index("    def load_history("):], "history: checkbox untouched"
     print("ALL OK (prompt reroll)")
 
 

@@ -124,7 +124,7 @@ def window_tests():
     names = sorted({w for m in models.MODELS for w in m.workflows()})
     app.cb_workflow["values"] = [gui.BUILTIN] + names
     app.v_model.set("flux3")
-    app.v_mode.set("edit")                  # the tabs under the prompt are there: Generate + variants = "Edit canvas"
+    app.v_mode.set("edit")                  # the tabs under the prompt are there: Generate + variants = "Edit image"
     app._on_model()
     app.root.deiconify()                    # shown for the row checks: a withdrawn window does not give the body its full width
     for _ in range(25):
@@ -146,10 +146,10 @@ def window_tests():
     app._show_stop_all(True)
     app.root.update()
     assert app.b_stop_all.winfo_manager() == "grid" and str(app.b_go.cget("text")) == gui.GO_STOP_RUN_TEXT
-    assert str(app.b_stop_all.cget("text")) == gui.STOP_BATCH_TEXT == "Stop batch"
+    assert str(app.b_stop_all.cget("text")) == gui.STOP_BATCH_TEXT == "Stop all"
     assert app.b_go.winfo_x() < app.b_stop_all.winfo_x()     # "Stop batch" right of Generate (Undo went to the header 25.11.)
     from tkinter import font as tkfont
-    assert app.b_stop_all.winfo_width() >= tkfont.Font(root=app.root, font=gui.font(9)).measure("Stop batch") + 10   # the whole text shows
+    assert app.b_stop_all.winfo_width() >= tkfont.Font(root=app.root, font=gui.font(9)).measure("Stop all") + 10   # the whole text shows
     row_checks(app, gui, stop_all=True)
     calls = []
     app.bridge.cancel_all = lambda: calls.append("all")
@@ -240,6 +240,22 @@ def queue_row_checks(app, gui, Runner, done):
     assert not app.b_stop_all.winfo_manager(), "Stop batch only with a batch or variants (user 25.11.)"
     assert app.b_stop_run.winfo_x() + app.b_stop_run.winfo_width() <= app.f_go.winfo_width()
     assert app.b_go.winfo_width() >= app.b_go.winfo_reqwidth(), (app.b_go.winfo_width(), app.b_go.winfo_reqwidth())
+    # A2 (user 1.12.): a queued Generate click of the window waits behind its own run: "Stop all" from the start, and a
+    # click ends the run and that click too
+    real_running = getattr(app, "_running", False)
+    app._running, app._own_generate_batches = True, lambda: ["g9"]
+    app._go_queue_row()
+    app.root.update()
+    assert app.b_stop_all.winfo_manager() == "grid", "Stop all as soon as something of the window waits (A2)"
+    done.clear()
+    app.stop_all()
+    assert ("batch", "g9") in done, done
+    del app._own_generate_batches
+    app._running = real_running
+    app._go_queue_row()
+    app.root.update()
+    assert not app.b_stop_all.winfo_manager()
+    done.clear()
     app._stop_all_wanted = wanted
     Runner.busy, Runner.running_job = True, {"id": "j1", "batch_id": "b2"}
     app._batch_sync()
@@ -259,7 +275,7 @@ def queue_row_checks(app, gui, Runner, done):
     f = tkfont.Font(root=app.root, font=gui.font(9))
     # "Queue" only where "Add to queue" does not fit (user 25.11.); at 100 % and more it always fits
     assert app._px(100) < 100 or str(go.cget("text")) == gui.ADD_QUEUE_TEXT, (app._px(100), go.cget("text"))
-    for b, text in ((run, "Stop run"), (stop_all, "Stop batch"), (go, str(go.cget("text")))):
+    for b, text in ((run, "Stop run"), (stop_all, "Stop all"), (go, str(go.cget("text")))):
         assert b.winfo_width() >= f.measure(text) + 8, (text, b.winfo_width(), f.measure(text))
     # Stop run: the picture at ComfyUI; Stop batch: its batch only
     done.clear()
@@ -294,6 +310,16 @@ def queue_row_checks(app, gui, Runner, done):
     app.root.update()
     assert str(go.cget("text")) == "Generate" and not run.winfo_manager() and not stop_all.winfo_manager()
     assert var.winfo_manager() == "grid" and str(go.cget("state")) == "normal" and str(var.cget("state")) == "normal"
+    # Fehler 4 (window test 1.12.): an "Add to queue" row left over with nothing on heals at the next sync, and a late
+    # "Stop" (a function switch after the run ended) gives blue Generate, not a row that stays
+    app._go_queue_row()
+    assert str(go.cget("text")) in (gui.ADD_QUEUE_TEXT, gui.ADD_QUEUE_SHORT)
+    app._batch_sync()
+    app.root.update()
+    assert str(go.cget("text")) == "Generate" and not run.winfo_manager(), go.cget("text")
+    app._go_stop(True)
+    app.root.update()
+    assert str(go.cget("text")) == "Generate" and str(go.cget("style")) == "Accent.TButton", go.cget("text")
     app.v_mode.set("edit")
 
 

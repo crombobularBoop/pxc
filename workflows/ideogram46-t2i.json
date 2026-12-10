@@ -1,0 +1,235 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Ideogram 4.6",
+   "pc_size_multiple": 32
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+   "type": "ideogram4",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Text encoder (Qwen3-VL 8B int8, the file of Ideogram 4 and Qwen)"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "flux2-vae.safetensors"
+  },
+  "_meta": {
+   "title": "Flux 2 VAE"
+  }
+ },
+ "4": {
+  "class_type": "LoraLoader",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "clip": [
+    "2",
+    0
+   ],
+   "lora_name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "strength_model": 0,
+   "strength_clip": 1
+  },
+  "_meta": {
+   "title": "Magic Prompt LoRA (text encoder only, as the template)"
+  }
+ },
+ "9": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": [
+    "7",
+    0
+   ],
+   "clip": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Prompt (the caption; the typed text when the writer is off; CLIP without the LoRA)"
+  }
+ },
+ "10": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "11": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 1
+  },
+  "_meta": {
+   "title": "pc:sampler Noise"
+  }
+ },
+ "14": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "13",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Decode"
+  }
+ },
+ "52": {
+  "class_type": "PreviewAny",
+  "inputs": {
+   "source": [
+    "7",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:vgl"
+  }
+ },
+ "7": {
+  "class_type": "Ideogram46MagicPrompt",
+  "inputs": {
+   "clip": [
+    "4",
+    1
+   ],
+   "prompt": "",
+   "seed": 42,
+   "max_length": 8192,
+   "temperature": 0.7,
+   "top_k": 20,
+   "top_p": 0.8,
+   "width": 1024,
+   "height": 1024
+  },
+  "_meta": {
+   "title": "pc:prompt pc:size Magic Prompt (writes the caption)",
+   "pc_llm_name": "Qwen3-VL 8B",
+   "pc_llm_tip": "Ideogram's Magic Prompt: its text encoder Qwen3-VL 8B with the Magic Prompt LoRA rewrites the prompt into a caption."
+  }
+ },
+ "12": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "9",
+    0
+   ],
+   "negative": [
+    "63",
+    0
+   ],
+   "cfg": 1
+  },
+  "_meta": {
+   "title": "Guider (CFG 1: no CFG, as the template's BasicGuider)",
+   "pc_cfg_fixed": true
+  }
+ },
+ "15": {
+  "class_type": "Ideogram4Scheduler",
+  "inputs": {
+   "steps": 12,
+   "width": 1024,
+   "height": 1024,
+   "mu": 1.25,
+   "std": 2.25,
+   "alpha": 0.25
+  },
+  "_meta": {
+   "title": "pc:size Scheduler (12 steps, as the template)"
+  }
+ },
+ "17": {
+  "class_type": "EmptyFlux2LatentImage",
+  "inputs": {
+   "width": 1024,
+   "height": 1024,
+   "batch_size": 1
+  },
+  "_meta": {
+   "title": "pc:latent Empty latent"
+  }
+ },
+ "13": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "11",
+    0
+   ],
+   "guider": [
+    "12",
+    0
+   ],
+   "sampler": [
+    "10",
+    0
+   ],
+   "sigmas": [
+    "15",
+    0
+   ],
+   "latent_image": [
+    "17",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "16": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "14",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:output Result"
+  }
+ },
+ "63": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "9",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Empty negative (CFG 1)"
+  }
+ }
+}

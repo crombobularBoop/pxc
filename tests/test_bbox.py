@@ -61,7 +61,8 @@ def main():
     assert (got["x"], got["y"], got["width"], got["height"]) == (x, y, w, h), got
     assert (bb["inputs"]["width"], bb["inputs"]["height"]) == (t.W, t.H)
     lay = next(v for v in graph.values() if v["class_type"] == "Flux3LayoutPrompt")
-    assert lay["inputs"]["prompt"] == "replace the tent with a dog " + bridge.BBOX_SENTENCE, lay["inputs"]["prompt"]
+    assert lay["inputs"]["prompt"] == "replace the tent with a dog. " + bridge.BBOX_SENTENCE, lay["inputs"]["prompt"]
+    assert bridge.bbox_prompt("on the floor.") == "on the floor. " + bridge.BBOX_SENTENCE   # no second full stop (T1 5.12.)
     assert pc.doc.sel is not None, "BBOX must leave the user's selection as it is"
     assert res["layers"]
 
@@ -111,6 +112,22 @@ def main():
     assert abs(fit[o] - src[o]).mean() < 1.0 < abs(gen[o].astype(float) - src[o]).mean(), "outside must be fitted"
     tiny = imaging.box_margin_mask(imaging.Box(0, 0, 200, 120), (200, 120), 0.0, 0.0).point(lambda v: 255 if v < 128 else 0)
     assert _np.array_equal(_np.asarray(imaging.match_outside(_I.fromarray(gen), _I.fromarray(src), tiny)), gen)   # nothing to fit on
+
+    # zoom (T1 N5, user 5.12.): the picture beyond the box moved = most of it changed; a slight tint is no zoom
+    assert imaging.outside_changed(_I.fromarray(src), _I.fromarray(src), far) == 0.0
+    tint = _np.clip(src.astype(int) + 8, 0, 255).astype(_np.uint8)
+    assert imaging.outside_changed(_I.fromarray(tint), _I.fromarray(src), far) == 0.0
+    photo = _np.where(((xx // 7 + yy // 5) % 2)[..., None] == 1, src, 255 - src).astype(_np.uint8)   # a picture with detail
+    zoomed = _np.asarray(_I.fromarray(photo).crop((30, 18, 170, 102)).resize((200, 120)))
+    assert imaging.outside_changed(_I.fromarray(zoomed), _I.fromarray(photo), far) > imaging.ZOOM_LIMIT
+    assert imaging.outside_changed(_I.fromarray(zoomed), _I.fromarray(photo), tiny) == 0.0       # nothing beyond the box
+    assert "zoomed" in res and isinstance(res["zoomed"], list), res
+    from pccomfy.gui_common import zoom_text  # noqa: E402
+    assert zoom_text([]) == "" and zoom_text(None) == ""
+    assert zoom_text([1]) == " · the picture around the box moved: run it again with a new seed"
+    assert zoom_text([3, 1], 3) == " · the picture around the box moved in #1, #3: run it again with a new seed"
+    src_r = (Path(bridge.__file__).parent / "gui_run.py").read_text(encoding="utf-8")
+    assert 'zoom_text(res.get("zoomed")' in src_r and "{zoom}\"))" in src_r      # the Done line carries it
 
     # the user's own <obj_1> is left alone
     pc, b, res = run("replace the tent <obj_1> with a dog")

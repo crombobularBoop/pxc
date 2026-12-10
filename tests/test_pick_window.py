@@ -1,10 +1,11 @@
 # tags: pick, window
-"""Pick object, the window (gui_pick.py, user 25.11.): the footer button (grey without the SAM 3 file, without the SAM 3
+"""The Cut out window (gui_pick.py; Pick object 25.11., one window with the tabs 30.11.): the footer button and the SAM 3 tab (grey without the SAM 3 file, without the SAM 3
 node, during a run), the window's clicks (left adds, right takes away, only new detections go to SAM 3), Find, Undo point,
-Clear, the empty-click message and "Use as selection". Against the stubbed Tk and a fake bridge.
+Clear, the empty-click message, "Use as selection" and "Create layer with mask" (user 30.11.). Against the stubbed Tk and a fake bridge.
 
     python tests/test_pick_window.py
 """
+import re
 import sys
 import time
 import types
@@ -13,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_gui_presets as t  # noqa: E402  (the Tk stub, before pccomfy)
 from PIL import Image, ImageDraw  # noqa: E402
-from pccomfy import gui_pick, inventory, manifest, sampick  # noqa: E402
+from pccomfy import gui_pick, inventory, manifest, sampick, workflows  # noqa: E402
 
 gui = t.gui
 W, H = 200, 100
@@ -23,6 +24,7 @@ class FakeBridge:
     """pick_open gives a grey picture; a point selects a 20 px square around itself, a point at x < 10 nothing, a word the left half."""
     def __init__(self):
         self.opened, self.asked, self.used, self.closed = [], [], [], 0
+        self.layered, self.cut, self.soft = [], [], []
 
     def pick_open(self, ckpt):
         self.opened.append(ckpt)
@@ -40,9 +42,21 @@ class FakeBridge:
             out[it] = m
         return out
 
-    def pick_use(self, mask):
+    def pick_cutout(self, key, note="", hard=False):
+        self.cut.append((key, note, hard))
+        m = Image.new("L", (W * 2, H * 2), 0)          # the full size of the area: twice the window's picture
+        ImageDraw.Draw(m).rectangle((W, 0, W * 2, H * 2), fill=200 if key == "rmbg3" else 255)    # the right half
+        return m
+
+    def pick_use(self, mask, soft=False):
+        self.soft.append(soft)
         self.used.append(mask.copy())
         return "Object selected in PhotoCraft."
+
+    def pick_layer(self, mask, soft=False):
+        self.soft.append(soft)
+        self.layered.append(mask.copy())
+        return "New layer with the picked object's mask."
 
     def pick_close(self):
         self.closed += 1
@@ -67,38 +81,142 @@ def click(app, x, y, add=True):
 
 
 def button_checks(app):
+    """The Cut out button (user 30.11.): grey only when no tab can be used, or during a run; the SAM 3 tab follows its
+    file (the int8 file counts) and node."""
     full = {k: [] for k in inventory.LIST_KINDS}
     nodes = {sampick.SAM3_NODE}
     app._running = False
     app.inv = None                                                       # not read yet: the click tries
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "normal" and app.tt_pick.text == gui.PICK_TIP
-    app.inv = inventory.Inventory(full, nodes)                           # no SAM 3 file
+    assert app.b_cut.cget("state") == "normal" and app.tt_cut.text == gui.CUTOUT_TIP
+    assert app._cut_tabs_ok() == list(workflows.CUT_TABS)
+    app.inv = inventory.Inventory(full, nodes)                           # no file at all
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "disabled" and gui.PICK_MISSING in app.tt_pick.text
+    assert app.b_cut.cget("state") == "disabled" and gui.CUTOUT_MISSING in app.tt_cut.text
+    assert app._cut_tab_reason("sam3") == gui.PICK_MISSING
     said = []
     real_status, app._status = app._status, lambda msg, **k: said.append(msg)
     app.open_pick()
-    assert said == [gui.PICK_MISSING] and getattr(app, "_pick_win", None) is None
+    assert said == [gui.CUTOUT_MISSING] and getattr(app, "_pick_win", None) is None
     app.inv = inventory.Inventory({**full, "checkpoint": ["sam3.1_multiplex_int8_convrot_selective_fp16clip_fp32source.safetensors"]},
                                   nodes)                                 # the int8 file counts (alias)
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "normal" and app._pick_ckpt().startswith("sam3.1_multiplex_int8")
+    assert app.b_cut.cget("state") == "normal" and app._pick_ckpt().startswith("sam3.1_multiplex_int8")
+    assert app._cut_tabs_ok() == ["sam3"]
     app.inv = inventory.Inventory({**full, "checkpoint": [sampick.SAM3_FILE]}, set())     # an old ComfyUI without SAM 3
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "disabled" and gui.PICK_NO_NODE in app.tt_pick.text
+    assert app.b_cut.cget("state") == "disabled" and app._cut_tab_reason("sam3") == gui.PICK_NO_NODE
     app.inv = inventory.Inventory({**full, "checkpoint": [sampick.SAM3_FILE]}, nodes)
     app._running = True                                                  # a run is on (choice 2A)
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "disabled" and gui.CUT_NOT_IN_RUN in app.tt_pick.text
+    assert app.b_cut.cget("state") == "disabled" and gui.CUT_NOT_IN_RUN in app.tt_cut.text
     said.clear()
     app.open_pick()
     assert said == [gui.CUT_NOT_IN_RUN] and getattr(app, "_pick_win", None) is None
     app._running = False
     app._update_cut_button()
-    assert app.b_pick.cget("state") == "normal" and app._pick_ckpt() == sampick.SAM3_FILE
+    assert app.b_cut.cget("state") == "normal" and app._pick_ckpt() == sampick.SAM3_FILE
     app._status = real_status
     assert manifest.FILES[sampick.SAM3_FILE].kind == "checkpoint"
+
+
+def tab_checks(app):
+    """The tabs (user 30.11.): BiRefNet, RMBG-2.0, SAM 3, RMBG-3.0; the first usable one opens and computes at once; a
+    background remover's soft mask (at the area's full size) goes to the bridge with soft=True; nothing computes by
+    itself (user 30.11.), only Compute or Enter; RMBG-3.0 with the note and Hard edge; clicks count only in SAM 3."""
+    b = app.bridge = FakeBridge()
+    app.inv = None
+    app.open_pick()
+    settle(app)
+    assert list(app.b_cut_tabs) == ["sam3", "birefnet", "rmbg2", "rmbg3"]
+    assert [app.b_cut_tabs[k].cget("text") for k in app.b_cut_tabs] == ["SAM 3", "BiRefNet", "RMBG-2.0", "RMBG-3.0"]
+    assert app._pk_tab == "birefnet" and b.cut == [] and app.lbl_pick.cget("text") == gui_pick.CUT_READY
+    # G28 (user 4.12.): with a PhotoCraft selection the text names it in the sentence, no "The area of your selection." before
+    app._pk_selection = True
+    app._pick_tab_text()
+    assert app.lbl_pick.cget("text") == gui_pick.CUT_READY_SEL and "of your selection" in gui_pick.CUT_READY_SEL
+    app._pk_selection = False
+    app._pick_tab_text()
+    assert app.b_cut_tabs["birefnet"].cget("style") == "SetAccent.TButton"
+    # G40 (user 7.12.): BiRefNet has no row on top; Compute is blue at the bottom left; Use as selection is dark until computed
+    assert app._pk_tool_frames.get("birefnet") is None and app._pk_tool_frames.get("rmbg2") is None
+    assert str(app.b_cut_go.cget("style")) == "SetAccent.TButton" and str(app.b_pick_use.cget("style")) == "SetSmall.TButton"
+    assert set(app._pk_bottom) == {"sam3", "rmbg3", "birefnet", "rmbg2"} and app._pk_bottom["birefnet"] is app._pk_bottom["rmbg2"]
+    assert app.e_pick_find._pk_placeholder is not None and gui_pick.RMBG3_NOTE_PLACEHOLDER == "Describe what the object is made of"
+    # G40 (user 8.12.): Cancel, Create layer with mask, Use as selection in a second row, at the left; the fields in the
+    # field colour (the placeholder looked marked on the darker default field). The stubbed Tk keeps no layout: the source.
+    import inspect
+    build = inspect.getsource(gui_pick.PickWinMixin.open_pick)
+    for name in ("b_pick_cancel", "b_pick_layer", "b_pick_use"):
+        assert re.search(rf"self\.{name} = ttk\.Button\(row2,", build), name
+        assert re.search(rf"self\.{name}\.pack\(side=\"left\"", build), name
+    assert build.index("self.b_pick_cancel =") < build.index("self.b_pick_layer =") < build.index("self.b_pick_use =")
+    assert 'before=self._pk_btn_row' in inspect.getsource(gui_pick.PickWinMixin._pick_tab)     # the field over the buttons
+    assert "focus_get" not in inspect.getsource(gui_pick.PickWinMixin._entry_placeholder)     # shown at once, focus or not
+    assert str(app.e_pick_find.cget("style")) == str(app.e_rmbg3_note.cget("style")) == "Field.TEntry"
+    assert len(gui_pick.RMBG3_HINT) < 140, len(gui_pick.RMBG3_HINT)
+    # G52 (user 9.12.): the hint says plainly what the empty field and the note do
+    assert gui_pick.RMBG3_HINT.startswith("Leave the field empty for a quick cut out.") and "see-through" in gui_pick.RMBG3_HINT
+    # G50 (user 9.12.): a round arrow beside the title reads the picture again; the tab stays
+    assert "self.b_pick_reread = ttk.Button(bar" in build and 'self._icon("refresh"' in build
+    reread = inspect.getsource(gui_pick.PickWinMixin._pick_reread)
+    assert "self._pk_reread_tab = " in reread and reread.index("self._pick_close()") < reread.index("self.open_pick()")
+    assert "_pk_reread_tab" in inspect.getsource(gui_pick.PickWinMixin._pick_show)
+    app.b_cut_go.cget("command")()                      # Compute
+    settle(app)
+    assert b.cut == [("birefnet", "", False)] and str(app.b_pick_use.cget("style")) == "SetAccent.TButton"
+    assert app._pk_shown.getpixel((150, 50)) != (90, 90, 90) and app._pk_shown.getpixel((50, 50)) == (90, 90, 90)
+    click(app, 50, 50)                                  # no clicks outside SAM 3
+    assert app._pk_state.points == [] and len(b.asked) == 0
+    app._pick_tab("rmbg2")
+    settle(app)
+    assert len(b.cut) == 1
+    app._pick_use()                                     # Enter without a mask: computes
+    settle(app)
+    assert b.cut[-1] == ("rmbg2", "", False) and b.used == []
+    app._pick_tab("birefnet")                           # computed already: no second job
+    settle(app)
+    assert len(b.cut) == 2
+    assert str(app.cv_pick.cget("cursor")) == ""         # the crosshair only in SAM 3 (window test 30.11.)
+    app._pick_tab("rmbg3")                              # RMBG-3.0: the note first, nothing computed yet
+    settle(app)
+    focused, real = [], app._pick_focus
+    app._pick_focus = focused.append                    # a click into "Made of" keeps the keys there (window test 30.11.)
+    for w in (app.e_rmbg3_note, app.cv_pick, app.e_pick_find):
+        app._pick_press(type("E", (), {"widget": w})())
+    # after a change of tab the keys go to the tab's field once more (Enter did nothing, window test 30.11. evening)
+    app._pick_tab_refocus("rmbg3", app.e_rmbg3_note)
+    app._pick_tab_refocus("birefnet", app.cv_pick)          # another tab is shown by now: nothing
+    app._pick_focus = real
+    assert focused == [app.e_rmbg3_note, app.cv_pick, app.e_pick_find, app.e_rmbg3_note], focused
+    assert gui_pick.PICK_REFOCUS_MS > 0 and "half" not in gui_pick.RMBG3_HARD_TIP
+    assert len(b.cut) == 2 and app.lbl_pick.cget("text").endswith(gui_pick.RMBG3_HINT)
+    app.v_rmbg3_note.set("  glass  vase ")
+    app.v_rmbg3_hard.set(True)
+    app._pick_use()                                     # Enter without a mask: computes
+    settle(app)
+    assert b.cut[-1] == ("rmbg3", "glass vase", True) and b.used == []
+    app._pick_tab("sam3")
+    assert str(app.cv_pick.cget("cursor")) == "crosshair"
+    assert app.lbl_cut_about.cget("text") == gui_pick.CUT_ABOUT["sam3"]   # G6: one line per tab under the picture
+    assert set(gui_pick.CUT_ABOUT) == set(gui_pick.CUT_TAB_TEXT)
+    assert all(t.startswith(gui_pick.CUT_TAB_TEXT[k] + ":") for k, t in gui_pick.CUT_ABOUT.items())
+    click(app, 50, 50)
+    settle(app)
+    assert app._pk_state.points and b.asked
+    app._pick_tab("rmbg3")
+    app.b_pick_layer.cget("command")()
+    settle(app)
+    assert len(b.layered) == 1 and b.soft[-1] is True and b.layered[0].size == (W * 2, H * 2)
+    assert b.layered[0].getpixel((W + 5, 5)) == 200 and app._pick_win is None
+    # Use as selection in BiRefNet: soft as well
+    app.open_pick()
+    settle(app)
+    app._pick_use()         # computes
+    settle(app)
+    app._pick_use()         # uses
+    settle(app)
+    assert b.soft[-1] is True and b.used[-1].getpixel((W + 5, 5)) == 255 and app._pick_win is None
 
 
 def window_checks(app):
@@ -161,6 +279,19 @@ def window_checks(app):
     app._status = real_status
     assert len(b.used) == 1 and b.used[0].getpixel((50, 50)) == 255 and b.used[0].getpixel((150, 50)) == 0
     assert said == ["Object selected in PhotoCraft."] and app._pick_win is None and b.closed >= 1
+    # Create layer with mask (user 30.11.): left of Use, the mask goes to pick_layer, not pick_use, the window closes
+    app.open_pick()
+    settle(app)
+    assert app.b_pick_layer.cget("text") == "Create layer with mask"
+    click(app, 50, 50)
+    settle(app)
+    said = []
+    real_status, app._status = app._status, lambda msg, **k: said.append(msg)
+    app.b_pick_layer.cget("command")()          # the button's own command
+    settle(app)
+    app._status = real_status
+    assert len(b.layered) == 1 and len(b.used) == 1 and b.layered[0].getpixel((50, 50)) == 255
+    assert said == ["New layer with the picked object's mask."] and app._pick_win is None
     # Cancel: closed, the bridge forgets the picture
     app.open_pick()
     settle(app)
@@ -212,10 +343,43 @@ def layout_checks(app):
     app._pick_close()
 
 
+def min_checks(app):
+    """Minimise like the Layout window (user 2.12.): the button left of ✕ and a double-click on the header hide the body
+    and the grip, the window keeps its width and only the header's height; again, both come back and the size is free."""
+    app.bridge = FakeBridge()
+    app._alive = lambda w: w is not None
+    app.open_pick()
+    settle(app)
+    win, body, grip = app._pick_win, app._pick_win._pcc_body, app.pick_grip
+    did = []
+    body.pack_forget = lambda: did.append("body hidden")
+    body.pack = lambda **k: did.append("body shown")
+    grip.place_forget = lambda: did.append("grip hidden")
+    grip.place = lambda **k: did.append("grip shown")
+    win.geometry = lambda g="": did.append(g)
+    assert app.b_pick_min is not None and app.b_pick_min.cget("command") == app._pick_toggle_min
+    assert app.tt_pick_min.text == gui_pick.CUT_MIN_TIP and not app._pk_min
+    app._pick_toggle_min()
+    assert app._pk_min and app.tt_pick_min.text == gui_pick.CUT_UNMIN_TIP
+    assert did == ["body hidden", "grip hidden", "420x700"], did        # the stub: width 420, header height 700
+    did.clear()
+    app._pick_toggle_min()
+    assert not app._pk_min and app.tt_pick_min.text == gui_pick.CUT_MIN_TIP
+    assert did == ["body shown", "grip shown", ""], did
+    app._pick_close()
+    app._pick_toggle_min()                      # closed: nothing happens
+    app.open_pick()                             # opened again: not minimised
+    settle(app)
+    assert not app._pk_min
+    app._pick_close()
+
+
 if __name__ == "__main__":
     app = gui.App(t.cfgmod.load())
-    assert app.b_pick.cget("command") is not None
+    assert app.b_cut.cget("command") == app.open_pick
     button_checks(app)
     window_checks(app)
     layout_checks(app)
-    print("ALL OK (pick window: button, clicks, find, use, layout, size, grip)")
+    tab_checks(app)
+    min_checks(app)
+    print("ALL OK (pick window: button, clicks, find, use, layout, size, grip, minimise)")

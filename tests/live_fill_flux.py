@@ -30,6 +30,19 @@ Flux 3 and Flux 2 x 2 wordings x 8 x 2 = 64, Qwen 8 x 2 = 16, together 80 pictur
                                                                        cases x 2 seeds, Flux 2 C, Qwen, Fibo on 7; 47 pictures;
                                                                        then "edges": Flux 3 heute + groesser, the others heute,
                                                                        73 pictures; docs/archiv/tests/fill-runde7-testplan.md)
+    python tests\\live_fill_flux.py run --images "<testpics magnific>\\2MP" --round 8 [--dry]   (round 8, REPLACING
+                                                                       objects: 10 cases x Qwen, Flux 2, Flux 3 x H (the plugin's
+                                                                       sentence today) and R (replace-aware), 60 pictures; then
+                                                                       "edges", "rate", "summary"; docs/plan/fill-inpaint-lanpaint.md)
+    python tests\\live_fill_flux.py run --images "<testpics magnific>\\2MP" --round 9 [--dry]   (round 9, LanPaint LP2:
+                                                                       the 10 cases of round 8, Qwen with R against LanPaint
+                                                                       with 2 and 5 thinking steps (L2, L5), 30 pictures;
+                                                                       needs ComfyUI-LanPaint 2.2.0)
+    python tests\\live_fill_flux.py open9 --images "<testpics magnific>\\2MP"   (each case of rounds 8 and 9 as its own PhotoCraft
+                                                                       document, named after what to mark: lp-C01_Kopf-des-Mannes;
+                                                                       user 5.12.: the script's lassos were poor, he draws them)
+    python tests\\live_fill_flux.py grab9                         (reads his selections into data\\fill-flux-test\\r9-masken;
+                                                                       from then on rounds 8 and 9 take them; names the missing)
 Case 12 (the oak) is left out of every run since 11.11. (DROPPED_CASES, user; not in round 7, which has its own cases).
     python tests\\live_fill_flux.py merge <folder> <folder> ...   (several runs as one folder, for one blind rating)
     python tests\\live_fill_flux.py rate        (blind, one at a time: G good, S bad, 1 to 8 faults, also on good ones)
@@ -55,8 +68,8 @@ import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
 from pccomfy import config as cfgmod, fillmask, imaging, models, workflows  # noqa: E402
-from pccomfy.bridge import (BBOX_MARGIN, FILL_PROMPT, FILL_PROMPT_LARGE, Bridge, Request, _shape, has_tag,  # noqa: E402
-                            outline_width, prompt_phase_nodes, soft_layer_mask)
+from pccomfy.bridge import (BBOX_MARGIN, FILL_PROMPT, FILL_PROMPT_LARGE, Bridge, Request, _shape, box_fill_prompt,  # noqa: E402
+                            box_fill_text, fill_prompt, has_tag, outline_width, prompt_phase_nodes, soft_layer_mask)
 
 BASE = cfgmod.CONFIG_DIR / "fill-flux-test"
 GOOD, BAD = "gut", "schlecht"
@@ -160,6 +173,49 @@ RUNS7 = {("flux3", "B2"): (tuple(range(len(CASES7))), (11, 12)),
          ("qwen", "A"): (ROUND7_SAMPLE, (11,)),
          ("fibo", "fit"): (ROUND7_SAMPLE, (11,))}
 ROUND7_EDGES = ("heute", "groesser")                  # "edges" in round 7: Flux 3 (box) with both, the others "heute" only
+# Round 8 (user 4.12., docs/plan/fill-inpaint-lanpaint.md, block LP1a): REPLACING what is in the selection, the main use of
+# Fill ("replace the woman with a blonde woman", head selected). Every earlier round placed a new object into an empty
+# place. Two findings from reading the plugin's code, which this round checks:
+#   * Qwen and Flux 2 wrap the typed text as "<text>. Make it as large as the red outline, filling it from edge to edge ..."
+#     (bridge.fill_prompt): for a replace text with a head selected that asks for the WHOLE new person at the size of the
+#     head -> "too big".
+#   * Flux 3's box sentence strips only the verbs add/place/put/insert (bridge.box_fill_text): "replace the man with ..."
+#     becomes "Place replace the man with ... in <obj_1>".
+# H = exactly what the plugin sends today; R = a replace-aware sentence (the new content keeps the scale of the picture,
+# the outline or box only marks the area). One seed (11): 10 cases x 3 models x 2 = 60 pictures. The raw results are kept
+# (roh/), so "edges" separates a visible edge from the size without the GPU.
+# (photo, typed text, shape, x0, y0, x1, y1 as shares); the photos are the 2 MP set of "testpics magnific"
+CASES8 = [
+    ("03_father-with-little.png", "replace the man with a blonde woman", "lasso", .40, .19, .57, .44),         # head only (the user's case)
+    ("03_father-with-little.png", "replace the boy with a girl with long blonde hair", "lasso", .22, .05, .55, .78),   # the whole child
+    ("03_father-with-little.png", "replace the child with a girl with red hair", "lasso", .27, .05, .42, .30),        # the child's head only
+    ("04_front-view-boy.png", "replace the boy with a girl with long black hair", "lasso", .43, .00, .68, .48),       # head, at the top edge
+    ("04_front-view-boy.png", "replace the pencil with a paintbrush", "rect", .22, .44, .43, .84),                    # thin object
+    ("04_front-view-boy.png", "replace the book with a laptop", "rect", .49, .71, .98, .93),                          # large object, other shape
+    ("01_emotional-pet-having.png", "replace the cat with a dog", "lasso", .38, .22, .70, .70),                       # head only
+    ("01_emotional-pet-having.png", "replace the cat with a small fox", "lasso", .33, .22, .73, .99),                 # the whole animal
+    ("07_man-with-tablet.png", "replace the robot with a small potted plant", "lasso", .24, .27, .43, .75),            # smaller replacement
+    ("07_man-with-tablet.png", "replace the tablet with a hardcover book", "rect", .51, .08, .89, .50),               # in a hand
+]
+# (model, approach): H = today's sentence, R = the replace-aware one; the Flux 3 ones work with the box (HB, RB)
+RUNS8 = [("qwen", "H"), ("qwen", "R"), ("flux2", "H"), ("flux2", "R"), ("flux3", "HB"), ("flux3", "RB")]
+ROUND8_SEEDS = (11,)
+BOX8 = ("HB", "RB")
+# Round 9 (LP2, 5.12. evening, docs/plan/fill-inpaint-lanpaint.md): the cases of round 8 with Qwen only. R is round 8's
+# replace-aware sentence with the red outline (today's graph); L2 and L5 run the same Qwen graph with LanPaint: the mask goes
+# into the latent (LanPaint_ImageEncode), the KSampler becomes LanPaint_KSampler with 2 or 5 thinking steps per step, the
+# crop is sent WITHOUT the red outline (LanPaint keeps the unmasked pixels, an outline there would stay in the picture)
+# and the sentence names no outline. Same seed, same Context, same soft layer mask back: only the sampler differs.
+RUNS9 = [("qwen", "R"), ("qwen", "L2"), ("qwen", "L5")]
+LANPAINT_PROMPT = ("{text}. Keep the new content in the same scale, pose and perspective as the rest of the picture and "
+                   "blend it into the scene (light, shadows).")
+LANPAINT_BASE = "qwen-image-21-edit.json"            # the graph LanPaint's is made from (Qwen's Fill workflow)
+REPLACE_PROMPT = ("{text}, but only inside the red {shape}. Keep the new content in the same scale, pose and perspective as "
+                  "the rest of the picture: the red {shape} only marks the area, it is not the size or the shape of the result. "
+                  "Blend it into the scene (light, shadows). Do not change anything outside the red {shape}. "
+                  "Also remove the red {shape} itself.")
+REPLACE_BOX_PROMPT = ("{text}, only in <obj_1>. Keep the same scale, pose and perspective as the rest of the picture. "
+                      "Keep everything else unchanged.")
 OVERHANG_BANDS = ((0.0, 0.05), (0.05, 0.15), (0.15, 0.30))    # outside the selection, as shares of its shorter side
 CHANGED = 24.0                                                  # mean RGB difference that counts as "changed by the model"
 # Cases left out of every future run (counted from 1; they stay in CASES2 so the numbers of old ratings keep their
@@ -169,7 +225,41 @@ DROPPED_CASES = frozenset({12})
 
 
 def is_box(approach: str) -> bool:
-    return approach in BOX_APPROACHES
+    return approach in BOX_APPROACHES or approach in BOX8
+
+
+def lanpaint_steps(approach: str) -> int:
+    """L2 -> 2, L5 -> 5 (LanPaint's thinking steps per sampler step); 0 for every other approach."""
+    a = approach or ""
+    return int(a[1:]) if a[:1] == "L" and a[1:].isdigit() else 0
+
+
+def lanpaint_graph(num_steps: int) -> dict:
+    """Qwen's Fill graph with LanPaint: the pc:mask picture (red channel) becomes the latent's noise mask through
+    LanPaint_ImageEncode of the pc:image crop, and the pc:sampler KSampler becomes LanPaint_KSampler with the same
+    seed, steps, cfg, sampler and scheduler (the bridge sets them by title as before)."""
+    g = json.loads((ROOT / "workflows" / LANPAINT_BASE).read_text(encoding="utf-8"))
+    by_title = {n.get("_meta", {}).get("title", ""): k for k, n in g.items()}
+    img, msk, smp, lat = by_title["pc:image"], by_title["pc:mask"], by_title["pc:sampler"], by_title["pc:latent"]
+    vae = next(k for k, n in g.items() if n["class_type"] == "VAELoader")
+    g["lp_mask"] = {"class_type": "ImageToMask", "inputs": {"image": [msk, 0], "channel": "red"},
+                    "_meta": {"title": "LanPaint mask"}}
+    g["lp_encode"] = {"class_type": "LanPaint_ImageEncode", "inputs": {"image": [img, 0], "vae": [vae, 0], "mask": ["lp_mask", 0]},
+                      "_meta": {"title": "LanPaint encode"}}
+    g[lat]["inputs"]["samples"] = ["lp_encode", 0]
+    g[smp] = {"class_type": "LanPaint_KSampler",
+              "inputs": {**g[smp]["inputs"], "LanPaint_NumSteps": num_steps, "LanPaint_PromptMode": "Image First",
+                         "LanPaint_Info": "LanPaint KSampler.", "Inpainting_mode": "\U0001f5bc\ufe0f Image Inpainting"},
+              "_meta": {"title": "pc:sampler"}}
+    return g
+
+
+def lanpaint_workflow(num_steps: int) -> str:
+    """The LanPaint graph as a file (the bridge loads workflows by path), next to the runs, never in workflows/."""
+    path = BASE / "lanpaint-graphs" / f"qwen-image-21-edit-lanpaint-n{num_steps}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(lanpaint_graph(num_steps), indent=1, ensure_ascii=False), encoding="utf-8")
+    return str(path)
 
 
 def base(approach: str) -> str:
@@ -179,8 +269,8 @@ SKETCH_WF = {"flux3": "flux3-klein-sketch.json", "flux2": "flux2-klein-sketch.js
 AREA_ALPHA = 0.55                     # how much red covers the selection in approach E
 # Flux: the settings of its Remove (Edit workflow, base size of its Edit, Context 40 %, Edge feather 10 %);
 # Qwen: its Fill start values as they are
-FLUX_FILL = {"flux3": dict(models.BY_KEY["flux3"].modes["remove"].settings),
-             "flux2": dict(models.BY_KEY["flux2"].modes["remove"].settings)}
+FLUX_FILL = {"flux3": dict(models.BY_KEY["flux3"].modes["remove"].settings, feather_pct=10.0),
+             "flux2": dict(models.BY_KEY["flux2"].modes["remove"].settings, feather_pct=10.0)}   # Remove itself: 4 % since 7.12.
 RUNS = [("flux3", "fit"), ("flux3", "large"), ("flux2", "fit"), ("flux2", "large"), ("qwen", "large")]
 
 FAULTS = (
@@ -192,7 +282,30 @@ FAULTS = (
     ("6", "fit", "Passt nicht (Größe, Licht, Perspektive)"),
     ("7", "wrong", "Objekt falsch oder fehlt"),
     ("8", "around", "Umgebung verändert (außerhalb der Auswahl)"),
+    ("9", "size", "Größe falsch (zu groß / zu klein)"),          # round 8 (replace): size and edge counted apart
 )
+
+
+MASKS9 = BASE / "r9-masken"         # his drawn selections for the cases of rounds 8 and 9 (grab9), C01.png ...
+R9_PREFIX = "lp-"
+# what he marks in each case of CASES8 (the document's name; the comments at CASES8)
+LABELS8 = ("Kopf-des-Mannes", "ganzes-Kind", "Kopf-des-Kindes", "Kopf-des-Jungen", "Bleistift", "Buch", "Kopf-der-Katze",
+           "ganze-Katze", "Roboter", "Tablet")
+
+
+def drawn_mask(rnd: int, case: int, size: tuple) -> "Image.Image | None":
+    """His drawn selection of a case of round 8 or 9 (grab9), when there is one of the photo's size."""
+    f = MASKS9 / f"C{case + 1:02d}.png"
+    if rnd not in (8, 9) or not f.exists():
+        return None
+    with Image.open(f) as m:
+        return m.convert("L") if m.size == tuple(size) else None
+
+
+def case_mask(photo: Image.Image, rnd: int, case: int) -> Image.Image:
+    """The selection of a case: his drawn one (rounds 8, 9) or the script's rectangle or lasso."""
+    _, _, shape, *box = cases(rnd)[case]
+    return drawn_mask(rnd, case, photo.size) or selection(photo.size, shape, box)
 
 
 def selection(size: tuple, shape: str, box: tuple) -> Image.Image:
@@ -216,6 +329,8 @@ def settings(model: str) -> dict:
 
 
 def workflow(model: str, approach: str = "") -> str:
+    if lanpaint_steps(approach):
+        return lanpaint_workflow(lanpaint_steps(approach))
     if base(approach) == "D":                                # the Sketch workflow: Edit + BFL's prompt upsampler
         return str(ROOT / "workflows" / SKETCH_WF[model])
     mode = "remove" if model in FLUX_FILL else "inpaint"      # Flux: the Edit workflow its Remove uses
@@ -223,7 +338,7 @@ def workflow(model: str, approach: str = "") -> str:
 
 
 def cases(rnd: int = 1) -> list:
-    return CASES7 if rnd == 7 else CASES2 if rnd >= 2 else CASES
+    return CASES8 if rnd in (8, 9) else CASES7 if rnd == 7 else CASES2 if rnd >= 2 else CASES
 
 
 def jobs(rnd: int = 1, only_models=None, only_approaches=None, only_seeds=None, only_cases=None,
@@ -233,6 +348,10 @@ def jobs(rnd: int = 1, only_models=None, only_approaches=None, only_seeds=None, 
     only_cases counts from 1 like the case numbers in the rating. keep_dropped=True brings back DROPPED_CASES (a round
     exactly as it ran before 11.11.; --keep-dropped). Round 7 has its own cases (DROPPED_CASES do not apply) and its own
     cases and seeds per model (RUNS7)."""
+    if rnd in (8, 9):
+        return [(c, m, w, s) for m, w in (RUNS9 if rnd == 9 else RUNS8) for c in range(len(CASES8)) for s in ROUND8_SEEDS
+                if (not only_models or m in only_models) and (not only_approaches or w in only_approaches)
+                and (not only_seeds or s in only_seeds) and (not only_cases or c + 1 in only_cases)]
     if rnd == 7:
         return [(c, m, w, s) for (m, w), (cs, ss) in RUNS7.items() for c in cs for s in ss
                 if (not only_models or m in only_models) and (not only_approaches or w in only_approaches)
@@ -275,8 +394,18 @@ def merge(folders: list, out: Path) -> dict:
     return key
 
 
-def prompt_of(case: int, wording: str, mask: Image.Image, region: imaging.Box, rnd: int = 1) -> str:
+def prompt_of(case: int, wording: str, mask: Image.Image, region: imaging.Box, rnd: int = 1, model: str = "") -> str:
     text, sel = cases(rnd)[case][1], mask.crop(region.pil())
+    if rnd in (8, 9) and lanpaint_steps(wording):         # round 9: LanPaint sees the mask, no outline to name
+        return LANPAINT_PROMPT.format(text=text.rstrip(".!"))
+    if rnd in (8, 9):                                      # H: the plugin's own sentence, R: the replace-aware one
+        if wording == "HB":
+            return box_fill_prompt(text)
+        if wording == "RB":
+            return REPLACE_BOX_PROMPT.format(text=text.rstrip(".!"))
+        if wording == "R":
+            return REPLACE_PROMPT.format(text=text.rstrip(".!"), shape=_shape(sel))
+        return fill_prompt(text, sel, workflow(model, wording))
     if is_box(wording):
         return BOX_PROMPT.format(verb=BOX_APPROACHES[wording][0], text=text)
     if wording.endswith("+"):                              # the verb variant: "Add a red pickup truck. ..."
@@ -300,15 +429,15 @@ def prepare(photo: Image.Image, case: int, model: str, rnd: int = 1, approach: s
     _, _, shape, *box = cases(rnd)[case]
     st = settings(model)
     tpl = workflows.load_template(workflow(model, approach))
-    mask = selection(photo.size, shape, box)
-    if is_box(approach) and BOX_APPROACHES[approach][1]:      # the whole picture, like Insert reference
+    mask = case_mask(photo, rnd, case)
+    if is_box(approach) and BOX_APPROACHES.get(approach, ("", False))[1]:      # the whole picture, like Insert reference
         region = imaging.Box(0, 0, *photo.size)
     else:
         region = imaging.grow_box(imaging.mask_bbox(mask), photo.size, st.get("context", CONTEXT))
     gw, gh = imaging.gen_size(region.w, region.h, st.get("base_res", 1024), multiple=workflows.size_multiple(tpl))
     crop = imaging.to_rgb(photo.crop(region.pil())).resize((gw, gh), Image.LANCZOS)
     sel = mask.crop(region.pil()).resize((gw, gh), Image.NEAREST)
-    if is_box(approach):                                      # no red mark: the box tells the model where
+    if is_box(approach) or lanpaint_steps(approach):          # no red mark: the box (or LanPaint's mask) tells the model where
         marked = crop
     elif base(approach) == "E":
         marked = mark_area(crop, sel)
@@ -498,8 +627,9 @@ def cmd_run(a):
         name = cases(rnd)[case][0]
         approach = wording if rnd >= 2 else ""
         mask, region, (gw, gh), crop, marked = prepare(pics[name], case, model, rnd, approach)
-        prompt = prompt_of(case, wording, mask, region, rnd)
-        layout = box_layout(mask, region, cases(rnd)[case][1]) if is_box(approach) else None
+        prompt = prompt_of(case, wording, mask, region, rnd, model)
+        box_text = box_fill_text(cases(rnd)[case][1]) if rnd in (8, 9) else cases(rnd)[case][1]     # round 8: as the plugin names the box
+        layout = box_layout(mask, region, box_text) if is_box(approach) else None
         if seed == SEEDS[0]:                                        # what the model got, to look at afterwards
             shown = marked
             if layout:                                              # the box drawn in blue, only for looking (not sent)
@@ -511,6 +641,19 @@ def cmd_run(a):
         t0 = time.time()
         if b is None:
             rgb = crop
+            if lanpaint_steps(approach):                            # dry: the LanPaint graph as the bridge builds it
+                p = workflows.GenParams(prompt=prompt, seed=seed, width=gw, height=gh)
+                graph, _ = Bridge(_NoPhotoCraft(), None, BASE / "xch")._graph(request(model, approach), p, "dry.png", "dry-mask.png",
+                                                                              workflow(model, approach), force_plain=True)
+                kinds = {n.get("class_type") for n in graph.values()}
+                smp = next(n for n in graph.values() if n.get("class_type") == "LanPaint_KSampler")
+                enc = next(n for n in graph.values() if n.get("class_type") == "LanPaint_ImageEncode")
+                if not ({"LanPaint_KSampler", "LanPaint_ImageEncode", "ImageToMask"} <= kinds and "KSampler" not in kinds
+                        and smp["inputs"]["seed"] == seed and smp["inputs"]["LanPaint_NumSteps"] == lanpaint_steps(approach)
+                        and graph[enc["inputs"]["mask"][0]]["inputs"]["image"][0] in graph):
+                    sys.exit(f"Dry run: the LanPaint graph of case {case + 1} {wording} is not as planned")
+                with open(out / "gesendet" / f"{case + 1:02d}-{model}-{wording}.json", "w", encoding="utf-8") as fh:
+                    json.dump(graph, fh, indent=1, ensure_ascii=False)
             if layout:                                              # dry: build the graph as the run would, check the box
                 p = workflows.GenParams(prompt=prompt, seed=seed, width=gw, height=gh)
                 graph, _ = Bridge(_NoPhotoCraft(), None, BASE / "xch")._graph(request(model, approach), p, "dry.png", None,
@@ -544,7 +687,7 @@ def cmd_run(a):
         if layout:
             rgb = match_box(rgb, crop, mask, region)
         put_back(pics[name], rgb, mask, region, model, approach).save(out / "bilder" / f"{fid}.png")
-        items[fid] = {"case": case + 1, "round": rnd, "photo": name, "subject": cases(rnd)[case][1], "shape": cases(rnd)[case][2], "model": model,
+        items[fid] = {"case": case + 1, "round": rnd, "photo": name, "subject": cases(rnd)[case][1], "shape": "gezeichnet" if drawn_mask(rnd, case, pics[name].size) is not None else cases(rnd)[case][2], "model": model,
                       "wording": wording, "seed": seed, "prompt": prompt, "size": [gw, gh],
                       "region": [region.x, region.y, region.w, region.h], "secs": round(time.time() - t0, 1)}
         left = (time.time() - t_start) / n * (len(todo) - n)
@@ -780,6 +923,54 @@ def cmd_merge(a):
     print(f"{len(key['items'])} pictures in {out}\nNext: python tests\\live_fill_flux.py rate")
 
 
+def cmd_open9(a):
+    """Every case of rounds 8 and 9 as its own PhotoCraft document (the 2 MP photo as it is, so the selection fits it),
+    named after what to mark: lp-C01_Kopf-des-Mannes.png (as live_minimax_fill_multi.py open2)."""
+    import live_remove_name as lrn
+    pc, exchange = lrn.photocraft()
+    exchange.mkdir(parents=True, exist_ok=True)
+    have = [str(d.get("name", "")) for d in pc.session().get("documents", [])]
+    for i, (photo, text, *_rest) in enumerate(CASES8):
+        name = f"{R9_PREFIX}C{i + 1:02d}_{LABELS8[i]}.png"
+        if any(h.startswith(f"{R9_PREFIX}C{i + 1:02d}_") for h in have):
+            print(f"{name}: already open", flush=True)
+            continue
+        with Image.open(Path(a.images) / photo) as im:
+            im.convert("RGB").save(exchange / name)
+            size = im.size
+        pc.open(name)
+        print(f"{name}: {size[0]}x{size[1]}  ({text})", flush=True)
+
+
+def cmd_grab9(a):
+    """Reads the selection of every open lp-C* document into data/fill-flux-test/r9-masken (as a run reads it)."""
+    import live_remove_name as lrn
+    pc, exchange = lrn.photocraft()
+    br = Bridge(pc, None, exchange)
+    MASKS9.mkdir(parents=True, exist_ok=True)
+    for d in pc.session().get("documents", []):
+        name = str(d.get("name", ""))
+        if not name.startswith(R9_PREFIX + "C"):
+            continue
+        cid = name[len(R9_PREFIX):].split("_")[0]
+        pc.activate(d.get("index"))
+        try:
+            _src, mask = br._export(d.get("index"), f"grab-{cid}", need_mask=True)
+        except Exception as e:      # noqa: BLE001  PhotoCraft says "no selection": report it, go on with the others
+            print(f"{cid}: no selection ({str(e)[-60:]}), nothing saved", flush=True)
+            continue
+        finally:
+            br._cleanup()
+        share = float((np.asarray(mask) > 127).mean())
+        if share == 0 or share > 0.95:
+            print(f"{cid}: no selection drawn (or all selected), nothing saved", flush=True)
+            continue
+        mask.point(lambda v: 255 if v > 127 else 0).save(MASKS9 / f"{cid}.png")
+        print(f"{cid}: saved, {100 * share:.1f} % of the picture  ({name})", flush=True)
+    missing = [f"C{i + 1:02d}" for i in range(len(CASES8)) if not (MASKS9 / f"C{i + 1:02d}.png").exists()]
+    print("\nMissing: " + (", ".join(missing) if missing else "none"), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -788,7 +979,7 @@ def main():
         s.add_argument("--images", required=True, help="the folder with the 2 MP test photos")
         if name == "run":
             s.add_argument("--dry", action="store_true", help="everything but ComfyUI: the crop comes back unchanged")
-            s.add_argument("--round", type=int, default=1, choices=(1, 2, 3, 4, 5, 6, 7), help="7: new photos (testpics magnific 3\\2MP), Flux 3 B2 on 13 cases x 2 seeds plus Flux 2 C, Qwen and Fibo on 7 cases, 47 pictures; 6: the soft edge, Flux 2 C and Flux 3 B2, 14 pictures, raw results kept for \"edges\"; 5: Flux 3 with the box <obj_1> (B1 to B4) and Flux 2 C, 35 pictures (40 with case 12); 4: Flux 2 with C and C+ on 7 cases (8 before case 12 was dropped), 14 pictures; 2: the new prompt approaches A, C, D, E; 3: Flux 3 with A, A+, E, E+ (+ = \"Add ...\")")
+            s.add_argument("--round", type=int, default=1, choices=(1, 2, 3, 4, 5, 6, 7, 8, 9), help="9: LanPaint (LP2), Qwen with R against LanPaint with 2 and 5 thinking steps on the cases of round 8, 30 pictures, needs ComfyUI-LanPaint; 8: REPLACING objects (LP1a), Qwen, Flux 2 and Flux 3 each with today's sentence (H) and a replace-aware one (R) on 10 cases, 60 pictures, raw results kept; 7: new photos (testpics magnific 3\\2MP), Flux 3 B2 on 13 cases x 2 seeds plus Flux 2 C, Qwen and Fibo on 7 cases, 47 pictures; 6: the soft edge, Flux 2 C and Flux 3 B2, 14 pictures, raw results kept for \"edges\"; 5: Flux 3 with the box <obj_1> (B1 to B4) and Flux 2 C, 35 pictures (40 with case 12); 4: Flux 2 with C and C+ on 7 cases (8 before case 12 was dropped), 14 pictures; 2: the new prompt approaches A, C, D, E; 3: Flux 3 with A, A+, E, E+ (+ = \"Add ...\")")
             s.add_argument("--url", default="", help="the ComfyUI address (default: config.toml of PCCOMFY_HOME), e.g. http://<ip of PC C>:8188")
             s.add_argument("--models", default="", help="only these models, e.g. flux2 or flux3,flux2")
             s.add_argument("--approaches", default="", help="only these approaches or wordings, e.g. A,C,D,E")
@@ -801,10 +992,14 @@ def main():
     s = sub.add_parser("edges", help="round 6: lay the raw results back with every edge variant (no GPU), for one blind rating")
     s.add_argument("folder", nargs="?", help="the round 6 folder (default: the newest)")
     s.add_argument("--images", required=True, help="the folder with the 2 MP test photos")
+    s = sub.add_parser("open9", help="rounds 8, 9: each case as a PhotoCraft document, he draws the selection")
+    s.add_argument("--images", required=True, help="the folder with the 2 MP test photos")
+    sub.add_parser("grab9", help="rounds 8, 9: read his selections into data\fill-flux-test\r9-masken")
     s = sub.add_parser("merge", help="several runs of one round as one folder, for one blind rating")
     s.add_argument("folders", nargs="+", help="the run folders (names in data\\fill-flux-test or full paths)")
     a = ap.parse_args()
-    {"preview": cmd_preview, "run": cmd_run, "rate": cmd_rate, "summary": cmd_summary, "merge": cmd_merge, "edges": cmd_edges}[a.cmd](a)
+    {"preview": cmd_preview, "run": cmd_run, "rate": cmd_rate, "summary": cmd_summary, "merge": cmd_merge, "edges": cmd_edges,
+     "open9": cmd_open9, "grab9": cmd_grab9}[a.cmd](a)
 
 
 if __name__ == "__main__":

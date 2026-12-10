@@ -12,6 +12,7 @@ only the file methods differ (app.open/app.save vs doc.open/doc.save).
 from __future__ import annotations
 
 import json
+import select
 import socket
 import threading
 from pathlib import Path
@@ -51,6 +52,25 @@ class PhotoCraftError(RuntimeError):
 
 class _Closed(PhotoCraftError):
     pass
+
+
+class _NotSent(_Closed):
+    """The request could not be sent: PhotoCraft never saw it, so sending it again is safe."""
+
+
+# requests that change nothing (or only write the same file again): repeated after a lost connection. Any other one
+# may already have run before the reply was lost; sent twice it would e.g. paste a second layer (issue pxc #7)
+SAFE_METHODS = frozenset({"ui.inspect", "session.list", "app.save", "doc.save"})
+SAFE_COMMANDS = frozenset({"document.inspect", "session.inspect", "updates.status"})
+
+
+def safe_to_repeat(method: str, params: dict | None) -> bool:
+    if method in SAFE_METHODS:
+        return True
+    if method == "engine.execute":
+        cmd = str((params or {}).get("command") or "")
+        return cmd in SAFE_COMMANDS or cmd.endswith(".inspect")
+    return False
 
 
 class PhotoCraft:
@@ -115,6 +135,23 @@ class PhotoCraft:
     def __exit__(self, *exc):
         self.close()
 
+    def _peer_closed(self) -> bool:
+        """True when PhotoCraft has already closed this socket (it drops a connection that stayed quiet, e.g. during a
+        77 s Fibo Upscale run, window test 30.11.). Checked before sending, so the request goes out on a fresh
+        connection and only once; without it the send seems to work and the reply is lost (issue pxc #7)."""
+        sock = self._sock
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], 0)
+            if not readable:
+                return False
+            return sock.recv(1, socket.MSG_PEEK) == b""
+        except (BlockingIOError, InterruptedError, socket.timeout):
+            return False
+        except (OSError, ValueError):
+            return True
+
     def _readline(self) -> bytes:
         while b"\n" not in self._buf:
             chunk = self._sock.recv(1 << 16)
@@ -130,7 +167,12 @@ class PhotoCraft:
             req_id = self._next_id
         frame = json.dumps({"id": req_id, "method": method, "params": params or {}}) + "\n"
         try:
-            self._sock.sendall(frame.encode())
+            try:
+                self._sock.sendall(frame.encode())
+            except socket.timeout:
+                raise
+            except OSError as e:
+                raise _NotSent(f"Could not send `{method}` to PhotoCraft ({e}).") from e
             while True:
                 reply = json.loads(self._readline())
                 if reply.get("id") == req_id:
@@ -141,12 +183,19 @@ class PhotoCraft:
 
     def call(self, method: str, params: dict | None = None):
         with self._lock():
+            if self._peer_closed():
+                self.close()
             self._connect()
             try:
                 reply = self._roundtrip(method, params)
-            except (OSError, ConnectionError, _Closed):
-                # PhotoCraft may have been restarted – reconnect once
+            except (OSError, ConnectionError, _Closed) as e:
+                # PhotoCraft may have been restarted: reconnect once. The request is sent again only when PhotoCraft
+                # cannot have run it yet, or when running it twice does no harm (issue pxc #7)
                 self.close()
+                if not (isinstance(e, _NotSent) or safe_to_repeat(method, params)):
+                    raise PhotoCraftError(
+                        f"The connection to PhotoCraft broke off during `{method}`. It is not sent again, so nothing "
+                        "happens twice: check the document in PhotoCraft, then press Generate again.") from e
                 self._connect()
                 reply = self._roundtrip(method, params)
         if not reply.get("ok"):
@@ -211,22 +260,23 @@ class PhotoCraft:
         self.execute("document.activate", {"document": index})
 
     def version(self) -> str | None:
-        """The running PhotoCraft's version ("0.20.2") from `updates.status`; PhotoCraft 0.24 has no such command any more and
-        names it in ui.inspect under "updates" (issue pxc #5, 27.11.). None when neither says (older or headless builds)."""
+        """The running PhotoCraft's version ("0.20.2"). PhotoCraft 0.24 names it in ui.inspect under "updates" and has no
+        command `updates.status` any more: asked for it, 0.24.2 shows "unknown command" in its own window (window test 7.12.,
+        G41). So ui.inspect comes first, and `updates.status` (0.23.x and older) is asked only when ui.inspect has no
+        "updates" part at all. Headless builds have no ui.inspect: there only `updates.status`. None when nothing says."""
+        if not getattr(self, "headless", False):
+            try:
+                ui = self.call("ui.inspect")
+            except (PhotoCraftError, AttributeError, TypeError):
+                ui = None
+            if isinstance(ui, dict) and "updates" in ui:
+                v = (ui.get("updates") or {}).get("currentVersion") if isinstance(ui.get("updates"), dict) else None
+                return str(v) if v else None
         try:
             res = self.execute("updates.status")
             v = res.get("currentVersion") if isinstance(res, dict) else None
-            if v:
-                return str(v)
-        except PhotoCraftError:
-            pass
-        if getattr(self, "headless", False):
-            return None
-        try:
-            ui = self.call("ui.inspect")
-            v = (ui.get("updates") or {}).get("currentVersion") if isinstance(ui, dict) else None
             return str(v) if v else None
-        except (PhotoCraftError, AttributeError, TypeError):
+        except PhotoCraftError:
             return None
 
     def ping(self) -> dict:

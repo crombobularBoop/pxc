@@ -11,6 +11,7 @@ ComfyUI, blind rating, summary) is the one of live_minimax_edit.py.
 
 Output: data\\img2img\\<time>\\ (eingabe\\, bilder\\, key.json, bewertung.json, ergebnis.md).
 """
+import os
 import sys
 from dataclasses import replace
 
@@ -28,11 +29,18 @@ EDITS = [   # (number, photo, prompt): the prompt describes the wanted picture, 
     (2, "family", "A happy family in a park at golden hour sunset, warm orange backlight, long shadows."),
     (3, "forest", "A forest in deep winter, the trees and the ground covered in fresh snow, cold morning light."),
 ]
-MODELS = ["flux3", "flux2", "qwen", "fibo", "krea2", "moss", "minimax"]     # every model with Text to image
-VALUES = [0.3, 0.5, 0.7]
+ONLY = os.environ.get("IMG2IMG_ONLY", "")      # e.g. "forest": only these photos (comma list; G32 probe 4.12., "nur ein paar bilder")
+if ONLY:
+    PHOTOS = {k: v for k, v in PHOTOS.items() if k in ONLY.split(",")}
+    EDITS = [e for e in EDITS if e[1] in PHOTOS]
+MODELS = ["flux3", "flux2", "qwen", "fibo", "krea2", "moss", "minimax", "zimage", "ideogram", "ming", "sdxl", "anima"]   # every Text to image (G32 rest 4.12.)
+SDXL_CKPT = os.environ.get("IMG2IMG_SDXL", "")     # the SDXL checkpoint by name (no names in here, docs/plan/sdxl-varianten.md)
+VALUES = [0.3, 0.5, 0.7, 0.9]       # 0.9: G32 (4.12.), it was a full run on samplers with 8 steps or fewer
 PASSES = {f"{m}-{round(v * 10):02d}": (m, {"start_denoise": v}) for m in MODELS for v in VALUES}
-PASS_NAME = {p: f"{models.BY_KEY[m].label}, Denoise {o['start_denoise']:.1f}" for p, (m, o) in PASSES.items()}
-_SECS = {"flux3": 15, "flux2": 12, "qwen": 20, "fibo": 20, "krea2": 15, "moss": 35, "minimax": 40}   # rough guess per picture
+PASSES.update({f"ideogram-{round(v * 10):02d}-nw": ("ideogram", {"start_denoise": v, "enhance": False}) for v in VALUES})   # without its writer (G32 rest 4.12.)
+PASS_NAME = {p: f"{models.BY_KEY[m].label}, Denoise {o['start_denoise']:.1f}" + (", ohne Schreiber" if o.get("enhance") is False else "")
+             for p, (m, o) in PASSES.items()}
+_SECS = {"flux3": 15, "flux2": 12, "qwen": 20, "fibo": 20, "krea2": 15, "moss": 35, "minimax": 40, "zimage": 15, "ideogram": 40, "ming": 40, "sdxl": 15, "anima": 20}   # rough guess per picture
 SECS = {p: _SECS[m] for p, (m, _o) in PASSES.items()}
 FAULTS = (
     ("1", "task", "Prompt nicht umgesetzt (zu wenig verändert)"),
@@ -54,6 +62,10 @@ def window_request(app, p: str, text: str):
     try:
         app._on_model()
         app._on_mode()
+        if mk == "sdxl":
+            if not SDXL_CKPT:
+                sys.exit("SDXL needs IMG2IMG_SDXL=<checkpoint file name>")
+            app._sdxl_pick(SDXL_CKPT)
     finally:
         app._factory = False
     app.v_start_denoise.set(over["start_denoise"])
@@ -61,7 +73,9 @@ def window_request(app, p: str, text: str):
     app.t_prompt.delete("1.0", "end")
     app.t_prompt.insert("1.0", text)
     req = app._request()
-    req.params = replace(req.params, seed=lme.SEED)
+    req.params = replace(req.params, seed=lme.SEED, **({"checkpoint": SDXL_CKPT} if mk == "sdxl" else {}))
+    if over.get("enhance") is False:
+        req.enhance = False
     return req
 
 

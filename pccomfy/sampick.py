@@ -4,7 +4,7 @@ Every left click adds the thing under it, every right click takes the thing unde
 without a word; SAM 3's own negative points are not used, ComfyUI unites them with a word's mask anyway). The word finds
 what it names (SAM 3 text: "dog", "cup:2, plate"). Each click and the word are one SAM 3 detection of their own, cached:
 a new click computes only its own mask (choice 3A: what is not cached yet goes in one job, the latest state only).
-The picture is the one the window shows (the selection's area grown, or the whole canvas), scaled down to MAX_SIDE."""
+The picture is the one the window shows (the box of the selection, lasso or rectangle, or the whole canvas), scaled down to MAX_SIDE."""
 from __future__ import annotations
 
 import copy
@@ -17,7 +17,7 @@ PICK_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "sam3-pic
 SAM3_FILE = "sam3.1_multiplex_fp16.safetensors"     # the official file (choice 6A); another sam3*.safetensors is taken too
 SAM3_NODE = "SAM3_Detect"
 MAX_SIDE = 2048         # the picture sent to SAM 3 (it works at 1008 inside; the mask comes back at this size, smooth)
-CONTEXT = 0.4           # with a selection: its box grown by 40 % of the longer side (like Remove's context)
+CONTEXT = 0.0           # with a selection: exactly its box, no margin (window test 30.11., user: "Kein Rand"; 40 % before)
 
 
 def sam3_file(checkpoints) -> str | None:

@@ -81,6 +81,19 @@ def tk_scaling(scale: float) -> float:
     return TK_BASE * scale
 
 
+def font_px_per_pt(now: float, start: float, scale: float, linux: bool, mac: bool) -> float:
+    """The value for gui_common.set_font_scaling after ``tk scaling`` was set to `now` (from `start`) for the scale `scale`.
+    Linux: `now` when the scaling changed (fonts in points do not follow it on X11), else 0 (points as before). macOS:
+    `now` x `scale`: Aqua Tk divides a pixel size by ``tk scaling`` again and draws the points at a fixed size (Mac VM
+    8.12., Tk 9.0.4: "Enhance my Prompt with LLM" measured 155 px at 100 % and at 80 %), so with `now` alone the text
+    kept its 100 % size at every scale. Windows: 0 (Tk scales the points itself)."""
+    if mac:
+        return now * scale
+    if linux and abs(now / start - 1.0) > 0.01:
+        return now
+    return 0.0
+
+
 def _read_xrdb() -> str:
     try:
         return subprocess.run(["xrdb", "-query"], capture_output=True, text=True, timeout=2).stdout

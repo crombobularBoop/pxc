@@ -71,8 +71,11 @@ def main():
     doc = pc.docs[0]
     before, old_ids = len(doc.layers), {l["id"] for l in doc.layers}
     msgs = []
-    res = b.remove_background_layer(lambda f, m, **kw: msgs.append(m))
-    assert len(doc.layers) == before + 1 and res["size"] == [T.W, T.H]
+    b.pick_open()       # the Cut out window (30.11.): BiRefNet's soft mask on the area, then a layer with that mask
+    m = b.pick_cutout("birefnet", progress=lambda f, m, **kw: msgs.append(m))
+    assert m.size == (T.W, T.H)
+    b.pick_layer(m, soft=True)
+    assert len(doc.layers) == before + 1
     assert "Background removed" in msgs
     lay = next(l for l in doc.layers if l["id"] not in old_ids)
     top, mask = lay["img"], lay["mask"]

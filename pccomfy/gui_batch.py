@@ -12,18 +12,29 @@ import sys
 from .gui_common import *  # noqa: F401,F403
 from .gui_common import __all__ as _ALL  # noqa: F401
 from . import hostos, icons, inventory, jobqueue, savefile, winlink
+from .gui_theme import SMALL_ICON_PX
+
+# the sub-windows' header icons (G49, user 9.12.): the lock at about 75 %, the minimise line at about 90 % of PxC's own
+LOCK_ICON_PX = round(SMALL_ICON_PX * 0.75)
+SUB_MIN_ICON_PX = round(SMALL_ICON_PX * 0.9)
 from .ui_settings import SET_STYLES
 
 # the window modes a batch can run (the run mode must be one of jobqueue.BATCH_MODES too: Fibo Refine runs as Edit)
 # Multi image edit is not a batch function (user 28.11.: "multi image edit soll nicht mit batch funktionieren!")
 BATCH_WINDOW_MODES = {"refine": "Refine Image", "upscale": "Upscale", "edit": "Edit"}
 BATCH_ONLY = "Batch works with Refine Image, Upscale and Edit. Choose one of them first."
-BATCH_NO_MULTI = "Batch can't use Multi image edit. Pick Edit canvas first."   # user 28.11.
+BATCH_NO_MULTI = "Batch can't use Multi image edit. Pick Edit image first."   # user 28.11.
 BATCH_NO_BBOX = "Batch can't use Insert reference: it needs a selection in each picture. Pick another Edit tab first."   # the tab's name (user 23.11.)
-BATCH_BUSY = "A batch is running. Wait for it, or click Stop batch."
+BATCH_BUSY = "A batch is running. Wait for it, or click Stop all."
 AHEAD_POLL_S = 2.0           # Generate: GET /queue this often while our job waits at ComfyUI (decisions 12.11.)
 SYNC_MS = 1000               # while a batch is on: Generate's lock is checked again this often
 THUMB_PX = 320               # the dry run's picture fits in this square (before the display scaling)
+
+# the lock in the header of the windows one keeps open for longer (user 9.12.): locked (the start) the window moves with
+# PxC as before; unlocked it stays where you put it, and PxC keeps that per window, its place too (state "unlocked_windows")
+LOCK_WINDOWS = ("layout", "cutout", "queue", "settings")
+LOCK_TIP = "Locked: this window moves with PxC. Click to unlock it."
+UNLOCK_TIP = "Unlocked: this window stays where you put it, also next time. Click to lock it to PxC again."
 
 PLACED_TEXT = {"layer": "Added as a new layer.", "document": "Opened as a new document.", "file": "Saved as a file."}
 
@@ -62,7 +73,10 @@ class BatchMixin:
             return False
 
     def _blocked_by_batch(self) -> bool:
-        """True (and says why in the status line) while a batch is on: Generate and the other worker actions wait."""
+        """True (and says why in the status line) while a batch is on, or while the variant window waits for a choice
+        (G46): Generate and the other worker actions wait."""
+        if getattr(self, "_choice_blocks", lambda: False)():
+            return True
         if not self._batch_busy():
             return False
         self._status(BATCH_BUSY)
@@ -82,7 +96,8 @@ class BatchMixin:
                 if not (getattr(self, "_go_stopping", False) and self.b_stop_all.winfo_manager()):
                     self._show_stop_all(True)
                     self._go_stop(True)
-            elif not busy and getattr(self, "_batch_stopping", False):
+            elif not busy and (getattr(self, "_batch_stopping", False) or getattr(self, "_go_queueing", False)):
+                # also an "Add to queue" row left over with nothing on any more (window test 1.12., Fehler 4)
                 self._batch_stopping = False
                 if not own:
                     self._show_stop_all(False)
@@ -101,6 +116,7 @@ class BatchMixin:
                 for w in widgets:
                     w.configure(state="normal")
             self._sync_history_buttons()        # Undo and Redo follow their own rule (gui_run.py, 18.11.)
+            self._sync_stop_all()               # "Stop all" as soon as something of the window waits (A2, 1.12.)
         except (tk.TclError, AttributeError):
             return
         if busy:
@@ -357,20 +373,21 @@ class BatchMixin:
 
     # ---------- a small window in the look of the settings window ----------
 
-    def _small_window(self, title: str, on_close, at: str = ""):
+    def _small_window(self, title: str, on_close, at: str = "", keys: bool = True):
         """A Toplevel like the settings window: no title bar, no blue line on top (user 22.11.), the title and an X (dragging the header
         moves it). Returns (window, body frame). `at`: "settings" opens it where the settings window opens (the queue,
         user 12.11.); "menu" keeps it hidden until the caller has filled it and calls _place_at_menu (the batch window);
         "" a little inside the plugin window (the dry run); "beside" keeps it hidden like "menu" until _place_beside shows it
-        next to the plugin window (the close question, user 27.11.)."""
+        next to the plugin window (the close question, user 27.11.). `keys`: Q, A, C and L work in it as in the plugin
+        window (G19, user 3.12.); not in the close question."""
         win = tk.Toplevel(self.root, **hostos.TOP_KW)
         if at in ("menu", "beside"):
             win.withdraw()          # its height is known only once it is filled: no flash at a wrong place
         win.title(title)
-        win.wm_overrideredirect(True)
-        win.configure(bg=BG, highlightthickness=1, highlightbackground="#5c5c5c")
+        hostos.frameless(win)       # macOS: a normal window without title bar (8.12.)
+        win.configure(bg=BG, highlightthickness=1, highlightbackground=WINDOW_BORDER, highlightcolor=WINDOW_BORDER)     # no black frame while active (G56)
         try:
-            win.transient(self.root)
+            stay_above(win, self.root, on_map=self._small_mapped)      # owned, not transient: it can become the active window (1.12.)
         except tk.TclError:
             pass
         bar = ttk.Frame(win)
@@ -388,6 +405,7 @@ class BatchMixin:
             if "pos" in drag:
                 win._pcc_moved = True       # moved by hand: _place_at_menu no longer keeps its bottom edge in place
                 win.geometry(f"+{e.x_root - drag['pos'][0]}+{e.y_root - drag['pos'][1]}")
+                self._small_lock_remember(win)
         for w in (bar, head):
             w.bind("<ButtonPress-1>", start)
             w.bind("<B1-Motion>", move)
@@ -396,6 +414,9 @@ class BatchMixin:
         win.protocol("WM_DELETE_WINDOW", on_close)
         win.bind("<Escape>", lambda e: on_close())
         focus_on_click(win)           # Escape works after a click into another window and back, as in the settings (user 25.11.)
+        self._small_click_front(win)
+        if keys and hasattr(self, "_bind_letter_keys"):
+            self._bind_letter_keys(win)
         try:
             if at == "settings":     # like open_settings: beside the plugin window, top edges level
                 win.geometry(f"+{self.root.winfo_rootx() + self.root.winfo_width() + 8}+{self.root.winfo_rooty()}")
@@ -405,7 +426,17 @@ class BatchMixin:
             pass
         if at not in ("menu", "beside"):
             idle(win, self._raise_small, win)
+        if at == "settings":         # once it is built and has its size: on the left when the right has no room (F6)
+            # invisible until then: it showed right of PxC for a moment and then jumped left (window test 2.12., G5)
+            try:
+                win.attributes("-alpha", 0.0)
+                win._pcc_wait = True            # macOS: hostos.keep_small_above_root leaves it hidden until it is placed
+            except tk.TclError:
+                pass
+            idle(win, self._place_side, win)
+            later(win, 700, self._side_visible, win)      # in any case visible after a moment
         win._pcc_close = x
+        win._pcc_bar, win._pcc_head, win._pcc_body = bar, head, body      # the Layout window adds its minimise button here
         try:
             win._pcc_anchor = (self.root.winfo_x(), self.root.winfo_y())     # moves with the plugin window like the queue (user 29.11.)
         except (tk.TclError, AttributeError, TypeError):
@@ -414,6 +445,26 @@ class BatchMixin:
             self.root.bind("<Configure>", self._small_follow, add="+")
             self._small_follow_bound = True
         return win, body
+
+    def _small_title_mid(self) -> int:
+        """How far below its top edge the middle of a small window's title sits (Queue, Layout to Image, Cut out): the
+        1 px frame, the header's top gap and half the header, which is as high as its tallest part (the title, ✕, the
+        minimise button). Prompt Templates puts its title there (G55, user 9.12.: "Überall Queue-Höhe")."""
+        parts = []
+        try:
+            parts = [ttk.Label(self.root, text="Queue", font=font(12)),
+                     ttk.Button(self.root, text="✕", style="Link.TButton", width=2),
+                     ttk.Button(self.root, image=self._icon("minimize", px=SUB_MIN_ICON_PX), style="Link.TButton")]
+            bar_h = max(int(p.winfo_reqheight()) for p in parts)
+        except (tk.TclError, AttributeError, TypeError, ValueError):
+            bar_h = self._px(24)
+        finally:
+            for p in parts:
+                try:
+                    p.destroy()
+                except tk.TclError:
+                    pass
+        return 1 + self._px(4) + bar_h // 2
 
     def _small_follow(self, e=None):
         """Every small window except the queue (it has its own, _queue_follow) moves by as much as the plugin window moved:
@@ -434,11 +485,157 @@ class BatchMixin:
             win._pcc_anchor = now
             if was is None or was == now or min(was) < -10000:
                 continue
+            if not self._small_locked(win) or self._os_moves_small():
+                continue
             try:
                 if win.winfo_ismapped():
                     win.geometry(f"+{win.winfo_x() + now[0] - was[0]}+{win.winfo_y() + now[1] - was[1]}")
             except tk.TclError:
                 pass
+
+    def _small_min_button(self, win, toggle, tip: str):
+        """The minimise button left of ✕ and a double-click on the header, like the PxC window (Layout 1.12., Cut out
+        2.12.); returns (button, tooltip), or (None, None) when the window has no header."""
+        bar, head = getattr(win, "_pcc_bar", None), getattr(win, "_pcc_head", None)
+        if bar is None:
+            return None, None
+        btn = ttk.Button(bar, image=self._icon("minimize", px=SUB_MIN_ICON_PX), style="Link.TButton", command=toggle)
+        btn.pack(side="right")
+        for w in (bar, head):
+            w.bind("<Double-Button-1>", lambda e: toggle(), add="+")
+        return btn, Tooltip(btn, tip)
+
+    # ---------- the lock: moves with PxC or stays where you put it (user 9.12.) ----------
+
+    def _unlocked_windows(self) -> dict:
+        d = self.state.get("unlocked_windows")
+        return dict(d) if isinstance(d, dict) else {}
+
+    def _small_lock_button(self, win, key: str, bar=None):
+        """The lock left of the other header buttons of `win` (key: one of LOCK_WINDOWS). An unlocked window opens at its
+        saved place when that is still on a screen (then _place_side leaves it there)."""
+        bar = bar if bar is not None else getattr(win, "_pcc_bar", None)
+        win._pcc_lock_key = key
+        win._pcc_unlocked = key in self._unlocked_windows()
+        if bar is None:
+            return None
+        btn = ttk.Button(bar, style="Link.TButton", command=lambda: self._small_lock_toggle(win))
+        btn.pack(side="right")
+        win._pcc_lock_btn, win._pcc_lock_tip = btn, Tooltip(btn, "")
+        self._small_lock_show(win)
+        if win._pcc_unlocked:
+            self._small_lock_place(win)
+        return btn
+
+    def _small_lock_show(self, win):
+        btn = getattr(win, "_pcc_lock_btn", None)
+        if btn is None:
+            return
+        open_ = bool(getattr(win, "_pcc_unlocked", False))
+        try:
+            btn.configure(image=self._icon("lock-open" if open_ else "lock", px=LOCK_ICON_PX))
+        except tk.TclError:
+            return
+        win._pcc_lock_tip.text = UNLOCK_TIP if open_ else LOCK_TIP
+
+    def _small_lock_toggle(self, win):
+        """Click on the lock: unlocked, the window keeps its place from now on; locked again, it moves with PxC from where
+        it stands (no jump)."""
+        key = getattr(win, "_pcc_lock_key", None)
+        if key is None or not self._alive(win):
+            return
+        d = self._unlocked_windows()
+        win._pcc_unlocked = not getattr(win, "_pcc_unlocked", False)
+        if win._pcc_unlocked:
+            d[key] = [int(win.winfo_x()), int(win.winfo_y())]
+            win._pcc_moved = True        # no more placing beside PxC (_place_side, _side_keep)
+        else:
+            d.pop(key, None)
+            now = self._root_xy() if hasattr(self, "_root_xy") else None
+            win._pcc_anchor = now        # _small_follow moves it by PxC's moves from here
+            if key == "queue":
+                self._q_anchor = now
+            elif key == "settings":
+                self._set_anchor = now
+        self.state["unlocked_windows"] = d
+        if hostos.IS_MAC:           # macOS moves a child window with PxC by itself (G53): free it, or tie it again
+            if win._pcc_unlocked:
+                hostos.mac_untie(str(win.title()))
+            else:
+                hostos.mac_tie(win, self.root)
+        self._small_lock_show(win)
+
+    def _small_lock_remember(self, win):
+        """An unlocked window was moved: its place is kept for the next opening."""
+        key = getattr(win, "_pcc_lock_key", None)
+        if key is None or not getattr(win, "_pcc_unlocked", False):
+            return
+        try:
+            d = self._unlocked_windows()
+            d[key] = [int(win.winfo_x()), int(win.winfo_y())]
+            self.state["unlocked_windows"] = d
+        except (tk.TclError, TypeError, ValueError):
+            pass
+
+    def _lock_spot(self, key: str):
+        """The saved place (x, y) of an unlocked window when its top left corner is still on a screen, else None."""
+        spot = self._unlocked_windows().get(key)
+        try:
+            x, y = int(spot[0]), int(spot[1])
+        except (TypeError, ValueError, IndexError):
+            return None
+        try:
+            x0, y0, x1, y1 = self._monitor_at(x + self._px(40), y + self._px(10))
+        except Exception:
+            return None
+        return (x, y) if x0 <= x + self._px(40) < x1 and y0 <= y + self._px(10) < y1 else None
+
+    def _small_lock_place(self, win):
+        spot = self._lock_spot(getattr(win, "_pcc_lock_key", ""))
+        if spot is None:
+            return
+        win._pcc_moved = True
+        try:
+            win.geometry(f"+{spot[0]}+{spot[1]}")
+        except tk.TclError:
+            pass
+
+    def _small_locked(self, win) -> bool:
+        """False for an unlocked window: it does not move with PxC."""
+        return not getattr(win, "_pcc_unlocked", False)
+
+    @staticmethod
+    def _os_moves_small() -> bool:
+        """macOS: a locked small window is a child window of PxC (Tk's `transient`) and macOS moves it with PxC itself;
+        moved by PxC too, it went twice as far (measured in the Mac VM 9.12., G53). Windows and Linux: PxC moves it."""
+        return hostos.IS_MAC
+
+    def _small_set_min(self, win, mini: bool, btn, tt, tips: tuple[str, str], grip=None):
+        """Minimised, only the header stays and keeps the window's width (user 1.12. evening); again, the body (and the
+        grip in the corner) comes back and the window takes the size its content asks for. `tips`: (minimise, show)."""
+        body = getattr(win, "_pcc_body", None)
+        if not self._alive(win) or body is None:
+            return
+        try:
+            if btn is not None:
+                btn.configure(image=self._icon("chevron-down" if mini else "minimize", px=SUB_MIN_ICON_PX))
+            if tt is not None:
+                tt.text = tips[1] if mini else tips[0]
+            if mini:
+                win.update_idletasks()
+                width = int(win.winfo_width())
+                body.pack_forget()
+                if grip is not None:
+                    grip.place_forget()
+                win.update_idletasks()
+                win.geometry(f"{max(1, width)}x{max(1, int(win.winfo_reqheight()))}")
+            else:
+                body.pack(fill="both", expand=True, padx=14, pady=(6, 12))
+                if grip is not None:
+                    grip.place(relx=1.0, rely=1.0, x=-2, y=-1, anchor="se")
+                win.geometry("")
+        except (tk.TclError, AttributeError, TypeError, ValueError):
+            pass
 
     def _raise_small(self, win, tries: int = 3):
         """Brings a small window up above the plugin window: on Windows it becomes an owned window of the plugin (winlink.own),
@@ -446,18 +643,152 @@ class BatchMixin:
         Tk's window may not exist on the first try: a few more after 100 ms."""
         if not self._alive(win):
             return
+        self._note_front(win)
         try:
             win.lift()
             win.focus_force()       # a window without a title bar gets no keyboard focus by itself: Escape did nothing (user 13.11.)
         except tk.TclError:
             return
-        others = [w for w in self._small_windows() if w is not win]
-        if winlink.available() and not winlink.own(win, self.root, others=others) and tries > 1:
+        if not self._stack_small() and winlink.available() and tries > 1:
             later(win, 100, self._raise_small, win, tries - 1)
+
+    # ---------- which small window is in front (G16, G17, user 3.12.) ----------
+
+    def _note_front(self, win) -> None:
+        """`win` was opened, brought up or clicked last: it goes to the front of the order."""
+        order = [w for w in getattr(self, "_z_order", []) if w is not win and self._alive(w)]
+        self._z_order = order + [win]
+
+    def _front_order(self) -> list:
+        """The small windows and the settings window, front first: the one opened or clicked last in front ("das zuletzt
+        geöffnete fenster soll vorne stehen"), the close question always on top ("are you sure soll immer vor anderen
+        fenstern von pxc stehen"). The colour picker is left out: it belongs to the Layout window (owned by it)."""
+        color = getattr(self, "_color_win", None)
+        wins = [w for w in self._small_windows() if w is not color]
+        sw = getattr(self, "_settings_win", None)
+        if sw is not None and sw not in wins and self._alive(sw):
+            wins.append(sw)
+        known = [w for w in getattr(self, "_z_order", []) if w in wins]
+        self._z_order = known
+        order = list(reversed([w for w in wins if w not in known] + known))     # windows never noted go to the back
+        ask = getattr(self, "_close_dlg", None)
+        if ask in order:
+            order.remove(ask)
+            order.insert(0, ask)
+        return order
+
+    def _stack_small(self) -> bool:
+        """Sorts the small windows above the plugin window by _front_order. Windows: owned windows in one row right above the
+        plugin (winlink.own); elsewhere Tk's lift from the back to the front. False when Windows could not sort them yet."""
+        order = self._front_order()
+        if not order:
+            return True
+        if winlink.available():
+            return bool(winlink.own(order[0], self.root, others=order[1:]))
+        for w in reversed(order):
+            try:
+                w.lift()
+            except tk.TclError:
+                pass
+        return True
+
+    def _small_mapped(self, win) -> None:
+        """A small window was shown (stay_above's <Map>): owned, it lay right above the plugin and so under the windows open
+        before it (window test 3.12.: Cut out opened behind the queue, the close question behind the queue). A new one goes
+        to the front; one shown again (PhotoCraft restored) keeps its place in the order."""
+        if win not in getattr(self, "_z_order", []):
+            self._note_front(win)
+        self._stack_small()
+
+    def _small_click_front(self, win) -> None:
+        """A click into a small window makes it the front one; the close question stays on top of it."""
+        def clicked(e=None):
+            if getattr(self, "_z_order", [None])[-1:] != [win]:
+                self._note_front(win)
+            if self._alive(getattr(self, "_close_dlg", None)) and win is not self._close_dlg:
+                idle(win, self._stack_small)        # after Windows has activated the clicked window
+                later(win, 150, self._stack_small)  # and once more: Windows may activate it after Tk's idle (G16 ✗ 3.12., user 7.12.: A)
+        try:
+            win.bind("<ButtonPress>", clicked, add="+")
+            win.bind("<FocusIn>", lambda e: clicked() if e.widget is win else None, add="+")    # reached by Alt+Tab or a key too
+        except (tk.TclError, AttributeError):
+            pass
 
     def _small_windows(self) -> list:
         """The small windows open now (batch, dry run, queue), for the order in front of the plugin."""
-        return [w for w in (getattr(self, n, None) for n in ("_dry_dlg", "_batch_dlg", "_queue_win", "_tip_win", "_pick_win", "_close_dlg")) if self._alive(w)]
+        return [w for w in (getattr(self, n, None) for n in ("_dry_dlg", "_batch_dlg", "_queue_win", "_tip_win", "_pick_win", "_layout_win", "_color_win", "_close_dlg", "_choice_win", "_load_win")) if self._alive(w)]
+
+    # the small windows that stay on screen when PhotoCraft is minimised (G9, user 2.12.: "jedes fenster wird einzeln
+    # minimiert", choice "Bleiben stehen"): the queue, the Layout window (usable on its own) and Cut out; each has its own
+    # minimise button. They still go for a PhotoCraft menu and when PhotoCraft closes.
+    SMALL_FREE = ("_queue_win", "_layout_win", "_pick_win")
+
+    def _small_free(self) -> list:
+        return [w for w in (getattr(self, n, None) for n in self.SMALL_FREE) if w is not None]
+
+    def _hide_small_with_root(self, e=None, every: bool = False):
+        """The plugin window went out of sight without PxC hiding it (Windows only, bound in App): Windows hides an owned
+        window when its owner is minimised, but not the windows owned by that one. PhotoCraft minimised or closing took the
+        plugin away and left the close question, the queue, the Layout window ... alone on the screen until the watchdog
+        noticed PhotoCraft was gone (window test 2.12.: "are you sure bleibt immer noch länger stehen"). They go with it
+        now and come back with it (_show_small_with_root); only the ones that were on screen. Not `every`: the windows of
+        SMALL_FREE stay (PhotoCraft minimised, G9); `every` (a PhotoCraft menu, PhotoCraft closing): all go."""
+        if e is not None and e.widget is not self.root:
+            return
+        # hidden by the menu guard (a press in PhotoCraft's menu band, its minimise button too): the small windows stay.
+        # Taking a focused one away in that moment moved the focus and PhotoCraft's minimise button lost its click: it did
+        # not minimise and PxC stayed hidden (window test 2.12.). Once PhotoCraft is minimised, _yield_popups calls this.
+        if e is not None and getattr(self, "_menu_state", {}).get("hidden"):
+            return
+        hidden = getattr(self, "_small_hidden", [])
+        free = [] if every else self._small_free()
+        for w in self._small_windows() + [getattr(self, "_settings_win", None)]:
+            try:
+                if self._alive(w) and w.winfo_ismapped() and w not in hidden and w not in free:
+                    w.withdraw()
+                    hidden.append(w)
+            except tk.TclError:
+                pass
+        self._small_hidden = hidden
+
+    def _free_small_back(self):
+        """PhotoCraft is minimised: a window of SMALL_FREE that a menu's hiding took away (the press on PhotoCraft's
+        minimise button lies in its menu band) comes back on its own (G9)."""
+        hidden = getattr(self, "_small_hidden", None)
+        if not hidden:
+            return
+        free = self._small_free()
+        for w in [w for w in hidden if w in free]:
+            hidden.remove(w)
+            try:
+                if self._alive(w):
+                    w.deiconify()
+            except tk.TclError:
+                pass
+
+    def _show_small_with_root(self, e=None):
+        """The plugin window is back (PhotoCraft restored): the small windows _hide_small_with_root took away come back,
+        above it; a window closed in the meantime stays closed."""
+        if e is not None and e.widget is not self.root:
+            return
+        wins, self._small_hidden = getattr(self, "_small_hidden", []), []
+        if getattr(self, "_closing", False):
+            return
+        for w in wins:
+            try:
+                if self._alive(w):
+                    w.deiconify()       # stay_above owns it again on its <Map>
+            except tk.TclError:
+                pass
+
+    def _small_back_after_menu(self):
+        """After a PhotoCraft menu closed: the small windows come back with the plugin window (its <Map> normally does it)."""
+        try:
+            if (getattr(self, "_small_hidden", None) and not getattr(self, "_menu_state", {}).get("hidden")
+                    and self.root.winfo_ismapped()):
+                self._show_small_with_root()
+        except tk.TclError:
+            pass
 
     def _place_at_menu(self, win):
         """The batch window (user 12.11.): beside the plugin window on the side of the ⋯ button, with the gap of the settings
@@ -469,7 +800,9 @@ class BatchMixin:
                 return
             try:
                 r = self.root
-                x = r.winfo_rootx() + r.winfo_width() + 8
+                # right of PxC, or left of it when the right has no room (window test 2.12., G5: "batch run window öffnet
+                # sich trotzdem rechts")
+                x = self._side_x(max(int(win.winfo_reqwidth()), int(win.winfo_width())))
                 y = r.winfo_rooty() + r.winfo_height() - (h if h is not None else win.winfo_reqheight())
                 win.geometry(f"+{x}+{max(0, y)}")
             except (tk.TclError, TypeError):
@@ -516,6 +849,95 @@ class BatchMixin:
             if x0 <= x and x + w <= x1 and y0 <= y and y + h <= y1:
                 return x, y
         return max(x0, min(rx + rw + gap, x1 - w)), top
+
+    def _side_x(self, w: int) -> int:
+        """x of a w px wide window beside the plugin window, top edges level (the queue, settings, Layout, Cut out): right of
+        it when it fits the work area of the plugin's monitor, else left of it (F6 28.11.: "start left when there is no
+        room on the right, for all windows"); neither: right of it, pushed into the area."""
+        r, gap = self.root, self._px(8)
+        rx, rw = int(r.winfo_rootx()), int(r.winfo_width())
+        right = rx + rw + gap
+        try:
+            area = self._monitor_at(rx + rw // 2, int(r.winfo_rooty()) + self._px(10), work=True)
+        except Exception:
+            area = None
+        if not area:
+            return right
+        x0, x1 = area[0], area[2]
+        if right + w <= x1:
+            return right
+        if rx - gap - w >= x0:
+            return rx - gap - w
+        # fits on neither side: the side with more room (G27, user 3.12.: Cut out "öffnet sich trotzdem rechts"), pushed
+        # into the area
+        if rx - gap - x0 > x1 - right:
+            return max(x0, rx - gap - w)
+        return max(x0, min(right, x1 - w))
+
+    def _side_room(self) -> int:
+        """The widest free strip beside the plugin window (right or left of it, with the gap) in its monitor's work area,
+        in px; 0 when Tk cannot say."""
+        r, gap = self.root, self._px(8)
+        try:
+            rx, rw = int(r.winfo_rootx()), int(r.winfo_width())
+            area = self._monitor_at(rx + rw // 2, int(r.winfo_rooty()) + self._px(10), work=True)
+        except Exception:
+            return 0
+        if not area:
+            return 0
+        return max(0, area[2] - (rx + rw + gap), rx - gap - area[0])
+
+    def _place_side(self, win):
+        """Moves a window opened beside the plugin (at="settings") to its left side when there is no room on the right, once
+        its size is known; one moved by hand or hidden stays where it is. Then it becomes visible (_small_window opened it
+        invisible). On the left it keeps its right edge beside PxC when it grows afterwards (the Layout window builds its
+        canvas later and then lay over PxC, window test 2.12., G5)."""
+        try:
+            if getattr(win, "_pcc_moved", False):
+                return
+            win.update_idletasks()
+            if not win.winfo_viewable():
+                return
+            w = max(int(win.winfo_width()), int(win.winfo_reqwidth()))
+            x, y = int(win.winfo_rootx()), int(win.winfo_rooty())
+            nx = self._side_x(w)
+            if nx != x:
+                win.geometry(f"+{nx}+{y}")
+            win._pcc_left = nx < int(self.root.winfo_rootx())
+            if not getattr(win, "_pcc_side_bound", False):
+                win.bind("<Configure>", lambda e, w_=win: self._side_keep(w_, e), add="+")
+                win._pcc_side_bound = True
+                win._pcc_side_w = w
+        except (tk.TclError, TypeError, ValueError):
+            pass
+        finally:
+            self._side_visible(win)
+
+    def _side_visible(self, win):
+        try:
+            win._pcc_wait = False               # macOS: placed; hostos shows it once its title bar is off
+            if getattr(win, "_pcc_hidden", False):
+                return
+            if getattr(win, "_pcc_plain", False) and win.wm_attributes("-stylemask"):
+                return      # macOS: the bar is still on (hostos shows it after taking it off)
+            if self._alive(win) and float(win.attributes("-alpha")) < 1.0:
+                win.attributes("-alpha", 1.0)
+        except (tk.TclError, TypeError, ValueError):
+            pass
+
+    def _side_keep(self, win, e):
+        """A window placed left of PxC grew or shrank: its right edge stays beside PxC (not when moved by hand)."""
+        if e.widget is not win or getattr(win, "_pcc_moved", False) or not getattr(win, "_pcc_left", False):
+            return
+        if e.width == getattr(win, "_pcc_side_w", e.width):
+            return
+        win._pcc_side_w = e.width
+        try:
+            nx = int(self.root.winfo_rootx()) - self._px(8) - int(e.width)
+            if nx != int(win.winfo_rootx()):
+                idle(win, lambda: win.geometry(f"+{nx}+{win.winfo_rooty()}"))
+        except (tk.TclError, TypeError, ValueError):
+            pass
 
     def _place_beside(self, win):
         """Shows the window that _small_window(at="beside") kept hidden, next to the plugin window (_beside_spot)."""

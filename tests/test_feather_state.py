@@ -48,6 +48,15 @@ def main():
     assert app.v_lmask.get() == L["soft"] and app.w_feather["state"] == "normal"
     app._apply_settings({"mode": "inpaint", "layer_mask": "none"})
     assert app.w_feather["state"] == "disabled"
+    # the slider goes to 20 % for every model that has it (user 8.12.: "bis 20 % bei allen modellen"); every start value
+    # fits; a soft selection from PhotoCraft keeps its edge, said only in the tooltip (no hint beside the slider)
+    assert gui.FEATHER_MAX == 20
+    src = (t.ROOT / "pccomfy" / "gui.py").read_text(encoding="utf-8")
+    assert "from_=0, to=FEATHER_MAX, variable=self.v_feather" in src
+    assert "A selection that is already soft in PhotoCraft keeps its own edge." in src
+    for m in gui.models.MODELS:
+        for spec in m.modes.values():
+            assert 0 <= float(spec.settings.get("feather_pct", 2.0)) <= gui.FEATHER_MAX, (m.key, spec.settings)
     shutil.rmtree(t.TMP, ignore_errors=True)
     print("ALL OK (feather state)")
 

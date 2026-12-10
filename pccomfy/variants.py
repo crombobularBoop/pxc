@@ -33,6 +33,10 @@ class Variant:
     tip: str = ""                   # tooltip of the greyed-out LoRA box / Steps field
     plain_modes: tuple = ()         # modes that skip the sigma schedule and run the plain values (steps, sampler, scheduler)
     alias: bool = True              # counts as our file when ours is missing; False = only when linked in Model Links (untested)
+    cfg_free: bool = False          # the CFG field can be changed although our file runs at a fixed CFG (Z-Image Base)
+    steps_tip: str = ""             # tooltip of the Steps field instead of the mode's own
+    chip_word: str = ""             # the model chip shows "<label> <chip_word>" while it runs (Z-Image Base, user 9.12.)
+    negative: bool = False          # takes a negative prompt: a real text encode instead of the empty one, and the field (Z-Image Base)
 
 
 VARIANTS: tuple[Variant, ...] = (
@@ -47,6 +51,12 @@ VARIANTS: tuple[Variant, ...] = (
             values={"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}),
     Variant("fibo2_dev_int8_convrot.safetensors", "fibo2_edit_turbo_int8_convrot.safetensors", "Fibo 2.0 Dev",
             values={"steps": 30, "cfg": 5.0, "sampler": "euler", "scheduler": "simple"}),  # card: 50 steps; user 20.11.: 30
+    # Z-Image Base (user 9.12.: "z-image natürlich als z-image variante"): the not distilled model, ComfyUI's template
+    # image_z_image_int8.json: shift 3, res_multistep / simple, CFG 4 with a real (empty) negative; its note says 30 to 50
+    # steps, the user chose 30; with a negative prompt field
+    Variant("z_image_int8_convrot.safetensors", "z_image_turbo_int8_convrot.safetensors", "Z-Image Base",
+            values={"steps": 30, "cfg": 4.0, "sampler": "res_multistep", "scheduler": "simple"}, cfg_free=True, negative=True, chip_word="Base",
+            steps_tip="Z-Image Base: 30 to 50 steps at CFG 3 to 5 (ComfyUI's note). Slower than Turbo."),   # proposal
     Variant("krea2_turbo_fp8.safetensors", "krea2_turbo_int8_convrot.safetensors", "Krea 2 Turbo fp8"),
     # tested 21.11. on PC A (Text to image and Edit, same pictures and speed as ours): unlocks MiniMax again (user 21.11., 4A)
     Variant("minimax_h3_image_pruned_w4a8.safetensors", "minimax_h3_image_pruned_int8_convrot.safetensors", "MiniMax H3 Image w4a8"),

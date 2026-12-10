@@ -1,5 +1,6 @@
 """Images on the clipboard: read (Ctrl+V in a slot, Multi Image Edit) and write (Copy canvas to clip). Windows through ctypes;
-Linux through wl-clipboard (Wayland) or xclip (X11), run as programs (see "the Linux part").
+Linux through wl-clipboard (Wayland) or xclip (X11), run as programs (see "the Linux part"); macOS through Pillow's reader
+and `osascript` (see "the macOS part"; docs/plan/mac.md M1, untested on a real Mac).
 
 Pillow is already a dependency; the Windows calls use ctypes, like winlink.py. Everything that does not touch Windows is
 pure (`pick_image_file`, `dib_from_image`, `png_from_image`, `image_from_bytes`) and is tested on any system. The two
@@ -28,8 +29,12 @@ PNG_FORMAT = "PNG"          # the registered clipboard format name that carries 
 DEFAULT_FORMATS = ("png", "dib")
 
 
+def _mac() -> bool:
+    return sys.platform == "darwin"
+
+
 def available() -> bool:
-    return sys.platform == "win32" or bool(_linux_backends())
+    return sys.platform == "win32" or (_mac() and bool(shutil.which("osascript"))) or bool(_linux_backends())
 
 
 # What the window says when there is no clipboard to talk to.
@@ -205,6 +210,8 @@ def _linux_backends() -> list[str]:
     if not sys.platform.startswith("linux"):
         return []
     out = []
+    if not sys.platform.startswith("linux"):
+        return out                        # macOS with XQuartz has a DISPLAY too, but PxC's Tk window is not an X11 client there
     if os.environ.get("DISPLAY") and shutil.which("xclip"):
         out.append("xclip")
     if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste") and shutil.which("wl-copy"):
@@ -334,10 +341,70 @@ def _linux_read_image(backend: str) -> Image.Image | None:
         return f.copy()
 
 
+# ---------- the macOS part: Pillow reads, osascript writes ----------
+
+MAC_TIMEOUT = 5.0
+
+
+def _mac_run(script: str) -> str | None:
+    """stdout of one AppleScript (``osascript -e``), None when it failed."""
+    try:
+        done = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=MAC_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.decode("utf-8", errors="replace").strip() if done.returncode == 0 else None
+
+
+def _applescript_str(s: str) -> str:
+    """A text in AppleScript quotes (backslash and quote escaped)."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _mac_read_image() -> Image.Image | None:
+    """A copied picture (Pillow asks for «class PNGf», a screenshot too), else the first picture file copied in Finder."""
+    try:
+        got = _pillow_grab()
+    except Exception:
+        got = None
+    if isinstance(got, Image.Image):
+        return got
+    path = pick_image_file(got) if isinstance(got, list) else None
+    if path is None:
+        text = _mac_run("POSIX path of (the clipboard as «class furl»)")
+        path = pick_image_file([text]) if text else None
+    if path is None:
+        return None
+    with Image.open(path) as f:
+        f.load()
+        return f.copy()
+
+
+def _mac_write(png: bytes) -> bool:
+    """The PNG on the clipboard as «class PNGf» (keeps transparency), from a temp file that AppleScript reads."""
+    import tempfile
+    fd, name = tempfile.mkstemp(suffix=".png", prefix="pxc-clip-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(png)
+        return _mac_run(f"set the clipboard to (read (POSIX file {_applescript_str(name)}) as «class PNGf»)") is not None
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+
+
 # ---------- what the window calls ----------
 
 def read_image(hwnd=0) -> Image.Image | None:
     """The picture on the clipboard (a copied image, a screenshot, or the first picture file copied in Explorer), else None."""
+    if _mac():
+        if not shutil.which("osascript"):
+            return None
+        try:
+            return _mac_read_image()
+        except Exception:
+            return None
     if not available():
         return None
     backends = _linux_backends()
@@ -371,6 +438,13 @@ def read_image(hwnd=0) -> Image.Image | None:
 
 def write_image(img: Image.Image, formats=DEFAULT_FORMATS, hwnd=0) -> bool:
     """Put the picture on the clipboard as "png" and/or "dib". False if there is no clipboard or nothing could be set."""
+    if _mac():                           # macOS: PNG only, like Linux
+        if not shutil.which("osascript"):
+            return False
+        try:
+            return _mac_write(png_from_image(img))
+        except Exception:
+            return False
     backends = _linux_write_backends()
     if not backends and not available():
         return False

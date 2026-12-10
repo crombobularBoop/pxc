@@ -25,13 +25,20 @@ assert u.START in doc and u.END in doc, "markers missing in docs/model-downloads
 assert u.update(doc) == doc, "docs/model-downloads.md is out of date: run python tools/update_readme_downloads.py"
 
 block = text[text.index(u.START):text.index(u.END)]
-for title in u.TITLES.values():
-    assert f"<b>{title}</b>" in block, f"no menu for {title}"
-assert block.count("<details>") == block.count("</details>") == len(u.TITLES) + 2      # + Remove background, + Pick object (25.11.)
-assert "<b>Pick object</b>" in block and "sam3.1_multiplex_fp16.safetensors" in block
+from pccomfy import models  # noqa: E402
+for key, title in u.TITLES.items():
+    # a model hidden for the release (Ming, user 8.12. late) has no menu; every other one has
+    assert (f"<b>{title}</b>" in block) == (key not in models.RELEASE_HIDDEN), f"menu for {title}"
+assert block.count("<details>") == block.count("</details>") == len(set(u.TITLES) - set(models.RELEASE_HIDDEN)) + 1      # without hidden models (8.12.); + Cut out models (Remove background and SAM 3 in one tab, 9.12.)
+assert "<b>Cut out models</b> (Cut out window" in block and "sam3.1_multiplex_fp16.safetensors" in block and "RMBG-3.0-Comfy" in block
 
-# every file that has a link and belongs to a tab appears with its link
-used = {n for t in manifest.TABS.values() for n in (*t.required, *t.optional,
+# every file that has a link and belongs to a tab appears with its link; a model built but not shown yet
+# (models.PENDING) gets its README menu when it is shown; SDXL, shown since SX5 (3.12.), gets its menu with SX7 (README_LATER;
+# then tools/update_readme_downloads.py TITLES needs it and this exception goes)
+from pccomfy import models  # noqa: E402
+README_LATER = {"sdxl"}
+hidden = {m.key for m in models.PENDING} | README_LATER
+used = {n for k, t in manifest.TABS.items() if k not in hidden for n in (*t.required, *t.optional,
                                                     *[x for s in t.modes.values() for x in (*s.requires, *s.optional)])}
 for n in sorted(used):
     f = manifest.FILES.get(n)
@@ -52,6 +59,14 @@ for key, items in u.SMALLER.items():
         assert v is not None and v.alias and v.base == base, f"{name} is no tested variant of {base}"
         assert base in manifest.TABS[key].required and 0 < size < manifest.FILES[base].size
         assert url in block and url.endswith("/" + name) and folder.startswith("models/")
-assert "about 29.4 GB with the smaller variant" in block
+assert "about 29.4 GB with the smaller variant" in block      # MiniMax: the outpaint LoRA counts as Expand only (G47, 9.12.)
 
+# Z-Image Base (9.12.): an other version with its link, a tested variant of the Turbo file
+from pccomfy import variants  # noqa: E402
+for key, rows in u.OTHER.items():
+    for name, folder, size, url, base, what in rows:
+        v = next((v for v in variants.VARIANTS if v.file == name), None)
+        assert v is not None and v.base == base and base in manifest.TABS[key].required, name
+        assert url in block and url.endswith("/" + name) and what in block
+assert "Other version (pick it in the settings under Model Links" in block and "z_image_int8_convrot.safetensors" in block
 print("ALL OK (readme downloads)")

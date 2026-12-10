@@ -1,5 +1,5 @@
 # tags: prompt, models
-"""Your prompt text stays when the model changes inside Edit canvas (and Multi image edit, Fill, ...): every pair of models,
+"""Your prompt text stays when the model changes inside Edit image (and Multi image edit, Fill, ...): every pair of models,
 also through a model that only has Text to image. Hidden Tk window (stubbed in test_reset_all).
 
     python tests/test_prompt_keeps_on_model_switch.py
@@ -47,6 +47,11 @@ def main():
                 assert text() == "" and app._sketch_away.get("multi_edit") == TEXT, (a, b, text())
                 app._sketch_away.pop("multi_edit", None)
                 continue
+            if mode != "multi_edit" and app.v_mode.get() == "multi_edit":
+                # the new model lacks the function and comes back in its last one, Multi image edit (MiniMax after the
+                # multi_edit loop, since Ming follows it, 30.11.): the text before it waits aside (24.11.)
+                assert text() == "" and app._away_prompt == TEXT, (mode, a, b, text())
+                continue
             assert text() == TEXT, (mode, a, b, text())
     for seq in triples(keys):                                # three clicks in a row, also over a Text-to-image-only model
         ra.go(app, "qwen", "edit")
@@ -56,7 +61,7 @@ def main():
             app.v_model.set(k)
             app._on_model()
             assert text() == TEXT, (seq, k, text())
-    # the user's steps 13.11.: Edit canvas, Fibo, a style from the Styles menu, then Flux 3: the style text stays
+    # the user's steps 13.11.: Edit image, Fibo, a style from the Styles menu, then Flux 3: the style text stays
     # (styles count as stock text for a function change, but not for a model change inside the function)
     styles_edit = app._mode_styles["edit"]
     assert styles_edit

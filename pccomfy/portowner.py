@@ -2,12 +2,14 @@
 
 A PhotoCraft opened by a double click on a PSD is a second program without that channel. The plugin window must sit on the
 PhotoCraft it talks to, and say so when another one is open (user 16.11., bug: Ctrl+S saved the picture of the other
-PhotoCraft). Standard library only: Windows asks iphlpapi (GetExtendedTcpTable), Linux reads /proc. None = cannot tell.
+PhotoCraft). Standard library only: Windows asks iphlpapi (GetExtendedTcpTable), Linux reads /proc, macOS runs `lsof`
+(docs/plan/mac.md M1, untested on a real Mac). None = cannot tell.
 """
 from __future__ import annotations
 
 import os
 import socket
+import subprocess
 import sys
 
 LISTEN_HEX = "0A"                      # /proc/net/tcp: state TCP_LISTEN
@@ -92,6 +94,25 @@ def _windows_rows() -> list[tuple[int, int]]:
     return rows
 
 
+def lsof_pids(text: str) -> list[int]:
+    """Pure: the pids of `lsof -t` output (one per line)."""
+    out = []
+    for line in (text or "").split():
+        if line.isdigit():
+            out.append(int(line))
+    return out
+
+
+def _mac_pid(port: int, run=subprocess.run) -> int | None:
+    """macOS: the pid that listens on `port` (`lsof -nP -iTCP:<port> -sTCP:LISTEN -t`), None when there is none."""
+    try:
+        done = run(["lsof", "-nP", f"-iTCP:{int(port)}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pids = lsof_pids(done.stdout)
+    return pids[0] if pids else None
+
+
 def listener_pid(port: int) -> int | None:
     """The pid of the process that listens on 127.0.0.1:`port` (any local address), None if none or it cannot tell."""
     try:
@@ -99,6 +120,8 @@ def listener_pid(port: int) -> int | None:
             return pick_listener(_windows_rows(), port)
         if os.path.isdir("/proc/net"):
             return _linux_pid(port)
+        if sys.platform == "darwin":
+            return _mac_pid(port)
     except Exception:
         return None
     return None

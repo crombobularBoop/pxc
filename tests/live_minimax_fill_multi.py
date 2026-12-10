@@ -18,7 +18,7 @@ B  Multi image edit, the three pairs of the reference probe of 14.11. (picture 1
     python tests\live_minimax_fill_multi.py plan
     python tests\live_minimax_fill_multi.py run --dry --photos <testpics magnific\2MP> --refs <portraits>   (no GPU)
     python tests\live_minimax_fill_multi.py run --photos ... --refs ... [--only a|b] [--url http://<ip>:8188]
-    python tests\live_minimax_fill_multi.py rate [folder]       (blind: input left, result right; G / S, faults 1 to 6)
+    python tests\live_minimax_fill_multi.py rate [folder]       (blind: input left, result right; G / S, faults 1 to 0)
     python tests\live_minimax_fill_multi.py summary [folder]    (good and fault-free good per variant; ergebnis.md)
 
 Round 2 (user 21.11., "1C und 2C mit neuen Bildern"; plan section "Runde 2"): 10 Fill + 10 Remove cases on new photos from
@@ -151,11 +151,16 @@ R = {"round": 1, "testpics": None}           # set from the command line
 FAULTS = (
     ("1", "task", "Auftrag nicht erfüllt (Objekt fehlt / nicht ganz weg)"),
     ("2", "changed", "Rest verändert"),
-    ("3", "seam", "Rand oder Naht sichtbar"),
-    ("4", "red", "rote Linie / Rahmen übrig"),
-    ("5", "artifact", "Bildfehler (Hände, Verzerrung)"),
-    ("6", "wrong", "falsch übernommen (Größe, Ort, Referenz)"),
+    ("3", "edge_in", "Rand innen sichtbar (Rest am Rand)"),       # user 7.12.: "seam" split in three (kanten-versatz.md)
+    ("4", "edge_out", "Rand außen sichtbar (Übergang)"),
+    ("5", "area", "ganze Fläche passt nicht"),
+    ("6", "red", "rote Linie / Rahmen übrig"),
+    ("7", "artifact", "Bildfehler (Hände, Verzerrung)"),
+    ("8", "wrong", "falsch übernommen (Größe, Ort, Referenz)"),
+    ("9", "bright", "zu hell"),                                   # user 6.12.: LP6/LP7 empty fill, colour of the new patch
+    ("0", "dark", "zu dunkel"),
 )
+OLD_FAULTS = {"seam": "Rand oder Naht sichtbar"}                  # in ratings before 7.12.
 GOOD, BAD = "gut", "schlecht"
 
 
@@ -564,7 +569,8 @@ def cmd_rate(a):
     top.pack(pady=(8, 4))
     row = tk.Frame(root, bg="#282828")
     row.pack()
-    pics = [tk.Label(row, bg="#282828") for _ in range(2)]
+    full = (out / "voll").is_dir()      # LP6: the whole picture as a third view (user 6.12.: "die gesamten bilder … auch zeigen")
+    pics = [tk.Label(row, bg="#282828") for _ in range(3 if full else 2)]
     for lbl in pics:
         lbl.pack(side="left", padx=6)
     side = tk.Frame(root, bg="#282828")
@@ -600,9 +606,10 @@ def cmd_rate(a):
         fid = order[st["i"]]
         it = items[fid]
         top.configure(text=f"Bild {st['i'] + 1}/{len(order)}  ·  {it['text']}")
-        side_px = min((root.winfo_screenwidth() - 60) // 2, root.winfo_screenheight() - 330)
+        side_px = min((root.winfo_screenwidth() - 60) // len(pics), root.winfo_screenheight() - 330)
         st["photos"] = []
-        for lbl, path in zip(pics, (out / "eingabe" / it["input"], out / "bilder" / f"{fid}.png")):
+        paths = [out / "eingabe" / it["input"], out / "bilder" / f"{fid}.png"] + ([out / "voll" / f"{fid}.jpg"] if full else [])
+        for lbl, path in zip(pics, paths):
             im = Image.open(path).convert("RGB")
             im.thumbnail((side_px, side_px))
             ph = ImageTk.PhotoImage(im)
@@ -652,6 +659,77 @@ def cmd_rate(a):
     root.mainloop()
 
 
+def cmd_webrate(a):
+    """Blind rating in the browser (user 6.12.): one picture at a time, Space switches the input and the result at the same
+    place, G / S, faults 1 to 0, note. A small server on 127.0.0.1 serves the round folder and saves bewertung.json
+    (same file as `rate`); a round that is still running is reloaded every 20 s."""
+    import http.server
+    import threading
+    out = latest(a.folder)
+    lock = threading.Lock()
+    fout = out / "bewertung.json"
+
+    def read_data():
+        return json.loads(fout.read_text(encoding="utf-8")) if fout.exists() else {}
+
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kw):
+            super().__init__(*args, directory=str(out), **kw)
+
+        def log_message(self, *args):
+            pass
+
+        def end_headers(self):
+            # the pictures too: a rebuilt voll/ picture must not come from the browser's cache (6.12.: the fixed whole
+            # pictures still showed the place at the wrong spot)
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def _send(self, body: bytes, ctype: str):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in ("/", "/index.html", "/rate"):
+                tpl = (ROOT / "tools" / "rate_viewer_template.html").read_text(encoding="utf-8")
+                self._send(tpl.replace("__FAULTS__", json.dumps(FAULTS, ensure_ascii=False)).encode("utf-8"),
+                           "text/html; charset=utf-8")
+            elif path == "/api/state":
+                key = json.load(open(out / "key.json", encoding="utf-8"))
+                with lock:
+                    data = read_data()
+                shown = {f: {"input": it["input"], "text": it["text"]} for f, it in key["items"].items()}   # no variant: blind
+                self._send(json.dumps({"items": shown, "order": key["order"], "data": data}, ensure_ascii=False).encode("utf-8"),
+                           "application/json")
+            else:
+                super().do_GET()
+
+        def do_POST(self):
+            if self.path != "/api/save":
+                self.send_error(404)
+                return
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            rec = body.get("rec") or {}
+            fid = str(body.get("id", ""))
+            with lock:
+                data = read_data()
+                data[fid] = {"wahl": rec.get("wahl", ""), "notiz": str(rec.get("notiz", "")).strip(),
+                             "fehler": [c for _, c, _ in FAULTS if c in rec.get("fehler", [])]}
+                fout.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+            self._send(b"{}", "application/json")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    print(f"Rating page: http://127.0.0.1:{a.port}/  (folder {out}; Ctrl+C ends it)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 def summarize(key: dict, data: dict) -> str:
     """Good and fault-free good per variant (Fill, Remove, Multi apart), per case, the faults and the mean time."""
     items = key["items"]
@@ -680,7 +758,7 @@ def summarize(key: dict, data: dict) -> str:
             lines += [f"## Je {kind}", "", f"| {kind} | bewertet | gut | fehlerfrei gut |", "|---|---|---|---|"]
             lines += [f"| {name} | {r[0]} | {r[1]} | {r[2]} |" for name, r in sub] + [""]
     if faults:
-        names = {c: t for _, c, t in FAULTS}
+        names = {**OLD_FAULTS, **{c: t for _, c, t in FAULTS}}
         lines += ["## Fehler je Variante (auch bei „gut“)", "", "| Teil | Variante | Fehler | Anzahl |", "|---|---|---|---|"]
         lines += [f"| {p} | {NAME[v]} | {names.get(c, c)} | {n} |" for (p, v, c), n in sorted(faults.items())] + [""]
     lines += ["## Zeit je Bild", "", "| Teil | Variante | Bilder | Mittel s |", "|---|---|---|---|"]
@@ -703,7 +781,7 @@ def cmd_summary(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("plan", "run", "rate", "summary", "open2", "grab2"))
+    ap.add_argument("cmd", choices=("plan", "run", "rate", "webrate", "summary", "open2", "grab2"))
     ap.add_argument("folder", nargs="?", default="")
     ap.add_argument("--photos", default="")
     ap.add_argument("--refs", default="")
@@ -711,12 +789,13 @@ def main():
     ap.add_argument("--ref-mp", type=float, default=0.0, help="B2/B3: cap of the references in megapixels (0 = none)")
     ap.add_argument("--url", default="")
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--port", type=int, default=8772, help="webrate: port on 127.0.0.1")
     ap.add_argument("--round", type=int, default=1, choices=(1, 2))
     ap.add_argument("--testpics", default="", help="round 2: the folder D:\testpics (testpics1, testpics4, testpics5 persons)")
     a = ap.parse_args()
     R["round"] = 2 if a.cmd in ("open2", "grab2") else a.round
     R["testpics"] = a.testpics
-    {"plan": cmd_plan, "run": cmd_run, "rate": cmd_rate, "summary": cmd_summary, "open2": cmd_open2,
+    {"plan": cmd_plan, "run": cmd_run, "rate": cmd_rate, "webrate": cmd_webrate, "summary": cmd_summary, "open2": cmd_open2,
      "grab2": cmd_grab2}[a.cmd](a)
 
 

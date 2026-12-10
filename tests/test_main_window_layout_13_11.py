@@ -145,15 +145,12 @@ def minimax_advanced_checks(app):
         assert not hasattr(app, "lbl_grp_samp"), "no heading SAMPLING (user 27.11.)"
         steps = app.w_steps.winfo_y() + app.w_steps.master.winfo_y()
         assert top <= 10 and steps - top < 30, (mode, "Steps start the Advanced settings", top, steps)
-        # a line above CUSTOM LORAS without a bigger gap (user 27.11.): the line sits between the last row and the heading,
-        # and the heading is no more than 8 px + the line under the row above it (as before)
-        sep, head = app.sep_loras, app._adv_anchor["loras"]
+        # Custom LoRAs: their own fold-out above the Advanced settings with the same light line on top (user 3.12.), the
+        # line between the row above and the head, as close as the line over "Advanced settings"
+        sep, head = app.sep_loras, app.f_lora_head
         assert sep.winfo_ismapped() and sep.winfo_height() == 1 and str(sep.cget("style")) == "Sep.TFrame", mode
-        above = max(w.winfo_y() + w.winfo_height() for w in app.adv_body.grid_slaves()
-                    if w.winfo_ismapped() and int(w.grid_info()["row"]) < 9)
-        xl_y = app.f_xl.winfo_y()
-        assert above < xl_y + sep.winfo_y() < xl_y + head.master.winfo_y(), (mode, above, sep.winfo_y(), head.master.winfo_y())
-        assert xl_y + head.master.winfo_y() - above <= 9, (mode, "gap above CUSTOM LORAS grew", above, xl_y, head.master.winfo_y())
+        assert sep.winfo_y() < head.winfo_y() and app.f_lora.winfo_y() < app.f_adv.winfo_y(), mode
+        assert head.winfo_y() - sep.winfo_y() == app.f_adv_head.winfo_y() - app.sep_adv.winfo_y(), (mode, "same gap as Advanced")
     app.v_model.set("qwen")              # and the box comes back with its rows
     app.v_mode.set("inpaint")
     app._on_model()

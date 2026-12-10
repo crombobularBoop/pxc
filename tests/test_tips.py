@@ -21,17 +21,18 @@ from pccomfy.tips import TIPS  # noqa: E402
 
 
 def logic():
-    assert len(TIPS) == 34 and all(isinstance(t, str) and t.strip() for t in TIPS) and len(set(TIPS)) == 34     # 34 since the six MiniMax prompt tips (13.11.); 28 since the description tip for Upscale went (12.11., P8); 30 since Styles, bin, default prompt, MiniMax (11.11. evening; 26 since the Save prompt tip)
+    assert len(TIPS) == 33 and all(isinstance(t, str) and t.strip() for t in TIPS) and len(set(TIPS)) == 33     # 33 since the small-selections tip of Qwen went (QS1, user 7.12.); 34 since Fill with an empty prompt (7.12.); 33 since the MiniMax "Tick Enhance" tip went (G5, user 30.11., choice A); 34 since the six MiniMax prompt tips (13.11.); 28 since the description tip for Upscale went (12.11., P8); 30 since Styles, bin, default prompt, MiniMax (11.11. evening; 26 since the Save prompt tip)
     # tips removed on 3.11. (user): the shown list keeps the tips' ids, an old list of numbers still counts
     for gone in ("disk icon", "Mask density", "value box", "no <obj_1>", "\"x1\"", "Hover a function button", "LLM button", "Match colours"):
         assert not [t for t in TIPS if gone in t], gone
     ids = [gui_tips.tip_id(t) for t in TIPS]
     assert len(set(ids)) == len(ids) and len(gui_tips.LEGACY_IDS) == 31
     fill = TIPS.index(next(t for t in TIPS if t.startswith("Fill Selection")))
-    assert gui_tips.shown_indices([0, 10, 99, True, "x"]) == [fill]          # old 0 = Fill; old 10 = Mask density, removed
-    assert gui_tips.shown_indices([ids[3], ids[3], 0]) == [3, fill]
+    # old 0 = the first Fill tip: its text changed (W4, user 7.12.), so it counts as a new tip and is shown again; old 10 = Mask density, removed
+    assert gui_tips.shown_indices([0, 10, 99, True, "x"]) == []
+    assert gui_tips.shown_indices([ids[3], ids[3], 0, 1]) == [3, gui_tips.shown_indices([1])[0]]
     assert gui_tips.shown_indices(None) == [] and gui_tips.shown_indices({}) == []
-    cfgmod.set_setting(gui_tips.SHOWN_KEY, [0])
+    cfgmod.set_setting(gui_tips.SHOWN_KEY, [ids[fill]])
     i = gui_tips.next_tip(rng=random.Random(2))
     assert i != fill and cfgmod.get_setting(gui_tips.SHOWN_KEY) == [ids[fill], ids[i]]
     # the very first start shows no tip; it leaves an empty list, so the next start does
@@ -58,7 +59,8 @@ def logic():
     assert gui_tips.tips_hidden()
     cfgmod.set_setting(gui_tips.HIDE_KEY, None)
     assert not gui_tips.tips_hidden()
-    assert models.MINIMAX_DESCRIBE_TIP in TIPS and models.MINIMAX_T2I_TIP == models.MINIMAX_DESCRIBE_TIP   # 13.11., choice B; the Downsize sentence went (too long)
+    assert not hasattr(models, "MINIMAX_DESCRIBE_TIP") and not any("Enhance my Prompt" in t for t in TIPS)   # G5 (30.11., A)
+    assert models.MINIMAX_T2I_TIP == models.T2I_TIP
     assert gui_tips.HIDE_TEXT == "Don’t show tips at startup"
 
     # diagnostics for the popup that was not seen (11.11.): a new start keeps the log before as tips-prev.log

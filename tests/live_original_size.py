@@ -19,6 +19,9 @@ off. "Enhance my Prompt with LLM" is off everywhere, so a writer cannot make the
        reference images in original size on (2 MP) or off (the model's longest side: 1024 px, Flux 3 1536 px). Checked by
        itself: small ones stay, big ones are capped at 2 MP each. Time and the GPU memory (nvidia-smi, only when ComfyUI
        runs on this PC) are written down. Then blind pairs (Flux 3 Edit is "perfect": compare it with and without the tick).
+    K  (user 8.12.) Text to image at 6 and 8 MP on a 4096x3072 canvas, every Text-to-image model but MiniMax and SDXL (18 runs):
+       does it run, how long, how much GPU memory, does the picture hold together at that size. Checked by itself: the size
+       sent is about the cap.
     I  (user 13.11., "mehr Tests" to back choice 1c: Fill and Remove start with Original size off) large Fill and Remove
        selections (12 to 70 % of the picture) on real phone photos at 12 MP, Qwen, Flux 2, Fibo (Flux 3 has no row since
        1a), on (2 MP) and off. Pictures: prepare-i. Then blind pairs.
@@ -66,11 +69,16 @@ BASE = cfgmod.CONFIG_DIR / "original-size"
 IN = BASE / "eingabe"
 SEED = 101
 CAP = 2.0                                   # "Original size, up to" and the reference images: the start value 2 MP
-PARTS = ("B", "C", "E", "F", "G", "H", "I")
+PARTS = ("B", "C", "E", "F", "G", "H", "I", "K")
 DEFAULT_PARTS = ("B", "C", "E", "F")         # G and H came after the first round (user 13.11.: "3c testen", "4 testen")
 C_MODELS = ("qwen", "flux3", "flux2", "fibo")
 B_MODELS = ("flux3", "flux2", "qwen", "moss", "fibo")
 CANVASES = ((800, 600), (1920, 1080), (3456, 2234))
+# K (user 8.12.): Text to image at 6 and 8 MP for every Text-to-image model on a 12.6 MP canvas (the box goes up to 8 MP
+# since 8.12., above 4 MP experimental); MiniMax (own size row, 4 to 20 MP) and SDXL (trained sizes) are left out
+K_MODELS = ("flux3", "flux2", "qwen", "fibo", "krea2", "moss", "ming", "zimage", "ideogram")   # SDXL snaps to its trained sizes (SX3)
+K_CANVAS = (4096, 3072)
+K_MPS = (6, 8)
 T2I_PROMPT = "A quiet mountain lake at sunrise, a wooden rowing boat near the shore, pine forest and soft mist over the water."
 
 # (id, picture in eingabe, function, prompt or remove target, selection shape, box as fractions)
@@ -209,6 +217,8 @@ def jobs(parts, only_models=None):
     keep = (lambda m: not only_models or m in only_models)
     if "B" in parts:
         out += [("B", m, f"{w}x{h}", "txt2img", None) for m in B_MODELS if keep(m) for (w, h) in CANVASES]
+    if "K" in parts:
+        out += [("K", m, f"{mp}mp", "txt2img", mp) for m in K_MODELS if keep(m) for mp in K_MPS]
     if "C" in parts:
         out += [("C", m, c[0], c[2], on) for m in C_MODELS if keep(m) for c in CASES_C for on in (True, False)]
     if "E" in parts and keep("fibo"):
@@ -271,6 +281,8 @@ def run_case(comfy, app, part, model, cid, fn, on):
     if part == "B":
         w, h = (int(v) for v in cid.split("x"))
         pic, prompt = Image.new("RGB", (w, h), "white"), T2I_PROMPT
+    elif part == "K":
+        pic, prompt = Image.new("RGB", K_CANVAS, "white"), T2I_PROMPT
     elif part in ("C", "G", "I"):
         c = case_c(cid)
         pic, prompt = load(c[1]), c[3]
@@ -292,6 +304,8 @@ def run_case(comfy, app, part, model, cid, fn, on):
         req.native, req.native_mp = bool(on), CAP
     if part == "G":
         req.native, req.native_mp = bool(on), float(on or CAP)
+    if part == "K":
+        req.native_mp = float(on)
     if part in ("F", "H") and fn == "multi_edit":
         req.refs, req.ref_native, req.ref_mp = refs, bool(on), CAP
         req.ref_side = models.BY_KEY[model].ref_side
@@ -349,6 +363,9 @@ def check(rec: dict) -> str:
         if cw * ch <= 4e6 and (cw - g[0] >= 64 or ch - g[1] >= 64):
             return f"FEHLER: {g[0]}x{g[1]} deutlich kleiner als der Canvas"
         return "ok"
+    if rec["part"] == "K":
+        cap = float(rec["on"])
+        return "ok" if cap * 0.85 <= gmp <= cap * 1.05 + 0.3 else f"FEHLER: {gmp:.2f} MP statt etwa {cap:.0f} MP"
     if rec["part"] == "G":
         bmp, cap = rec.get("base_mp") or 2.36, float(rec["on"] or 0)
         lim = max(cap, bmp)
@@ -610,7 +627,7 @@ def cmd_summary(a):
         return f"{s[0]}×{s[1]}" if s else "-"
 
     lines = [f"# Original size, Teile B, C, E, F: Auswertung ({out.name})", ""]
-    for part, title in (("B", "B. Text to image: gesendete Größe"), ("E", "E. Fibo Refine")):
+    for part, title in (("B", "B. Text to image: gesendete Größe"), ("K", "K. Text to image bei 6 und 8 MP"), ("E", "E. Fibo Refine")):
         rs = [r for r in records if r["part"] == part]
         if rs:
             lines += [f"## {title}", "", "| Modell | Fall | Canvas | gesendet | zurück | Zeit s | Prüfung |", "|---|---|---|---|---|---|---|"]
@@ -725,7 +742,7 @@ def main():
     for name in ("rate", "summary"):
         sub.add_parser(name).add_argument("round", nargs="?")
     a = ap.parse_args()
-    if a.cmd in ("dry", "run") and not (IN / "eingabe.json").exists():
+    if a.cmd in ("dry", "run") and set(a.parts) - {"B", "K"} and not (IN / "eingabe.json").exists():   # B and K draw on a white canvas
         sys.exit(f"Run prepare first ({IN} is missing).")
     {"prepare": cmd_prepare, "prepare-i": cmd_prepare_i, "dry": cmd_dry, "run": cmd_run, "rate": cmd_rate, "summary": cmd_summary}[a.cmd](a)
 

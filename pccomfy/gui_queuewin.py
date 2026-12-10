@@ -26,6 +26,13 @@ Q_GRID_HEAD, Q_GRID_BODY = "#6e6e6e", "#3d3d3d"   # the light lines between the 
 Q_NOT_CONNECTED_LOCAL = "ComfyUI not connected. Is ComfyUI running?"
 Q_NOT_CONNECTED_NET = "ComfyUI not connected. Set its host address in: Settings › Other settings."
 TYPING = ("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox", "Listbox")     # widgets where Q is a letter, not the queue
+QUEUE_MIN_TIP = "Minimise: only this header stays. Click again to show the queue."
+QUEUE_UNMIN_TIP = "Show the queue again."
+# the order of the list (user 3.12., choice A; a user's wish 2.12.: "newest jobs at the top"); "#" stays the run order
+Q_ORDER_TEXT = {False: "Oldest first", True: "Newest first"}
+Q_ORDER_TIP = ("The order of the list; click to turn it round. Oldest first: the running picture on top, finished rows "
+               "stay where they were. Newest first: the last queued on top, finished rows below. # stays the order in "
+               "which the pictures run.")
 QUEUE_COMFY_MS = 2000        # the queue window: "At ComfyUI" is read again this often, only while the window is open
 Q_OWN_RETRY_MAX = 8         # the newest direct runs that keep their picture for ↻ in the queue window (23.11. late)
 Q_FOREIGN_DONE_MAX = 200    # finished runs of others kept in the queue window until "Clear finished" (Paket 3, 19.11.)
@@ -97,6 +104,8 @@ class QueueWinMixin:
         """⋯ menu (and the start of a batch): the queue window. It can stay open; opening it again brings it to the front."""
         win = getattr(self, "_queue_win", None)
         if self._alive(win):
+            if getattr(self, "_q_minimised", False):      # minimised: opening it again shows the list
+                self._queue_toggle_min()
             self._raise_small(win)
             self._queue_fill()
             return
@@ -104,8 +113,6 @@ class QueueWinMixin:
         win, body = self._small_window("Queue", self._queue_close, at="settings")     # where the settings open (user 12.11.)
         self._queue_win = win
         self._queue_apply_size(win)
-        for key in ("<KeyPress-q>", "<KeyPress-Q>"):        # a small window is no part of the plugin window's bindings
-            win.bind(key, self._queue_key)
         self._q_fill_job = self._q_tick = None
         self._q_fetching = False
         self._q_entries = None         # ComfyUI's queue as last read (comes within the first tick)
@@ -118,10 +125,19 @@ class QueueWinMixin:
         # each run). Without ComfyUI a grey line under the list says so (it stood in that list before).
         top = ttk.Frame(body)
         top.pack(fill="both", expand=True)
+        # the order button above the list (user 3.12., choice A: "Newest first" / "Oldest first", kept in state.json)
+        head = ttk.Frame(top)
+        head.pack(fill="x", pady=(0, 4))
+        self.b_q_order = ttk.Button(head, text=Q_ORDER_TEXT[self._q_newest_first()], style="SetSmall.TButton",
+                                    command=self._queue_toggle_order)
+        self.b_q_order.pack(side="right")
+        Tooltip(self.b_q_order, Q_ORDER_TIP)
         # every run on the ComfyUI of the network in one flat list, own and others', batch and Generate; "#" is the order
         # in which they run, "Sent by" the participant (user 18.11.); "#" first, no folding (user 19.11.)
         cols = self.Q_TEXT_COLS + self.Q_ACT_COLS
-        tree = self.tv_queue = ttk.Treeview(top, columns=cols, show="headings", style="Queue.Treeview",
+        lst = ttk.Frame(top)               # the list and its thin scroll bar (user 3.12.: a user found no scroll bar)
+        lst.pack(fill="both", expand=True)
+        tree = self.tv_queue = ttk.Treeview(lst, columns=cols, show="headings", style="Queue.Treeview",
                                             height=10, selectmode="browse")
         saved = self._q_saved_cols()
         # "Document": the document the run was started in (user 23.11.; was "Picture")
@@ -140,6 +156,9 @@ class QueueWinMixin:
         self._q_seen = {}                      # prompt id of another's run -> when PxC first saw it running
         tree.bind("<Configure>", lambda e: self._queue_fit_cols(), add="+")
         tree.pack(fill="both", expand=True)
+        self.sb_queue = ThinScrollbar(lst, tree, self._px(6), BG, auto=True)     # shown only while rows are hidden
+        bar_set = self.sb_queue.set          # the coloured Status words follow the rows when the bar scrolls them too
+        tree.configure(yscrollcommand=lambda first, last: (bar_set(first, last), self.root.after_idle(self._queue_marks)))
         tree.bind("<<TreeviewSelect>>", lambda e: (self._queue_buttons(), self._queue_marks()))
         for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # the coloured Status words follow the rows
             tree.bind(wheel, lambda e: self.root.after_idle(self._queue_marks), add="+")
@@ -149,7 +168,7 @@ class QueueWinMixin:
         tree.bind("<ButtonRelease-1>", self._queue_release, add="+")
         tree.bind("<Motion>", self._queue_hover, add="+")
         tree.bind("<Double-Button-1>", self._queue_double, add="+")
-        tree.bind("<Button-3>", self._queue_head_menu, add="+")
+        hostos.bind_right_click(tree, self._queue_head_menu, add="+")
         tree.bind("<KeyPress-Delete>", lambda e: self._queue_key_act("x"))
         tree.bind("<KeyPress-space>", lambda e: self._queue_key_act("pr"))
         self.lbl_q_detail = ttk.Label(top, text="", style=SET_STYLES["muted"], wraplength=self._px(480), justify="left")
@@ -174,12 +193,17 @@ class QueueWinMixin:
         self.q_buttons["clear"] = b
         self.lbl_q_conn = ttk.Label(top, text="", style=SET_STYLES["muted"])      # packed only while ComfyUI is away
         self._queue_grip(win)
+        # minimise like the Layout and Cut out windows (G11, user 2.12.: "das queue fenster bekommt einen
+        # minimierenbutton"): the button left of ✕, a double-click on the header; the width stays
+        self._q_minimised = False
+        self.b_q_min, self.tt_q_min = self._small_min_button(win, self._queue_toggle_min, QUEUE_MIN_TIP)
+        self._small_lock_button(win, "queue")      # left of the minimise button (user 9.12.)
         self._queue_fill()
         self._queue_comfy_tick()
 
     def _queue_grip(self, win):
         """A grip in the lower right corner: the queue window has no frame of Windows, so this is how it is resized (user 13.11.)."""
-        grip = self.lbl_q_grip = tk.Label(win, text="◢", bg=BG, fg=DISABLED, font=font(9), cursor=hostos.GRIP_CURSOR, bd=0)
+        grip = self.lbl_q_grip = corner_grip(win, DISABLED, 9, self._px(8), bd=0)       # macOS: drawn (G54)
         grip.place(relx=1.0, rely=1.0, anchor="se", x=-2, y=-1)
         drag = {}
 
@@ -213,6 +237,8 @@ class QueueWinMixin:
         if now is None or was is None or now == was or min(now) < -10000:      # a minimised window reports -32000
             return
         self._q_anchor = now
+        if not self._small_locked(win) or self._os_moves_small():     # unlocked: it stays (user 9.12.); macOS moves it (G53)
+            return
         try:
             win.geometry(f"+{win.winfo_x() + now[0] - was[0]}+{win.winfo_y() + now[1] - was[1]}")
         except tk.TclError:
@@ -228,6 +254,17 @@ class QueueWinMixin:
         s.configure("Queue.Treeview.Heading", background=BG, foreground="#ffffff", font=font(9, bold=True), relief="flat")
         s.map("Queue.Treeview.Heading", background=[("active", BG)])
         self._queue_styled = True
+
+    def _queue_toggle_min(self):
+        """Minimised, only the header of the queue stays (its width too); again, the list comes back in its saved size."""
+        win = getattr(self, "_queue_win", None)
+        if not self._alive(win) or getattr(win, "_pcc_body", None) is None:
+            return
+        self._q_minimised = not getattr(self, "_q_minimised", False)
+        self._small_set_min(win, self._q_minimised, getattr(self, "b_q_min", None), getattr(self, "tt_q_min", None),
+                            (QUEUE_MIN_TIP, QUEUE_UNMIN_TIP), getattr(self, "lbl_q_grip", None))
+        if not self._q_minimised:
+            self._queue_apply_size(win)
 
     def _queue_close(self):
         win, self._queue_win = getattr(self, "_queue_win", None), None
@@ -510,14 +547,41 @@ class QueueWinMixin:
             return float((getattr(self, "_q_seen", {}) or {}).get(what["prompt_id"]) or time.time())
         return float(what.get("started") or what.get("finished") or 0.0)
 
+    def _q_newest_first(self) -> bool:
+        """The order the user picked with the button above the list (state.json "queue_newest_first"; user 3.12.)."""
+        return bool(self.state.get("queue_newest_first", False))
+
+    def _queue_toggle_order(self):
+        """The button above the list: Oldest first <-> Newest first; the list starts at its top again."""
+        self.state["queue_newest_first"] = not self._q_newest_first()
+        try:
+            self.b_q_order.configure(text=Q_ORDER_TEXT[self._q_newest_first()])
+        except (AttributeError, tk.TclError):
+            pass
+        self._queue_fill()
+        try:
+            self.tv_queue.yview_moveto(0)
+        except (AttributeError, tk.TclError):
+            pass
+
     def _queue_order(self, rows: list, jobs: list, me) -> list:
         """The order of the list (user 23.11. late, replaces "what is through stands on top" of 19.11.): what runs and
         waits in the queue's order; a finished row (Done, Cancelled, Error) keeps its place among them, by when it was
-        queued: it goes in front of the first running or waiting row that came later. "Clear finished" removes it."""
+        queued: it goes in front of the first running or waiting row that came later. "Clear finished" removes it.
+        "Newest first" (user 3.12., choice A): the running and waiting rows turned round, the last queued on top, the
+        variants 1/n ... n/n of the window's run stay one block; the finished rows below them, the newest first."""
         far = float("inf")
         jobs_by_id = {j["id"]: j for j in jobs}
         live = sorted((r for r in rows if r[0] != -far), key=lambda r: r[0])     # stable: no place keeps its order
         done = sorted((r for r in rows if r[0] == -far), key=lambda r: self._row_time(r, jobs_by_id, me))
+        if self._q_newest_first():
+            blocks: list = []
+            for r in live:                       # the "s:" rows of one run are one block, the others one row each
+                if blocks and r[1].startswith("s:") and blocks[-1][-1][1].startswith("s:"):
+                    blocks[-1].append(r)
+                else:
+                    blocks.append([r])
+            return [r for b in reversed(blocks) for r in b] + done[::-1]
         out = []
         for r in live:
             t = self._row_time(r, jobs_by_id, me)
@@ -587,7 +651,7 @@ class QueueWinMixin:
         lab.bind("<B1-Motion>", lambda e: self._queue_motion(ev(e)))
         lab.bind("<ButtonRelease-1>", lambda e: self._queue_release(ev(e)))
         lab.bind("<Double-Button-1>", lambda e: self._queue_double(ev(e)))
-        lab.bind("<Button-3>", lambda e: self._queue_head_menu(ev(e)))
+        hostos.bind_right_click(lab, lambda e: self._queue_head_menu(ev(e)))
         lab.bind("<Motion>", lambda e: self._queue_hover(ev(e)))
         for w in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             lab.bind(w, wheel)
@@ -607,6 +671,9 @@ class QueueWinMixin:
         if not t0:
             return
         self._run_t0 = None
+        from .bridge import SAME_RUN
+        if text == SAME_RUN:            # G30: nothing ran, no row for it
+            return
         st = (jobqueue.DONE if not text.startswith(("Error", "Cancel", "Unexpected"))
               else jobqueue.CANCELLED if text.startswith("Cancel") else jobqueue.ERROR)
         done = getattr(self, "_q_own_done", None)
@@ -1176,7 +1243,7 @@ class QueueWinMixin:
         line.bind("<B1-Motion>", motion)
         line.bind("<ButtonRelease-1>", lambda e: self._queue_release(ev(e)))
         line.bind("<Double-Button-1>", lambda e: self._queue_double(ev(e)))
-        line.bind("<Button-3>", lambda e: self._queue_head_menu(ev(e)))
+        hostos.bind_right_click(line, lambda e: self._queue_head_menu(ev(e)))
 
     def _queue_double(self, e):
         """A double-click on a heading or its line sets the column to the width of its longest text (user 19.11.)."""

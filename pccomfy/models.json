@@ -177,6 +177,14 @@
    "sha256": "25385da7f6bfac0c18513e52729dc29f96cda543f0d086df9e5dda3842dede83"
   },
   {
+   "name": "MiniMax\\minimax-h3-image-outpaint.safetensors",
+   "kind": "lora",
+   "url": "https://huggingface.co/ausboss/MiniMax-H3-Image-Outpaint-LoRA/resolve/main/minimax-h3-image-outpaint.safetensors",
+   "note": "MiniMax Expand: ausboss' outpaint LoRA",
+   "size": 155110480,
+   "sha256": "e13aca490c30a92b2577406940ace9007045cb3a41c738d6ab6e81ac5422ec76"
+  },
+  {
    "name": "Moss\\lora_dmd2.safetensors",
    "kind": "lora",
    "url": "https://huggingface.co/lodestones/MOSS-Image-Base-8-steps-dmd/resolve/main/lora_dmd2.safetensors",
@@ -221,9 +229,19 @@
    "kind": "checkpoint",
    "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
    "note": "optional: Pick object (select a thing by clicking it, footer); SAM 3.1 by Meta, SAM License",
-   "aliases": ["sam3.1_multiplex_int8_convrot_selective_fp16clip_fp32source.safetensors"],
+   "aliases": [
+    "sam3.1_multiplex_int8_convrot_selective_fp16clip_fp32source.safetensors"
+   ],
    "size": 1745546848,
    "sha256": "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03"
+  },
+  {
+   "name": "rmbg3_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/briaai/RMBG-3.0-Comfy/resolve/main/diffusion_models/rmbg3_int8_convrot.safetensors",
+   "note": "optional: RMBG-3.0 tab of the Cut out window (needs ComfyUI 0.46; its text encoder and VAE are the Fibo files); RMBG 3.0 by Bria AI, CC BY-NC 4.0 (non-commercial)",
+   "size": 8408562474,
+   "sha256": "bc29b9a87ed378596c5ca5bc0c5bdfaa8aabc8415d33f3c767f9a3cbd9fd566d"
   },
   {
    "name": "taef2_decoder.pth",
@@ -235,6 +253,17 @@
    ],
    "size": 2704756,
    "sha256": "0a44a31e1ae59eb9dbf9359d24942fd3ef5928162c1800d97a28c61d51be0ab5"
+  },
+  {
+   "name": "taesdxl_decoder.pth",
+   "kind": "preview",
+   "url": "https://raw.githubusercontent.com/madebyollin/taesd/main/taesdxl_decoder.pth",
+   "note": "optional: sharper live preview of SDXL checkpoints (without it ComfyUI shows coarse colours); licence: MIT (madebyollin/taesd)",
+   "aliases": [
+    "taesdxl_decoder.safetensors"
+   ],
+   "size": 4913541,
+   "sha256": "a3956b8a7a763f251c7357aad6375dacdb6d971121c73e97a3069fc33a94fe1e"
   },
   {
    "name": "taeqi2_1_decoder.pth",
@@ -281,6 +310,84 @@
    "note": "licence: MiniMax-H3-Image Community License Agreement",
    "size": 1168505312,
    "sha256": "d80e9c2e5cfc9844869961ff5a58c9a9e52182df6bfb30b26018dd7f348721af"
+  },
+  {
+   "name": "ming_image_0.2_design_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.2_design_int8_convrot.safetensors",
+   "note": "licence: MIT (inclusionAI/Ming-Image-0.2-Design)",
+   "size": 6175239953,
+   "sha256": "40732a86d99e47df8decc99acdee45ee42fd5d7ea6d3c70d5b6d40ec999a55a1"
+  },
+  {
+   "name": "ming_image_0.2_ling_mini_2.0_w4a8.safetensors",
+   "kind": "clip",
+   "url": "https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors",
+   "note": "licence: MIT (inclusionAI/Ming-Image-0.2-Design)",
+   "size": 12813574339,
+   "sha256": "568f398909e5333877f8eae6167f97550541b6b568cf130da7b6900083c20cb0"
+  },
+  {
+   "name": "ming_image_vae_bf16.safetensors",
+   "kind": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors",
+   "note": "licence: MIT (inclusionAI/Ming-Image-0.2-Design)",
+   "size": 253816696,
+   "sha256": "7f5bed402dc8c77dc2e0ab1929a85d4df433b7cf7b599dfa8c353da98db0b90a"
+  },
+  {
+   "name": "z_image_turbo_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
+   "note": "licence: Apache-2.0 (Tongyi-MAI/Z-Image-Turbo)",
+   "size": 6201001296,
+   "sha256": "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635"
+  },
+  {
+   "name": "qwen_3_4b_fp8_mixed.safetensors",
+   "kind": "clip",
+   "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
+   "note": "licence: Apache-2.0 (Qwen3-4B)",
+   "size": 5631994051,
+   "sha256": "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15"
+  },
+  {
+   "name": "ae.safetensors",
+   "kind": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors",
+   "note": "licence: Apache-2.0 (the Flux 1 VAE, as Comfy-Org/Z-Image-Turbo ships it)",
+   "size": 335304388,
+   "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+  },
+  {
+   "name": "ideogram4_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/Comfy-Org/Ideogram-4/resolve/main/diffusion_models/ideogram4_int8_convrot.safetensors",
+   "size": 9583465712,
+   "sha256": "a9164002943463b4c7b2abd88c82a488c088acc35762651e4d8604d6ce4a163d"
+  },
+  {
+   "name": "ideogram4_unconditional_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/Comfy-Org/Ideogram-4/resolve/main/diffusion_models/ideogram4_unconditional_int8_convrot.safetensors",
+   "size": 9583465712,
+   "sha256": "cd03ed94f244c9cb705e7d30ca0f40b5f5b004bb20674117adff88d16416c23d"
+  },
+  {
+   "name": "ideogram_4.6_int8_convrot.safetensors",
+   "kind": "unet",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+   "note": "gated: Hugging Face login and accepting the Ideogram 4.6 non-commercial licence",
+   "size": 9588217306,
+   "sha256": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af"
+  },
+  {
+   "name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "kind": "lora",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "note": "gated: Hugging Face login and accepting the Ideogram 4.6 non-commercial licence",
+   "size": 840052936,
+   "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0"
   }
  ]
 }

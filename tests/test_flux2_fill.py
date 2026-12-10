@@ -24,8 +24,9 @@ def test_mode_as_in_the_test_round():
     flux2 = models.BY_KEY["flux2"]
     fill, remove = flux2.modes["inpaint"], flux2.modes["remove"]
     assert fill.workflow == remove.workflow == "flux2-klein-edit.json"
-    assert fill.settings == remove.settings == lf.settings("flux2")         # context 40 %, soft mask, Edge feather 10 %
-    assert fill.prompt_tip == models.FILL_TIP and flux2.seam == "off"
+    assert fill.settings == lf.settings("flux2")                             # context 40 %, soft mask, Edge feather 10 %
+    assert remove.settings == {**fill.settings, "feather_pct": 8.0}          # Remove: 8 % outside the selection (kanten-1B, user 8.12.)
+    assert fill.prompt_tip == "" and flux2.seam == "off"
     assert not fill.fill_box                                                 # the red outline, not the box (that is Flux 3)
 
 

@@ -12,12 +12,15 @@ from .gui_run import RunMixin
 from .gui_tips import TipsMixin
 from .ui_settings import SettingsMixin, GEAR_PX, GEAR_HEAD_PX, FOOT_REFRESH_PADX, FOOT_RESET_PADX
 from .refslots import RefSlotsMixin
+from .gui_sdxl import SdxlMixin
 from .gui_batch import BatchMixin
 from .gui_pick import PickWinMixin
+from .gui_layout import LayoutWinMixin
 from .gui_queuewin import QueueWinMixin
+from .gui_variants import VariantChoiceMixin
 from . import clipboard
 from .popmenu import PopMenu
-from . import hostos, icons, jobqueue, savefile, spacing, startlog, x11link
+from . import hostos, icons, jobqueue, savefile, sdxl, spacing, startlog, x11link
 from .appname import HEADER_TITLE, WINDOW_TITLE
 
 REVEAL_MS = 3000        # the window is shown at the latest this long after the start, linked to PhotoCraft or not (user 22.11.)
@@ -33,10 +36,10 @@ def into_work_area(x: int, y: int, work: tuple, dx: int, dy: int, right: int, bo
     return gx - dx, gy - dy
 
 
-class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, ModeMixin, StateMixin, RunMixin, TipsMixin, BatchMixin, QueueWinMixin, PickWinMixin):
+class App(SettingsMixin, SdxlMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, ModeMixin, StateMixin, RunMixin, TipsMixin, BatchMixin, QueueWinMixin, PickWinMixin, LayoutWinMixin, VariantChoiceMixin):
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.state = cfgmod.load_state()
+        self.state = sdxl.old_anima_state(cfgmod.load_state())     # a window on the old model Anima opens on Your models (CM5)
         self._version_note = cfgmod.check_version()       # "Updated from X to Y" / newer settings / unwritable folder: shown once at the start (gui_state._apply_refresh)
         d = cfg["defaults"]
         pcc, cc = cfg["photocraft"], cfg["comfyui"]
@@ -56,6 +59,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
 
         _dpi_aware()   # without it Windows stretches the window as a bitmap on a scaled display: blurry text
         self.root = tk.Tk(**hostos.ROOT_KW)
+        hostos.keep_small_above_root(self.root)     # macOS only: small windows above the topmost main window (8.12.)
         try:            # invisible from the first moment, shown when it is in its place (_hide_until_placed, user 22.11.)
             self.root.attributes("-alpha", 0.0)
         except tk.TclError:
@@ -87,9 +91,14 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._sized = False
         # no title bar (user 31.10.): the header is the handle (drag, minimise, close). PCCOMFY_TITLEBAR=1 brings the
         # Windows title bar back. Linux always has the window manager's title bar (PLAN.md 18c, A).
-        self._frameless = hostos.IS_WINDOWS and not os.environ.get("PCCOMFY_TITLEBAR")
-        if self._frameless:
+        # macOS (user 8.12., probe A): a normal window without the title bar (-stylemask), not overrideredirect, which
+        # would get no keys there; the same header handle, close button and blue frame as on Windows
+        self._frameless = (hostos.IS_WINDOWS or hostos.IS_MAC) and not os.environ.get("PCCOMFY_TITLEBAR")
+        if self._frameless and hostos.IS_MAC:
+            self._frameless = hostos.mac_no_titlebar(self.root)
+        elif self._frameless:
             self.root.wm_overrideredirect(True)
+        if self._frameless:
             self.root.configure(highlightthickness=1, highlightbackground=WINDOW_BORDER, highlightcolor=WINDOW_BORDER)
             # the 1 px frame turns blue while the plugin has the focus (user 18.11.); a popup of the plugin counts as focus
             self.root.bind("<FocusIn>", lambda e: self._focus_frame(), add="+")
@@ -103,8 +112,9 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
 
         g = lambda k, default: self.state.get(k, default)  # noqa: E731
         start_mode = g("mode", "inpaint")
-        self.v_mode = tk.StringVar(value="edit" if start_mode in ("multi_edit", "sketch", "scribble") else start_mode)     # Edit starts on the tab Edit canvas (user 7.11.)
-        self.v_workflow = tk.StringVar(value=g("workflow", BUILTIN))
+        self.v_mode = tk.StringVar(value="edit" if start_mode in ("multi_edit", "sketch", "scribble") else start_mode)     # Edit starts on the tab Edit image (user 7.11.)
+        wf = g("workflow", BUILTIN)
+        self.v_workflow = tk.StringVar(value=BUILTIN if wf in models.PARKED_WORKFLOWS else wf)   # a hidden model's graph (Ming, 8.12.)
         self.v_ckpt = tk.StringVar(value=g("checkpoint", d["checkpoint"]))
         self.v_clip = tk.StringVar(value=g("clip", "") or CLIP_DEFAULT)
         self.v_steps = tk.IntVar(value=g("steps", d["steps"]))
@@ -141,12 +151,14 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.v_fn = tk.StringVar(value="")        # the function button that is lit for a function with tabs (Edit, Fill)
         self.v_top = tk.BooleanVar(value=True)      # the window always belongs to PhotoCraft (no switch any more)
         self.v_feather = tk.DoubleVar(value=2.0)    # the function's own value is set after the build (see below)
-        self.v_density = tk.IntVar(value=100)       # the same
         self.v_live = tk.BooleanVar(value=True)     # live preview of the sampler under the plugin: on at every start (T3a)
         self.v_enhance = tk.BooleanVar(value=g("enhance", False))   # off at the first start, like Reset
+        self.v_reroll_every = tk.BooleanVar(value=False)    # "Reroll every run" (30.11.): off at the start, kept per page with "Save settings"
         self.v_turbo = tk.BooleanVar(value=g("turbo", True))
         self.v_lora_str = tk.DoubleVar(value=g("lora_strength", 1.0))
-        self.v_model = tk.StringVar(value=g("model", ""))   # the tab; "" = a workflow of your own (everything enabled)
+        key = g("model", "")
+        shown = key in {m.key for m in models.MODELS}
+        self.v_model = tk.StringVar(value=key if shown or key not in models.BY_KEY else "")   # the tab; "" = a workflow of your own; a hidden model (Ming, 8.12.) is not opened
         self.v_cmp_res = tk.StringVar(value="")
         self.v_cmp_ctx = tk.StringVar(value="")
         self.v_stage = tk.BooleanVar(value=g("stage_on", True))
@@ -174,13 +186,15 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._on_mode()
         self._booting = False
         self._start_fresh()
+        # a PxC picture dropped on the window loads its settings (user 4.12.): at every start, whatever the function. It sat
+        # in the reference box, which is built only for a function with references: a start on Text to Image took no drop
+        # (user 10.12.: "drag and drop von einem bild geht schon wieder nicht, mit load image geht es allerdings")
+        self._meta_dnd = self._meta_setup_dnd()
         # the edge feather is not kept from the last time: every start has the function's own value (decision of the
         # user 28.10.; before, every start showed 2 % and Fibo Fill / Qwen Fill looked hard until the function was chosen again)
         spec = self._model().modes.get(self.v_mode.get()) if self._model() else None
         self.v_feather.set(float(spec.settings.get("feather_pct", 2.0)) if spec else 2.0)
         self._on_feather()
-        self.v_density.set(int(spec.settings.get("mask_density", 100)) if spec else 100)
-        self._on_density()
         self._on_top()
         self._fit_height(self._px(MIN_W))
         self._place_window()
@@ -195,6 +209,9 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._schedule_tip()
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.root.bind("<Destroy>", self._on_destroy, add="+")
+        if winlink.available():     # PhotoCraft minimised or closing hides the plugin: its small windows go with it (2.12.)
+            self.root.bind("<Unmap>", self._hide_small_with_root, add="+")
+            self.root.bind("<Map>", self._show_small_with_root, add="+")
         self.root.bind("<Configure>", self._remember_pos, add="+")
         self.root.bind("<Configure>", self._settings_follow, add="+")      # the settings window moves with the plugin (user 7.11.)
 
@@ -238,7 +255,6 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.tt_min = Tooltip(self.b_min, "Minimise: only this header stays. Click again to show PxC.")
         # left of it comes the gear (ui_settings.py, user 4.11.); the clock and Copy canvas sit at the right end of the footer
         self._history_popup = None
-        self._cut_popup = None
         for w in (self.f_header, self.f_logo, *self.lbl_title):      # a double click on the header does the same (user 29.10., option C)
             w.bind("<Double-Button-1>", lambda e: self.toggle_minimize(), add="+")
         self.f_tabs = ttk.Frame(r)
@@ -263,7 +279,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
             self.f_tabs.columnconfigure(c, weight=1, uniform="pick")
         for b in (self.b_mode, self.b_model):        # the arrow sits at the right edge of the chip's real width
             b.bind("<Configure>", lambda e: self._show_picks(), add="+")
-        self.b_model.bind("<Button-3>", lambda e: self._chip_menu(self.v_model.get(), e), add="+")   # save / reset settings, hide (gui_modes.py)
+        hostos.bind_right_click(self.b_model, lambda e: self._chip_menu(self.v_model.get(), e), add="+")   # save / reset settings, hide (gui_modes.py)
         self.v_pick_mode = tk.StringVar(value="")       # the chosen entry of the function list (light blue, normal weight since 20.11.)
         # no dot in the two lists: the chosen entry is light blue (user 20.11.; not bold since the evening); the list's symbols start where the
         # chip's symbol does (_pick_menu_pad)
@@ -334,9 +350,20 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         # shown only once the text model wrote a prompt that can be copied (user 20.11.; _sync_copy), before that not there
         self.b_copy = ttk.Button(self.f_enh, image=self._icons["copy"], style="Copy.Link.TButton", command=self._copy_enhanced)
         self.tt_copy = Tooltip(self.b_copy, "Copy the prompt the text model wrote in the last run.")
-        # "Reroll prompt" (user 18.11., choice A): a new writer seed, the next run writes a new prompt; only while Enhance is on
-        self.b_reroll = ttk.Button(self.f_enh, text="Reroll prompt", style="Copy.Link.TButton", command=self.reroll_prompt)
-        self.tt_reroll = Tooltip(self.b_reroll, REROLL_TIP)
+        # "Reroll prompt" (user 18.11., choice A): a new writer seed, the next run writes a new prompt; only while Enhance is on.
+        # Since 30.11. (a user's wish, plan promptschreiber.md 7): a circle-arrow icon instead of the text button, and beside
+        # it "Reroll every run" (each Generate click draws a new writer seed). b_reroll is the piece that is packed.
+        self.b_reroll = ttk.Frame(self.f_enh)
+        # the circle arrow of the seed's "last seed" button, the same size, not mirrored (window test 1.12.)
+        self._icons["reroll"] = self._icon("seed-last", px=round(ICON_PX * 0.8 * 0.85))
+        self.b_reroll_icon = ttk.Button(self.b_reroll, image=self._icons["reroll"], style="Copy.Link.TButton",
+                                        command=self.reroll_prompt)
+        self.b_reroll_icon.pack(side="left")
+        self.tt_reroll = Tooltip(self.b_reroll_icon, REROLL_TIP)
+        self.cb_reroll_every = ttk.Checkbutton(self.b_reroll, text="Reroll every run", variable=self.v_reroll_every,
+                                               style="Tight.TCheckbutton")     # the box 4 px closer to its text (user 9.12.)
+        self.cb_reroll_every.pack(side="left", padx=(self._keep(REROLL_GAP_PX), 0))     # more room after ↻ (window test 1.12.)
+        self.tt_reroll_every = Tooltip(self.cb_reroll_every, REROLL_EVERY_TIP)
         self.v_enhance.trace_add("write", lambda *a: self._update_reroll())
         # the workflow's own LoRA (Turbo, DMD2 ...) in its own row of the switch box: row 1, for MOSS under UltraReal (user
         # 26.11.; _update_options_box). A child of the body, so it goes with the box wherever that box is placed.
@@ -390,30 +417,17 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._slider_row(ff)
         lbl_f = self._adv_anchor["feather"] = ttk.Label(ff, text="Edge feather", style="Muted.TLabel")
         lbl_f.grid(row=0, column=0, sticky="w")
-        self.w_feather = sc = Slider(ff, scale=self.ui, from_=0, to=10, variable=self.v_feather, command=self._on_feather,
+        self.w_feather = sc = Slider(ff, scale=self.ui, from_=0, to=FEATHER_MAX, variable=self.v_feather, command=self._on_feather,
                                      length=self._px(SLIDER_W))
         sc.grid(row=0, column=1, sticky="e", padx=8)
         self.lbl_feather = ValueBox(ff, sc, self._on_feather)
         self.lbl_feather.grid(row=0, column=2, sticky="e")
         self._on_feather()
         for w in (lbl_f, sc):
-            Tooltip(w, "Softens the seam between the new area and your picture, in % of the selection's shorter side. 0 = hard edge.")
+            Tooltip(w, "Softens the seam between the new area and your picture, in % of the selection's shorter side. "
+                        "0 = hard edge. A selection that is already soft in PhotoCraft keeps its own edge.")
 
-        fd = ttk.Frame(self.f_post)     # shown with Edge feather (see _update_feather_state)
-        self.f_density = fd
-        self._slider_row(fd)
-        lbl_d = self._adv_anchor["density"] = ttk.Label(fd, text="Mask density", style="Muted.TLabel")
-        lbl_d.grid(row=0, column=0, sticky="w")
-        self.w_density = sc = Slider(fd, scale=self.ui, from_=0, to=100, variable=self.v_density, command=self._on_density,
-                                     length=self._px(SLIDER_W))
-        sc.grid(row=0, column=1, sticky="e", padx=8)
-        self.lbl_density = ValueBox(fd, sc, self._on_density)
-        self.lbl_density.grid(row=0, column=2, sticky="e")
-        self._on_density()
-        for w in (lbl_d, sc):
-            Tooltip(w, "How strongly the soft layer mask hides the redrawn area around your selection. "
-                       "0 % = the whole redrawn area shows, 100 % = only the selection with its soft edge. "
-                       "You can change it later in PhotoCraft's layer mask properties.")
+        # (Mask density was here until 8.12.: every layer mask goes in at 100 %, user "maskendichte entfernen")
 
         # the gap above "Prompt": no line any more under the function and model chips (user 20.11.), the room stays the same
         self.sep_prompt = ttk.Frame(r, height=1)
@@ -474,7 +488,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.t_prompt.pack(side="left", fill="both", expand=True)
         # the same thin bar as the body (design list, point 10): only while the text is longer than the field
         self.sb_prompt = ThinScrollbar(self.f_prompt, self.t_prompt, self._px(6), BG, auto=True)
-        self.grip = ttk.Frame(r, style="Grip.TFrame", height=self._px(7), cursor="sb_v_double_arrow")
+        self.grip = ttk.Frame(r, style="Grip.TFrame", height=self._px(GRIP_PX), cursor="sb_v_double_arrow")
         self.grip.pack(fill="x", padx=10, pady=(1, 0))
         self._grip_drag(self.grip, self.t_prompt)
         # the grip belongs under the text field only, not under the icon column at its right (user 12.11.): its right margin
@@ -495,37 +509,56 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         # the prompt field starts empty: the function's default fills it (_apply_model_mode); the last session's text is not
         # restored (user 3.11.: after a start every prompt field is on its default)
         # "Sharpen result" removed everywhere (user 17.11.), Fibo Refine's 10 % too
+        self._build_layout_row(r)          # Layout to Image (LB1): Draw layout, packed by _update_layout_row
         self.f_neg = ttk.Frame(r)
         self.f_neg.pack(fill="x")     # no negative prompt in the window (user 2.11.): an empty frame, only the others are packed after it
         self.f_enh.pack(fill="x", padx=10, pady=(6, 0))     # the LLM row: directly under the negative prompt (user 30.10.)
         self.v_neg_open = tk.BooleanVar(value=bool(self.state.get("neg_open", False)))
         self.btn_neg = ttk.Button(self.f_neg, command=self._toggle_negative, style="Link.TButton")
         self.neg_body = ttk.Frame(self.f_neg)
-        self.t_neg = self._text(self.neg_body, 2)
+        try:
+            neg_lines = max(NEG_MIN_LINES, min(30, int(self.state.get("neg_h", NEG_LINES))))
+        except (TypeError, ValueError):
+            neg_lines = NEG_LINES
+        self.t_neg = self._text(self.neg_body, neg_lines)
         self.t_neg.pack(fill="x")
+        # SDXL: the same strip as under the prompt, the field's height is dragged (user 3.12.: "skalierbar wie positivprompt")
+        self.grip_neg = ttk.Frame(self.neg_body, style="Grip.TFrame", height=self._px(GRIP_PX), cursor="sb_v_double_arrow")
+        self.grip_neg.pack(fill="x", pady=(1, 0))
+        self._grip_drag(self.grip_neg, self.t_neg, lo=NEG_MIN_LINES)
+        Tooltip(self.grip_neg, "Drag to resize the negative prompt field.")
         self.t_neg.insert("1.0", self.state.get("negative", d["negative"]))
 
-        self.f_xl = ttk.Frame(self.adv_body)       # extra LoRAs: a search box with a drop-down and a strength each (under Advanced)
-        self.f_xl.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(4, 0))     # the very last row of the Advanced settings (user 6.11.)
+        # Custom LoRAs: their own fold-out row directly above "Advanced settings", in its look and opened on its own (user
+        # 3.12.: "loras müssen ein eigenes untermenü im stil von advanced settings werden, separat aufklappbar"; until then
+        # the last block inside the Advanced settings). Packed together with f_adv (below).
+        self.f_lora = ttk.Frame(r)
         self.all_loras: list[str] = []
         self.lora_rows: list[dict] = []
-        # a light line above "CUSTOM LORAS" (user 27.11.: "add a line above custom loras but don't increase the gap"):
-        # 4 px above it and 3 below, with the line itself the 8 px the row had before
-        self.sep_loras = ttk.Frame(self.f_xl, style="Sep.TFrame", height=1)
-        self.sep_loras.pack(fill="x", pady=(0, 3))
-        head = ttk.Frame(self.f_xl)
+        # the light line above it, like the one above "Advanced settings"
+        self.sep_loras = ttk.Frame(self.f_lora, style="Sep.TFrame", height=1)
+        self.sep_loras.pack(fill="x", pady=(0, 2))
+        head = self.f_lora_head = ttk.Frame(self.f_lora)
         head.pack(fill="x")
-        self._adv_anchor["loras"] = ttk.Label(head, text="CUSTOM LORAS", style="Group.TLabel")
-        self._adv_anchor["loras"].pack(side="left")
+        self.v_lora_open = tk.BooleanVar(value=bool(self.state.get("lora_open", False)))
+        self.btn_lora = ttk.Button(head, command=self._toggle_loras, style="Adv.Link.TButton")
+        self.btn_lora.pack(side="left")
+        self.tt_lora = Tooltip(self.btn_lora, LORA_FOLD_TIP)
+        self._adv_anchor["loras"] = self.btn_lora
+        # closed: how many LoRAs are switched on, so a LoRA in use is never hidden
+        self.lbl_lora_count = ttk.Label(head, text="", style="Muted.TLabel")
+        self.lbl_lora_count.pack(side="left", padx=(6, 0))
+        self.lbl_lora_count.bind("<Button-1>", lambda e: self._toggle_loras(), add="+")
         self.b_addlora = ttk.Button(head, text="Add", image=self._icon("plus", MUTED, px=round(ICON_PX * 0.85 * 0.85)), compound="left", style="Link.TButton",   # 85 % of the usual icon (user 6.11.), 85 % of that again (25.11.)
-                                    command=self._add_lora_row)
+                                    command=self._add_lora_clicked)
         self.b_addlora.pack(side="right")
         Tooltip(self.b_addlora, "Adds a LoRA for this model. Each model has its own list; make sure the LoRA fits the model.")     # user 27.11.: A
+        self.f_xl = ttk.Frame(self.f_lora)         # the body: the rows (a search box with a drop-down and a strength each)
         self.f_xl_rows = ttk.Frame(self.f_xl)
         self.f_xl_rows.pack(fill="x")
         # the last row (user 25.11.): "Save settings" with the disk and "Load defaults", together the whole width
         f_page = self.f_page_btns = ttk.Frame(self.adv_body)
-        f_page.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(2, 0))     # 10, then 4 were too far from the LoRAs (user 25.11.)
+        f_page.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(6, 0))     # 10, then 4 were too far from the LoRAs (user 25.11.); 6 since the LoRAs left (3.12.)
         f_page.columnconfigure((0, 1), weight=1, uniform="page")
         # a little lower, 4 px between the disk and the text, the gap of the function and the model chip (user 28.11.)
         self.b_save_page = ttk.Button(f_page, text="Save settings", image=self._icon("save", px=round(SMALL_ICON_PX * 0.85), gap=4),
@@ -562,6 +595,14 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         af.rowconfigure(1, weight=1)      # what the button needs beyond the box goes to the lower row, the label stays on the box
         Tooltip(self.b_last_seed, "Use the seed of the last run again: the same settings then give the same result. "
                                   "Grey until a run has finished.")
+        # the die: the seed back to random (-1); shown whenever the seed is not -1, typed, set by the arrows or by the icon
+        # before it (user 9.12.)
+        self.b_random_seed = ttk.Button(af, image=self._icon("dice", px=round(ICON_PX * 0.8 * 0.85)), style="Link.TButton",
+                                        command=self.random_seed)
+        self._random_seed_pady = up
+        Tooltip(self.b_random_seed, RANDOM_SEED_TIP)
+        self.v_seed.trace_add("write", lambda *_: self._random_seed_show())
+        self._random_seed_show()
         self.w_denoise = items[3][1]
         self.w_steps, self.w_cfg, self.w_seed = items[0][1], items[1][1], items[2][1]
         self.tt_steps = Tooltip(self.w_steps, "")      # a hint of the mode, when it has one (MOSS: 25 steps)
@@ -580,6 +621,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._adv_anchor["scheduler"].grid(row=0, column=2, sticky="w")
         self.cb_sched = ttk.Combobox(sm, textvariable=self.v_scheduler, width=7)
         self.cb_sched.grid(row=0, column=3, sticky="ew", padx=(6, 0))     # its right edge on the line of the other boxes (user 12.11.)
+        self.cb_sched.bind("<<ComboboxSelected>>", lambda e: self._on_sched_picked(), add="+")     # Ideogram 4 presets set the steps
         self.recipe_widgets += [self.cb_sampler, self.cb_sched]
 
         self.v_adv_open = tk.BooleanVar(value=False)     # Advanced settings are closed at every start (user 1.11.)
@@ -597,6 +639,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.lbl_adv_ctx.bind("<Button-1>", lambda e: self._toggle_advanced(), add="+")
         # less room around the closed row (user 12.11., second round: 6 px free above and below the text, measured in the picture at
         # PC A's scale, formerly 10): no inner padding in the button, 2 under the line, no gap under the row
+        self.f_lora.pack(fill="x", padx=10, pady=(2, 0))     # Custom LoRAs directly above (user 3.12.)
         self.f_adv.pack(fill="x", padx=10, pady=(2, 0))
         # Denoise in Text to image (user 26.11., issue pxc #2): directly above the Advanced settings, only in Text to image;
         # 1.0 = a new picture, lower = the picture in PhotoCraft is the start (0.1 to 1.0 in steps of 0.1; never grey, user 27.11.)
@@ -614,6 +657,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         Tooltip(self.lbl_i2i, START_DENOISE_TIP)
         self._on_start_denoise()
         self._show_advanced()
+        self._show_loras()
         self._show_negative()
 
         self.f_scale = ttk.Frame(r)
@@ -791,16 +835,13 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         # and model chips (user 20.11., was blue); a click opens the choice 1 to 8. It shows "×n ▾", also at 1
         self.w_variants = ttk.Button(bf, style="Split.Pick.TButton", width=0, command=self._variants_menu)
         self.w_variants.grid(row=0, column=1, sticky="nsew", padx=(self._keep(GO_ROW_GAP_PX), 0))     # the gap of the whole row (user 25.11.)
-        Tooltip(self.w_variants, "Variants: how many pictures one Generate makes (1 to 8).")
+        Tooltip(self.w_variants, "Variants: how many pictures one Generate makes (1 to 8; Fill and Remove 1 to 3).")
         self.m_variants = PopMenu(self.root, scale=getattr(self, "ui", 1.0))
-        for n in range(1, 9):
-            self.m_variants.add_radiobutton(label=str(n), value=n, variable=self.v_variants)
         self.v_variants.trace_add("write", lambda *a: self._show_variants())
         # no Stop button (user 20.11.): Generate turns into a grey "Stop" during a run (_go_stop); while several runs follow one
         # another (variants of Upscale / Refine, a comparison) it says "Stop run" and "Stop batch" shows up beside it
         self.b_stop_all = ttk.Button(bf, text=STOP_BATCH_TEXT, style="Fit.TButton", command=lambda: self._stop_click(True))
-        Tooltip(self.b_stop_all, "Stop this run and the variants still to come; in a batch, the rest of this batch. "
-                                 "Other batches and queued runs go on.")      # user 23.11. evening: only the running batch
+        Tooltip(self.b_stop_all, STOP_ALL_TIP)      # since 1.12. (A2) the running run and everything of the window that waits
         # while Generate is "Add to queue" (a run is on, the function can wait in the queue; docs/plan/generate-queue.md,
         # Variant 1): a grey "Stop run" of its own between the variants piece and "Stop batch"
         self.b_stop_run = ttk.Button(bf, text=GO_STOP_RUN_TEXT, style="Fit.TButton", command=lambda: self._stop_click(False))
@@ -876,13 +917,11 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.b_menu = ttk.Button(foot, image=self._icon("dots", px=FOOT_BTN_PX), style="Link.TButton", command=self._footer_menu)
         self.b_menu.pack(side="right", padx=(6, 0))
         Tooltip(self.b_menu, "More: save or copy the picture of PhotoCraft, batch processing, the last runs, reset the page.")
-        self.b_cut = ttk.Button(foot, image=self._icon("cut", px=FOOT_BTN_PX), style="Link.TButton", command=self._cutout_menu)
-        self.b_cut.pack(side="right", padx=(6, 0))     # the scissors: left of the clock (user 5.11.)
+        # Cut out (user 30.11.: the scissors and Pick object became one window with the tabs BiRefNet, RMBG-2.0, SAM 3,
+        # RMBG-3.0): left of the three dots; visually queue, scissors, three dots
+        self.b_cut = ttk.Button(foot, image=self._icon("cut", px=FOOT_BTN_PX), style="Link.TButton", command=self.open_pick)
+        self.b_cut.pack(side="right", padx=(6, 0))
         self.tt_cut = Tooltip(self.b_cut, CUTOUT_TIP)
-        # Pick object (SAM 3, user 25.11.): left of the scissors; visually queue, pick, scissors, three dots
-        self.b_pick = ttk.Button(foot, image=self._icon("pick", px=FOOT_BTN_PX), style="Link.TButton", command=self.open_pick)
-        self.b_pick.pack(side="right", padx=(6, 0))
-        self.tt_pick = Tooltip(self.b_pick, PICK_TIP)
         self.b_queue = ttk.Button(foot, image=self._icon("list", px=FOOT_BTN_PX), style="Link.TButton", command=self._queue_toggle)
         self.b_queue.pack(side="right", padx=(6, 0))
         Tooltip(self.b_queue, "Queue (Q): every run at ComfyUI, yours and others'. A second click closes it.")
@@ -893,19 +932,18 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._fit_job = None
         self.root.bind("<Configure>", self._on_content_size, add="+")      # the window follows its content: nothing hangs off the bottom
         self.root.bind("<Button-1>", self._lora_outside, add="+")
-        self.root.bind("<Control-Return>", lambda e: (self.generate(), "break")[1])
-        self.root.bind("<Control-Alt-Return>", lambda e: (self.stop(), "break")[1])      # interrupts a run (user 30.10.)
+        hostos.bind_shortcut(self.root, "<Control-Return>", lambda e: (self.generate(), "break")[1])
+        hostos.bind_shortcut(self.root, "<Control-Alt-Return>", lambda e: (self.stop(), "break")[1])      # interrupts a run (user 30.10.)
         self.root.bind("<Escape>", self._escape_key)      # closes the queue or the settings window, never stops a run (user 20.11.)
-        for key in ("<KeyPress-q>", "<KeyPress-Q>"):            # Q toggles the queue (user 13.11.), not while typing in a field
-            self.root.bind(key, self._queue_key, add="+")
-        for key in ("<KeyPress-a>", "<KeyPress-A>"):            # A opens / closes the Advanced settings (user 29.11.), not while typing
-            self.root.bind(key, self._adv_key, add="+")
+        # Q toggles the queue (user 13.11.), A the Advanced settings (29.11.), C Cut out and L the Layout window in Layout to
+        # Image (G11 2.12., G18 3.12.); never while typing in a field. The small windows and the settings get the same (G19)
+        self._bind_letter_keys(self.root)
         # Save image is Ctrl+Shift+S: Ctrl+S belongs to PhotoCraft (user 26.11.: it saved here instead of in PhotoCraft
         # while PxC had the keys); Shift gives the keysym S, so the binding names the Shift modifier, not CapsLock
-        self.root.bind("<Control-Shift-S>", lambda e: (self.save_image(), "break")[1])
-        self.root.bind("<Control-Shift-s>", lambda e: (self.save_image(), "break")[1])
+        hostos.bind_shortcut(self.root, "<Control-Shift-S>", lambda e: (self.save_image(), "break")[1])
+        hostos.bind_shortcut(self.root, "<Control-Shift-s>", lambda e: (self.save_image(), "break")[1])
         for key in ("<Control-c>", "<Control-C>"):            # Copy canvas (user 29.11.); in a field Ctrl+C copies its text
-            self.root.bind(key, self._copy_key, add="+")
+            hostos.bind_shortcut(self.root, key, self._copy_key, add="+")
 
     def toggle_minimize(self):
         """The button in the header: minimised, the window shrinks to the header (title bar, header, the button); a second
@@ -987,9 +1025,9 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
                       "under Save image.")  # approved by the user 12.11.
     COPY_CANVAS_TIP = "Copies the visible image to the clipboard."      # the user's text, 21.11.
     # which functions a batch can run (user 27.11.: the tooltips say it; gui_batch.BATCH_WINDOW_MODES, not Sketch/Scribble)
-    BATCH_OPEN_TIP = ("Runs Refine Image, Upscale or Edit canvas on every picture open in PhotoCraft, "
+    BATCH_OPEN_TIP = ("Runs Refine Image, Upscale or Edit image on every picture open in PhotoCraft, "
                       "one after the other. Choose the function first.")
-    BATCH_FOLDER_TIP = ("Runs Refine Image, Upscale or Edit canvas on every picture in a folder, one "
+    BATCH_FOLDER_TIP = ("Runs Refine Image, Upscale or Edit image on every picture in a folder, one "
                         "after the other; they need not be open in PhotoCraft. Choose the function first.")
     HISTORY_TIP = "Last runs: click one to load all its settings with a new seed. Nothing starts by itself."
 
@@ -1001,10 +1039,14 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         m = self._footer_popup = PopMenu(self.root, scale=getattr(self, "ui", 1.0))
         rows = [("Save image", "save", self.save_image, self.SAVE_IMAGE_TIP, False, SAVE_IMAGE_KEY),     # shortcuts right, smaller (user 29.11.)
                 ("Copy canvas", "copy", self.copy_canvas, self.COPY_CANVAS_TIP, False, COPY_CANVAS_KEY),
+                # the last runs (PLAN point 13, user 30.10.), in the menu since 24.11. evening (the queue took their place outside);
+                # History and Load from image above the batch rows (G37, user 7.12.: "reihenfolge im menü passt")
+                ("History", "clock", lambda: self._history_menu(), self.HISTORY_TIP, False),
+                ("Load from image…", "file", self.load_from_image_dialog, LOAD_IMAGE_TIP, False),     # user 4.12.
                 ("Batch: open images", "images", lambda: self.open_batch(jobqueue.SOURCE_OPEN), self.BATCH_OPEN_TIP, False),
                 ("Batch: folder…", "folder", lambda: self.open_batch(jobqueue.SOURCE_FOLDER), self.BATCH_FOLDER_TIP, False),
-                # the last runs (PLAN point 13, user 30.10.), in the menu since 24.11. evening (the queue took their place outside)
-                ("History", "clock", lambda: self._history_menu(), self.HISTORY_TIP, False)]
+                # Clean VRAM (user 2.12.: in this menu, grey during a run, a status line)
+                ("Clean VRAM", "chip", self.clean_vram, self._clean_vram_tip(), bool(self._clean_vram_busy()))]
         # the two page resets went to the bottom of the Advanced settings as "Save settings" / "Load defaults" (user 25.11.)
         for row in rows:
             if row is None:
@@ -1014,6 +1056,38 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
             m.add_command(label=label, icon=self._icon(kind, px=px)[0], icon_hot=self._icon(kind, ON_ACCENT, px=px)[0], command=cmd,  # white on the blue hover (user 12.11.)
                           tip=tip, state="disabled" if off else "normal", accelerator=key)
         m.tk_popup(0, 0, above_w=self.b_menu)
+
+    CLEAN_VRAM_TIP = ("Unloads every model from the GPU memory in ComfyUI. The next run loads its model again and takes a bit "
+                      "longer to start.")
+    CLEAN_VRAM_BUSY = "Not while a run is on."
+    CLEAN_VRAM_DONE = "GPU memory freed."
+
+    def _clean_vram_busy(self) -> bool:
+        """A run (this window's, the queue's, a batch) or another job of the worker (Save image, Cut out …) is on."""
+        return bool(self._something_runs() or (self.worker and self.worker.is_alive()) or self._blocked_by_batch())
+
+    def _clean_vram_tip(self) -> str:
+        return self.CLEAN_VRAM_TIP + ("\n\n" + self.CLEAN_VRAM_BUSY if self._clean_vram_busy() else "")
+
+    def clean_vram(self):
+        """⋯ menu "Clean VRAM" (user 2.12., oom-und-vram.md part 3): ComfyUI's /free unloads every model; grey during a run.
+        In the worker, so a ComfyUI that does not answer does not hold the window."""
+        if self._clean_vram_busy():
+            self._status(self.CLEAN_VRAM_BUSY)
+            return
+        self._status("Freeing GPU memory…")
+
+        def work():
+            try:
+                self.bridge.comfy.free_memory()
+                self.bridge._last_models = frozenset()      # nothing loaded now: the next Fibo run needs no /free of its own
+                self.events.put(("note", self.CLEAN_VRAM_DONE))
+            except (BridgeError, ComfyError) as e:
+                self.events.put(("note-error", f"Error: {e}"))
+            except Exception as e:
+                self.events.put(("note-error", f"Unexpected error: {type(e).__name__}: {e}"))
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
 
     def save_image(self):
         """Save image (hamburger menu, Ctrl+Shift+S): what is visible in PhotoCraft's active picture as one file in the save folder
@@ -1031,8 +1105,12 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
                 doc = self._active_doc_name()
                 last = getattr(self, "_last_result", None) or {}
                 mine = bool(doc) and doc == last.get("doc")
+                meta = getattr(self, "_last_meta", None) if mine else None     # the run's settings go into the file (user 4.12.)
+                if meta and last.get("seed") is not None:
+                    meta = dict(meta, settings=dict(meta.get("settings") or {}, seed=last.get("seed")))
                 path = savefile.save_image(img, name=Path(doc).stem if doc else "", seed=last.get("seed") if mine else None,
-                                           function=savefile.function_label(last.get("mode")) if mine else "")
+                                           function=savefile.function_label(last.get("mode")) if mine else "",
+                                           model=str((meta or {}).get("model_label") or ""), meta=meta)
                 self.events.put(self._note_done(f"Saved: {path.name}", other))
             except (BridgeError, PhotoCraftError) as e:
                 self.events.put(("note-error", f"Error: {e}"))
@@ -1192,7 +1270,24 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self._popup_job = None
         x11 = self._x11()
         if self.v_top.get() and (winlink.available() or x11 is not None):
-            self._menu_state = winlink.guard_menus(self.root, getattr(self, "_menu_state", {}), self.ui, api=x11)
+            was = bool(getattr(self, "_menu_state", {}).get("hidden") or getattr(self, "_menu_state", {}).get("gone"))
+            self._menu_state = st = winlink.guard_menus(self.root, getattr(self, "_menu_state", {}), self.ui, api=x11,
+                                                        small=self._small_windows())
+            if st.get("gone"):              # PhotoCraft is closing (G8): the close question, queue ... go with PxC at once
+                self._hide_small_with_root(every=True)
+            elif st.get("min"):
+                # PhotoCraft minimised (after the guard hid PxC): the close question and the settings go with it, the
+                # queue, Layout and Cut out stay on screen (G9, user 2.12.: "Bleiben stehen")
+                if not getattr(self, "_small_hidden", None):
+                    self._hide_small_with_root()
+                self._free_small_back()
+            elif st.get("hidden") and not st.get("l") and not st.get("min") and not getattr(self, "_small_hidden", None):
+                # a PhotoCraft menu is open: the small windows go with PxC, or they lay over the menu (window test 2.12.:
+                # "queue, cut out, und layout bleiben noch vor PhotoCraftmenüs"); only once the button is up, so a press
+                # on PhotoCraft's minimise button keeps its click (see _hide_small_with_root)
+                self._hide_small_with_root(every=True)
+            elif was and not st.get("hidden") and getattr(self, "_small_hidden", None):
+                self.root.after(150, self._small_back_after_menu)    # the menu is closed: back, if <Map> did not do it
             self._popup_job = self.root.after(80, self._yield_popups)
 
     def _try_link(self):
@@ -1211,13 +1306,19 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
                 lifted = winlink.lift_above_owner(self.root)
                 if lifted:
                     self._slog(lifted)
-                sw = getattr(self, "_settings_win", None)
-                if sw is not None:       # the gear window stays above the plugin, so above PhotoCraft too (user 29.11.)
+                # the gear window (user 29.11.) and every small window (the queue, F5 28.11.: "the queue stays behind
+                # PhotoCraft") stay above the plugin, so above PhotoCraft too; one already above is left as it is
+                lifted_small = False
+                for sw in [getattr(self, "_settings_win", None), *self._small_windows()]:
+                    if sw is None:
+                        continue
                     try:
                         if sw.winfo_exists():
-                            winlink.lift_owned_above(sw, self.root)
+                            lifted_small = bool(winlink.lift_owned_above(sw, self.root)) or lifted_small
                     except tk.TclError:
                         pass
+                if lifted_small:        # each one went right above the plugin: their order again (G16, G17)
+                    self._stack_small()
             self._link_tries = 0
             self._pc_seen, self._pc_gone = True, 0
             if not getattr(self, "_popup_job", None):
@@ -1279,7 +1380,7 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         if self._alive(win):
             self._raise_small(win)
             return
-        win, body = self._small_window(CLOSE_RUN_TITLE, lambda: self._close_answer(None), at="beside")
+        win, body = self._small_window(CLOSE_RUN_TITLE, lambda: self._close_answer(None), at="beside", keys=False)
         self._close_dlg = win
         ttk.Label(body, text=CLOSE_RUN_ASK if run else CLOSE_SURE_ASK, style="SetText.TLabel").pack(anchor="w")
         row = self._button_row(body)
@@ -1313,11 +1414,30 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         if stop is not None:
             self._quit_now(stop=bool(stop))
 
+    def _close_small_windows(self):
+        """The close question and the other small windows go first, together with the plugin window: when PhotoCraft was
+        closed while the question was open, the question stayed on screen while the runs were stopped at ComfyUI (user
+        1.12.). The plugin window hides at the same moment; root.destroy follows after the slow part."""
+        wins = self._small_windows()        # the close question (_close_dlg) is one of them
+        self._close_dlg = None
+        for win in wins:
+            if self._alive(win):
+                try:
+                    win.destroy()
+                except tk.TclError:
+                    pass
+        try:
+            self.root.withdraw()
+            self.root.update_idletasks()
+        except (tk.TclError, AttributeError):
+            pass
+
     def _quit_now(self, stop: bool):
         """Closes PxC; stop: the window's runs stop at ComfyUI first."""
         if getattr(self, "_closing", False):
             return
         self._closing = True
+        self._close_small_windows()
         try:
             self._save_state(self._request())
         except Exception:
@@ -1337,7 +1457,39 @@ class App(SettingsMixin, RefSlotsMixin, ThemeMixin, PromptMixin, LoraMixin, Mode
         self.root.mainloop()
 
 
+_CRASH_FILE = None
+
+
+def crash_log(path=None):
+    """A hard crash (Tk calls abort(), 0xc0000409 in the Windows event log) ends pythonw without a word: error.log only
+    catches Python errors. faulthandler writes every thread's Python stack to crash.log in that moment (2.12.: PxC died
+    seconds after each start, and PhotoCraft hung with its frozen window until Windows ended it). Returns the path or None."""
+    global _CRASH_FILE
+    import faulthandler
+    import time
+    try:
+        path = Path(path) if path else cfgmod.EXCHANGE_DIR / "crash.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 200_000:
+            path.write_text("", encoding="utf-8")        # keeps it small: only the latest crashes
+        if _CRASH_FILE is not None:
+            _CRASH_FILE.close()
+        _CRASH_FILE = open(path, "a", encoding="utf-8")   # stays open: faulthandler writes to it at the crash
+        _CRASH_FILE.write(f"=== start {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
+        _CRASH_FILE.flush()
+        faulthandler.enable(file=_CRASH_FILE, all_threads=True)
+        return path
+    except Exception:       # a log must never stop the window
+        return None
+
+
 def run_gui(cfg: dict) -> int:
+    crash_log()
+    try:
+        from . import calltrace
+        calltrace.start(cfgmod.EXCHANGE_DIR)    # only with data/exchange/calltrace.on (a hard crash's last calls)
+    except Exception:
+        pass
     try:
         App(cfg).run()
     except tk.TclError as e:
