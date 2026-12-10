@@ -286,10 +286,11 @@ class PromptMixin:
 
     def _bbox_prompt_active(self) -> bool:
         """Ideogram 4.6 can consume structured BBox JSON in either existing generation mode."""
-        from .bbox_prompt import is_bbox_prompt
+        from .bbox_prompt import is_ideogram46_bbox_prompt
         model = self._model()
-        return bool(model and model.key == "ideogram46" and self.v_mode.get() in ("txt2img", "edit")
-                    and is_bbox_prompt(self.t_prompt.get("1.0", "end").strip()))
+        mode = self.v_mode.get()
+        return bool(model and model.key == "ideogram46"
+                    and is_ideogram46_bbox_prompt(self.t_prompt.get("1.0", "end").strip(), mode))
 
     def open_bbox_editor(self):
         """Open the structured JSON/BBox editor and put its JSON in the ordinary prompt field."""
@@ -302,7 +303,8 @@ class PromptMixin:
         self.root.update_idletasks()
         try:
             from . import config as cfgmod
-            from .bbox_prompt import BBoxPromptEditor, build_prompt, empty_state, normalise_state, parse_prompt
+            from .bbox_prompt import (BBoxPromptEditor, build_prompt, build_ideogram46_prompt, empty_state,
+                                      normalise_state, parse_prompt)
 
             doc = self.pc.document()
             width, height = int(doc.get("width", 0)), int(doc.get("height", 0))
@@ -321,7 +323,9 @@ class PromptMixin:
             if isinstance(saved, dict):
                 try:
                     old_w, old_h = int(saved.get("width", width)), int(saved.get("height", height))
-                    expected = build_prompt(saved, old_w, old_h)
+                    expected = (build_ideogram46_prompt(saved, old_w, old_h, self.v_mode.get())
+                                if model and model.key == "ideogram46"
+                                else build_prompt(saved, old_w, old_h))
                     if prompt.strip() == expected.strip():
                         state = normalise_state(saved, width, height)
                 except (TypeError, ValueError):
@@ -336,7 +340,9 @@ class PromptMixin:
             if result is None:
                 return
             self._bbox_prompt_data = normalise_state(result, width, height)
-            text = build_prompt(self._bbox_prompt_data, width, height)
+            text = (build_ideogram46_prompt(self._bbox_prompt_data, width, height, self.v_mode.get())
+                    if model and model.key == "ideogram46"
+                    else build_prompt(self._bbox_prompt_data, width, height))
             self.t_prompt.edit_separator()
             self.t_prompt.delete("1.0", "end")
             self.t_prompt.insert("1.0", text)

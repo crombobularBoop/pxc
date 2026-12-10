@@ -178,6 +178,106 @@ def build_prompt(state: dict, width: int | None = None, height: int | None = Non
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+
+def _ideogram46_bbox(bbox, width: int, height: int) -> list[int]:
+    """Convert centered MOSS pixel yxyx coordinates to Ideogram's normalized 0..1000 yxyx grid."""
+    left, top, right, bottom = bbox_to_canvas_edges(bbox, width, height)
+    def x(v):
+        return max(0, min(1000, round(float(v) * 1000 / max(1, width))))
+    def y(v):
+        return max(0, min(1000, round(float(v) * 1000 / max(1, height))))
+    return [y(top), x(left), y(bottom), x(right)]
+
+
+def _ideogram46_description(item: dict) -> str:
+    """Carry the editor's extra tags into the model's per-region description."""
+    desc = str(item.get("caption", "") or "").strip()
+    tags = item.get("tags", [])
+    if isinstance(tags, list):
+        extra = ", ".join(str(tag).strip() for tag in tags if str(tag).strip())
+        if extra:
+            desc = f"{desc}; {extra}" if desc else extra
+    if item.get("label") == "text":
+        exact = str(item.get("text", "") or "").strip()
+        if exact and f'"{exact}"' not in desc:
+            desc = f'{desc}; exact text "{exact}"' if desc else f'exact text "{exact}"'
+    return desc
+
+
+def build_ideogram46_prompt(state: dict, width: int, height: int, mode: str) -> str:
+    """Build the native Ideogram 4.6 structured caption for Text to Image or Edit."""
+    if mode not in ("txt2img", "edit"):
+        raise ValueError("Ideogram 4.6 BBox prompts support Text to Image and Edit only.")
+    W, H = max(1, int(width)), max(1, int(height))
+    s = normalise_state(state, W, H)
+    items = [item for item in s["items"] if item.get("include_in_prompt", True)]
+
+    if mode == "txt2img":
+        elements = []
+        for item in items:
+            is_text = item["label"] == "text"
+            element = {
+                "type": "text" if is_text else "obj",
+                "bbox": _ideogram46_bbox(item["bbox"], W, H),
+            }
+            if is_text:
+                element["text"] = str(item.get("text", "") or "")
+            element["desc"] = _ideogram46_description(item)
+            elements.append(element)
+        caption = {}
+        overview = s["summary"]["caption"].strip()
+        if overview:
+            caption["high_level_description"] = overview
+        caption["compositional_deconstruction"] = {
+            "background": "",
+            "elements": elements,
+        }
+        return json.dumps(caption, ensure_ascii=False, separators=(",", ":"))
+
+    # KJNodes' Ideogram 4.6 Edit Prompt Builder emits this wrapped instruction
+    # caption and uses these four lists. The BBox editor has change targets but
+    # no separate keep/style categories, so its regions become content changes.
+    changes = []
+    for item in items:
+        is_text = item["label"] == "text"
+        changes.append({
+            "type": "text" if is_text else "obj",
+            "bbox": _ideogram46_bbox(item["bbox"], W, H),
+            "desc": _ideogram46_description(item),
+        })
+    instruction = {
+        "high_level_instruction": s["summary"]["caption"].strip(),
+        "content_change_instructions": changes,
+        "content_that_stay_the_same": [],
+        "style_change_instructions": [],
+        "style_that_stay_the_same": [],
+    }
+    return json.dumps({"instruction_caption": instruction}, ensure_ascii=False, separators=(",", ":"))
+
+
+def is_ideogram46_bbox_prompt(prompt: str, mode: str) -> bool:
+    """Recognize the native Ideogram 4.6 structured caption used by the selected generation route."""
+    try:
+        data = json.loads(prompt)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    if mode == "txt2img":
+        composition = data.get("compositional_deconstruction")
+        return (isinstance(composition, dict) and isinstance(composition.get("background"), str)
+                and isinstance(composition.get("elements"), list))
+    if mode == "edit":
+        caption = data.get("instruction_caption")
+        if not isinstance(caption, dict):
+            return False
+        keys = ("content_change_instructions", "content_that_stay_the_same",
+                "style_change_instructions", "style_that_stay_the_same")
+        return (isinstance(caption.get("high_level_instruction"), str)
+                and all(isinstance(caption.get(key), list) for key in keys))
+    return False
+
+
 def supports_bbox_editor(model_key: str, mode: str) -> bool:
     """Whether the visual JSON/BBox editor is offered for this model and mode."""
     return (model_key == "moss" and mode == "bbox_prompt") or (model_key == "ideogram46" and mode in ("txt2img", "edit"))
