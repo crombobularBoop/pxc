@@ -86,7 +86,7 @@ class Text(Widget):
         super().__init__(*a, **k)
         self._t = ""
 
-    def insert(self, idx, s):
+    def insert(self, idx, s, *tags):
         self._t += s
 
     def delete(self, a, b):

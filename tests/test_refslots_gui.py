@@ -41,7 +41,7 @@ def main():
     app.f_refs.pack = lambda *a, **k: log.append("on")
     app.f_refs.pack_forget = lambda: log.append("off")
     pick("qwen", "inpaint")
-    assert log[-1] == "off"                                  # the slots belong to Multi Image Edit only
+    assert log[-1] == "on" and app.refslots.max_refs == 1    # Fill Selection: one reference image (FR1, user 7.12.)
     pick("qwen", "edit")
     assert log[-1] == "off"
     pick("qwen", "multi_edit")
@@ -413,44 +413,35 @@ def main():
     tg = [n["inputs"] for n in g.values() if n["class_type"] == "TextGenerate"][0]
     assert tg["sampling_mode"] == "on" and tg["sampling_mode.seed"] == 42 and tg["sampling_mode.temperature"] == 0.7
 
-    # BBOX: a Flux 3 Multi Image Edit switch; the request carries it only while it is ticked and the function is the right one
+    # BBOX: no tab sets the tick since FR4 (user 7.12.: Insert reference went into Fill Selection); Flux 3 Multi keeps three
     pick("flux3", "multi_edit")
-    assert not app.cb_bbox.winfo_manager()           # the tick is the tab "Insert reference" now (user 7.11.)
+    assert not app.cb_bbox.winfo_manager()
     assert app._request().bbox is False and app._hint_text == gui.models.MULTI_EDIT_TIP      # the @ tip under the prompt (user 28.11.)
     assert not hasattr(app, "lbl_refbbox")          # no tip under the slots any more (user 3.11.)
-    assert app.refslots.max_refs == 3 and app.lbl_refs["text"] == "Reference images (max. 3)"      # Flux 3 with BBOX off: its usual three
-    app.v_edtab.set("bbox")                         # a click on the tab (the stubbed Tk has no invoke): it sets the mode and the tick
-    app._edtab_clicked()
-    assert app.v_mode.get() == "multi_edit" and app.v_bbox.get() and app.v_edtab.get() == "bbox"
-    assert app.refslots.max_refs == 1 and app.lbl_refs["text"] == "Reference images (max. 1)"      # Insert reference: one reference image
-    assert app._request().bbox is True and app._hint_text == refslots.BBOX_TIP     # BBOX ticked: its tip under the prompt instead
-    assert "name the object from the reference image" in refslots.BBOX_TIP
-    assert app._request().layer_mask == "soft"      # BBOX: the margin mask, whatever the mode's start value (live finding 30.10.: "none" gave a whole new picture)
+    assert app.refslots.max_refs == 3 and app.lbl_refs["text"] == "Reference images (max. 3)"
+    assert "bbox" not in dict(app.EDIT_TABS) and "bbox" not in app._edtab_shown
     pick("flux3", "edit")
-    assert app._hint_text == gui.models.EDIT_TIP and app.v_edtab.get() == "edit"       # back on Edit canvas
+    assert app._hint_text == gui.models.EDIT_TIP and app.v_edtab.get() == "edit"       # back on Edit image
     assert app._request().bbox is False
     pick("qwen", "multi_edit")               # ticked, but not a Flux 3 function
     assert app._request().bbox is False and not app._bbox_on()
     app.v_bbox.set(False)
     app._refs_bbox_changed()
+    app.v_mode.set("multi_edit")             # (the window is on Fill here; Fill's one image is FR1's, test_fill_ref.py)
     assert app._refs_max(gui.models.BY_KEY["flux3"]) == 3 and refslots.BBOX_LABEL == "Place ref. image in selection (BBOX)"     # unticked: three again
 
     # the tabs of the Edit function (user 7.11.): one function button "Edit", three tabs where "Reference images" was
-    assert gui.MODE_LABELS[4] == ("edit", "Edit") and ("multi_edit", "Multi image edit") in gui.MODE_LABELS
+    assert gui.MODE_LABELS[5] == ("edit", "Edit") and ("multi_edit", "Multi image edit") in gui.MODE_LABELS
     pick("flux3", "multi_edit")
     assert app.v_fn.get() == "edit" and app.v_edtab.get() == "multi"           # the Edit button stays lit on the reference tabs
-    app.v_edtab.set("bbox")
-    app._edtab_clicked()
-    assert app.v_edtab.get() == "bbox" and app._bbox_on() and app.refslots.max_refs == 1
-    app.v_edtab.set("multi")                                                   # Insert reference -> Multi image edit: only the tick changes
+    app.v_bbox.set(True)                                                       # a tick left from before: a tab click clears it (FR4)
+    app.v_edtab.set("multi")
     app._edtab_clicked()
     assert app.v_mode.get() == "multi_edit" and not app.v_bbox.get() and app.refslots.max_refs == 3
-    app.v_edtab.set("edit")                                                    # -> Edit canvas: the plain edit, no slots
+    app.v_edtab.set("edit")                                                    # -> Edit image: the plain edit, no slots
     app._edtab_clicked()
     assert app.v_mode.get() == "edit" and app.v_fn.get() == "edit" and not app._refs_wanted() and app._refs_for("edit") == []
-    app.v_edtab.set("bbox")
-    app._edtab_clicked()
-    app._on_edit_fn()                                                          # the Edit button always opens on Edit canvas, BBOX off
+    app._on_edit_fn()                                                          # the Edit button always opens on Edit image, BBOX off
     assert app.v_mode.get() == "edit" and app.v_edtab.get() == "edit" and not app.v_bbox.get()
     pick("qwen", "multi_edit")                                                 # no Insert reference for a model without it
     assert app.v_edtab.get() == "multi" and not app._bbox_on()

@@ -24,7 +24,13 @@ DEFAULT_BACKGROUND = (128, 128, 128)
 
 BBOX_MAX_REFS = 1       # with BBOX ticked the one reference image is the object for the box (user 3.11.)
 REF_SCRIBBLE_MAX_REFS = 1   # Reference at scribble: the one picture that goes where the scribble is (user 15.11.)
-CUT_NEEDS_FILE = "Needs birefnet.safetensors (optional): get it in the gear window, Models, Additional."      # Cut out in a slot without the file (user 7.11.)
+FILL_REF_MAX_REFS = 1       # Fill Selection with a reference image: at most one (user 5.12., FR1)
+FILL_REF_HEAD = "Reference images (optional, max: {n})"     # the heading in Fill Selection (user 8.12., his words)
+# Fill Selection: the slot is a fold-out like Advanced settings (user 8.12.: "mach aus den reference images bei fill ein menü
+# wie bei advanced settings"; closed at first, remembered; closed with an image the head says so, a new image opens it)
+FILL_REF_FOLD_TIP = "Show or hide the reference image. Optional: Fill also works without one."
+FILL_REF_COUNT = "1 image"
+CUT_NEEDS_FILE = "Needs birefnet.safetensors (optional): get it in the gear window, Models, Cut out & Preview."      # Cut out in a slot without the file (user 7.11.)
 BBOX_LABEL = "Place ref. image in selection (BBOX)"
 BBOX_CHECK_TIP = ("Draw a rectangular selection and put the reference in slot 1: it is placed exactly in your rectangle. "
                   "Name the object in the prompt, e.g. \"wine glass\".")     # tab Insert reference under Fill (user 11.11.)
@@ -70,6 +76,17 @@ def retag(text: str, old_style: str, new_style: str) -> str:
             return m.group(0)
         return new_style.format(n=number, i=number - 1)
     return _tag_regex(old_style).sub(conv, text)
+
+
+def to_style(text: str, style: str) -> str:
+    """The prompt with the image names of every model's rule written by `style` ("image 2" -> "<Picture 2>" for MiniMax):
+    a typed "image 2" reached MiniMax and Qwen as it was (T1 5.12.); the window only converted on a model change or @."""
+    if not text or not style:
+        return text
+    from . import models
+    for old in sorted({m.tag_style for m in models.MODELS if m.tag_style and m.tag_style != style}):
+        text = retag(text, old, style)
+    return text
 
 
 def reference_tags(text: str) -> list[str]:
@@ -333,9 +350,8 @@ MULTI_MODE = "multi_edit"     # the window mode that shows the slots (it runs as
 SKETCH_MODE = "sketch"        # the window mode of the tab Sketch to image (runs as a whole-image edit; docs/archiv/sketch-plan.md)
 SCRIBBLE_MODE = "scribble"    # the window mode of the tab Scribble on photo (plan B, 10.11.: its own tab)
 SKETCH_MODES = (SKETCH_MODE, SCRIBBLE_MODE)
-SELECTION_MODE = "selection_refine"
-TAB_MODE = {"edit": "edit", "selection": SELECTION_MODE, "sketch": SKETCH_MODE, "scribble": SCRIBBLE_MODE, "refscribble": SCRIBBLE_MODE, "fill": "inpaint"}     # tab -> window mode (the others: multi_edit)
-FILL_TABS = ("fill", "bbox")     # the tabs under Fill (Flux 3 only, plan B step 4): Fill selection, Insert reference
+TAB_MODE = {"edit": "edit", "sketch": SKETCH_MODE, "scribble": SCRIBBLE_MODE, "refscribble": SCRIBBLE_MODE, "fill": "inpaint"}     # tab -> window mode (the others: multi_edit)
+# Fill has no tab list since FR4 (user 7.12.): "Insert reference" (Flux 3, BBOX) went into Fill Selection with a reference image
 
 
 class RefSlotsMixin:
@@ -367,7 +383,12 @@ class RefSlotsMixin:
             if slots is None or not slots.active:
                 self._status(_models.NO_REF_SCRIBBLE, error=True)
                 return
-        elif self._refs_wanted() and (slots is None or not slots.active):
+        elif self._fill_ref_waiting():
+            # Fill Selection with an image: the prompt says what to do with it (user 7.12.)
+            from . import models as _models
+            self._status(_models.FILL_REF_NEED_PROMPT, error=True)
+            return
+        elif self._refs_wanted() and not self._fill_ref() and (slots is None or not slots.active):
             # without a reference image Multi Image Edit is a plain Edit: no run, say what to do (user 3.11.)
             self._status("Multi Image Edit needs at least one reference image: drop, paste or add one in a slot.", error=True)
             return
@@ -379,6 +400,7 @@ class RefSlotsMixin:
         m = self._refs_model()
         if m is not None:
             req.ref_side = m.ref_side
+            req.tag_style = m.tag_style or ""     # the bridge writes every image name in this form when it sends (T1 5.12.)
         req.ref_native = bool(self.v_ref_native.get())
         try:
             req.ref_mp = min(REF_MAX_MP, max(1.0, float(self.v_ref_mp.get())))
@@ -408,8 +430,31 @@ class RefSlotsMixin:
         return (_models.offers_ref_scribble(self._refs_model()) and self.v_mode.get() == SCRIBBLE_MODE and v is not None
                 and v.get() == _models.REF_SCRIBBLE_LABEL)
 
+    def _fill_ref(self) -> bool:
+        """Fill Selection with a model that takes one reference image (FR1, user 7.12.): the slot shows under the prompt."""
+        from . import models as _models
+        return self.v_mode.get() == "inpaint" and _models.offers_fill_ref(self._refs_model())
+
+    def _refs_head_text(self, max_refs: int) -> str:
+        """The heading over the slots; in Fill Selection the image may be left out (user 8.12.: "(optional, max: 1)")."""
+        if self._fill_ref():
+            return FILL_REF_HEAD.format(n=max_refs)
+        return f"Reference images (max. {max_refs})"
+
+    def _fill_ref_image(self) -> bool:
+        """Fill Selection with an image in its slot."""
+        slots = getattr(self, "refslots", None)
+        return self._fill_ref() and slots is not None and bool(slots.active)
+
+    def _fill_ref_waiting(self) -> bool:
+        """An image is in Fill's slot but the prompt is empty: Generate waits (user 7.12.)."""
+        try:
+            return self._fill_ref_image() and not self.t_prompt.get("1.0", "end").strip()
+        except Exception:
+            return False
+
     def _refs_wanted(self) -> bool:
-        return self._refs_model() is not None and (self.v_mode.get() == MULTI_MODE or self._ref_scribble())
+        return self._refs_model() is not None and (self.v_mode.get() == MULTI_MODE or self._ref_scribble() or self._fill_ref())
 
     def _refs_for(self, run_mode: str) -> list:
         from .bridge import REF_MODES
@@ -430,11 +475,21 @@ class RefSlotsMixin:
         self._ref_busy: set[int] = set()
         self._ref_job = None
         self.f_refs = ttk.Frame(self.f_body)      # inside the body frame (gui.py _build): it is packed before f_neg, which lives there
-        head = ttk.Frame(self.f_refs)
+        # Fill Selection (user 8.12.): a light line and a fold head like "Advanced settings"; packed only there
+        self.sep_refs = ttk.Frame(self.f_refs, style="Sep.TFrame", height=1)
+        head = self.f_refhead = ttk.Frame(self.f_refs)
         head.pack(fill="x")
+        self.v_fill_refs_open = tk.BooleanVar(value=bool(getattr(self, "state", {}).get("fill_refs_open", False)))
+        self.btn_refs_fold = ttk.Button(head, command=self._refs_fold_toggle, style="Adv.Link.TButton")
+        self.tt_refs_fold = Tooltip(self.btn_refs_fold, FILL_REF_FOLD_TIP)
+        self.lbl_refs_count = ttk.Label(head, text="", style="Muted.TLabel")
+        self.lbl_refs_count.bind("<Button-1>", lambda e: self._refs_fold_toggle(), add="+")
+        self._refs_fold_n = 0           # the images in the slot at the last redraw: a new one opens the fold
         # no drop-down any more (user 7.11.): the tabs "Multi image edit" and "Insert reference" under the prompt show the slots
         self.lbl_refs = ttk.Label(head, text="Reference images", style="Muted.TLabel")
         self.lbl_refs.pack(side="left")
+        self.tt_refs = Tooltip(self.lbl_refs, "")       # only with the flask (Fill with an image, Flux 3): why experimental
+        self.lbl_refs_flask = False
         self.v_refs_open = tk.BooleanVar(value=True)       # always open
         self.f_refbody = ttk.Frame(self.f_refs)      # everything under the head line: what the drop-down hides
         head2 = self.f_refhead2 = ttk.Frame(self.f_refbody)       # the BBOX tick (Flux 3), at the left: a line of its own, the head line has no room for it; packed only with the tick (user 7.11.: no empty line without it)
@@ -474,15 +529,15 @@ class RefSlotsMixin:
         self.v_bbox = tk.BooleanVar(value=False)       # off at every start, like the other start values
         self.cb_bbox = ttk.Checkbutton(head2, text=BBOX_LABEL, variable=self.v_bbox, command=self._refs_bbox_changed)
         Tooltip(self.cb_bbox, BBOX_CHECK_TIP)
-        self._refs_dnd = self._refs_setup_dnd()
+        self._refs_dnd = self._refs_setup_dnd()     # (the window's own drop target is set up at the start, gui.py)
         self._show_refs_body()
         # @ in the prompt: the list of the reference images and the picture under the cursor (user 23.11., atpick.py)
         from .atpick import AtPicker
         self.at_picker = AtPicker(self.root, self.t_prompt, self._at_rows, px=self._px,
                                   monitor=lambda x, y: self._monitor_at(x, y, work=True))
         try:
-            self.root.bind("<Control-v>", self._refs_ctrl_v, add="+")
-            self.root.bind("<Control-V>", self._refs_ctrl_v, add="+")
+            hostos.bind_shortcut(self.root, "<Control-v>", self._refs_ctrl_v, add="+")
+            hostos.bind_shortcut(self.root, "<Control-V>", self._refs_ctrl_v, add="+")
         except tk.TclError:
             pass
 
@@ -498,6 +553,8 @@ class RefSlotsMixin:
         sketch workflows have one slot), else its usual number."""
         if self._ref_scribble():
             return REF_SCRIBBLE_MAX_REFS
+        if self._fill_ref():
+            return FILL_REF_MAX_REFS
         v = getattr(self, "v_bbox", None)
         return BBOX_MAX_REFS if (m.bbox and v is not None and v.get()) else m.max_refs
 
@@ -574,23 +631,28 @@ class RefSlotsMixin:
         labels = dict(self.EDIT_TABS)
         for k in self._edtab_shown:
             state = str(self.rb_edtabs[k].cget("state"))
+            kw = {}
+            if k in self.EXPERIMENTAL_TABS:     # the flask after the name, as for an untested custom model (user 5.12.)
+                kw = {"image": self._flask_photo(), "compound": "right"}
             menu.add_radiobutton(label=labels[k], value=k, variable=self.v_edtab,
-                                 state="disabled" if state == "disabled" else "normal", command=self._edtab_clicked)
+                                 state="disabled" if state == "disabled" else "normal", command=self._edtab_clicked, **kw)
         self._menu_below(menu, self.b_edtab)
 
-    # 2 + 2 (plan B, 10.11.): Edit canvas · Multi image edit / Sketch to image · Scribble on photo; under Fill (Flux 3 only,
-    # plan B step 4, 11.11.): Fill selection · Insert reference. The same tab row serves both functions.
-    EDIT_TABS = (("edit", "Edit canvas"), ("selection", "Edit Selection"), ("multi", "Multi image edit"), ("fill", "Fill selection"), ("bbox", "Insert reference"),
+    # 2 + 2 (plan B, 10.11.): Edit image · Multi image edit / Sketch to image · Scribble on photo. Fill had Fill selection ·
+    # Insert reference (Flux 3) until FR4 (7.12.); "fill" stays only as the tab key of the window mode inpaint.
+    EDIT_TABS = (("edit", "Edit image"), ("multi", "Multi image edit"), ("fill", "Fill selection"),
                  ("sketch", "Sketch to image"), ("scribble", "Scribble on photo"),
                  ("refscribble", "Scribble with reference"))
     # Scribble on photo and Scribble with reference were two chips of the tab Scribble on photo until the window test
     # of 15.11. (user: own tabs after Sketch to image); both are the window mode "scribble", v_sketch tells them apart
     SCRIBBLE_TABS = {"scribble": "Scribble on photo", "refscribble": "Scribble with reference"}
+    # tabs marked experimental with the flask in the list (user 5.12. after T1: Multi image edit; why: its tooltip)
+    EXPERIMENTAL_TABS = frozenset({"multi"})
 
     def _edtabs_ensure(self):
-        """The tabs (since 10.11. in the look of the small switches): Edit canvas (the plain whole-picture edit), Multi image edit (the
-        reference slots) and, for Flux 3 only, Insert reference (BBOX). Behind them the window modes stay `edit` and `multi_edit`
-        (BBOX = multi_edit with the tick), so workflows, saved pages and the bridge are as before."""
+        """The tabs (since 10.11. in the look of the small switches): Edit image (the plain whole-picture edit), Multi image edit (the
+        reference slots), Sketch to image and the two Scribble tabs. Behind them the window modes stay `edit` and `multi_edit`,
+        so workflows, saved pages and the bridge are as before."""
         if getattr(self, "f_edtabs", None) is not None:
             return
         import tkinter as tk
@@ -601,8 +663,8 @@ class RefSlotsMixin:
         self.v_edtab = tk.StringVar(value="edit")
         self.f_edtabs = ttk.Frame(self.f_body)
         self.rb_edtabs, self.tt_edtabs = {}, {}
-        tips = {"edit": _models.FUNCTION_TIPS["edit"], "multi": _models.FUNCTION_TIPS["multi_edit"], "bbox": BBOX_CHECK_TIP,
-                "fill": _models.FUNCTION_TIPS["inpaint"], "selection": _models.SELECTION_REFINE_TIP,
+        tips = {"edit": _models.FUNCTION_TIPS["edit"], "multi": _models.FUNCTION_TIPS["multi_edit"],
+                "fill": _models.FUNCTION_TIPS["inpaint"],
                 "sketch": _models.FUNCTION_TIPS["sketch"], "scribble": _models.SCRIBBLE_PROMPTS[0][2],
                 "refscribble": _models.SCRIBBLE_PROMPTS[1][2]}
         self._edtab_tips = tips
@@ -641,7 +703,7 @@ class RefSlotsMixin:
         tab = self.v_edtab.get()
         self._written_for = ""
         mode = TAB_MODE.get(tab, MULTI_MODE)
-        if self.v_mode.get() != mode:          # Edit canvas <-> the reference tabs <-> Sketch: a new function page (it starts BBOX off)
+        if self.v_mode.get() != mode:          # Edit image <-> the reference tabs <-> Sketch: a new function page (it starts BBOX off)
             self.v_mode.set(mode)
             self._on_mode()
         if tab in ("scribble", "refscribble"):
@@ -649,18 +711,18 @@ class RefSlotsMixin:
             want = {"scribble": _models.TEXT_SCRIBBLE_LABEL, "refscribble": _models.REF_SCRIBBLE_LABEL}[tab]
             if self.v_sketch.get() != want:      # the other scribble tab: its text (as the chip did before, 15.11.)
                 self._sketch_pick(want)
-        self.v_bbox.set(tab == "bbox")          # Multi image edit <-> Insert reference: only the tick changes, like the old checkbox
-        self._refs_bbox_changed()
-        self.v_fn.set(self._fn_key())           # Insert reference lights Fill, Multi image edit lights Edit
+        if self.v_bbox.get():                   # the tick has no tab any more (FR4, user 7.12.): never on
+            self.v_bbox.set(False)
+            self._refs_bbox_changed()
+        self.v_fn.set(self._fn_key())
         self._edtabs_update()
 
     def _edtabs_update(self):
         from . import models as _models
-        mode, m = self.v_mode.get(), self._model()
-        bbox = bool(m is not None and m.bbox)
-        fill_group = bbox and (mode == "inpaint" or (mode == MULTI_MODE and bool(getattr(self, "v_bbox", None) and self.v_bbox.get())))
-        show = m is not None and (fill_group or (mode in ("edit", MULTI_MODE) + SKETCH_MODES + (SELECTION_MODE,)
-                                                 and any(k in m.modes for k in (MULTI_MODE,) + SKETCH_MODES + (SELECTION_MODE,))))
+        mode, m = self.v_mode.get(), self._refs_model()
+        # Fill has no list any more (FR4, user 7.12.): its reference image is a slot of Fill Selection itself
+        show = m is not None and (mode in ("edit", MULTI_MODE) + SKETCH_MODES
+                                  and any(k in m.modes for k in (MULTI_MODE,) + SKETCH_MODES))
         if not show and getattr(self, "f_edtabs", None) is None:
             self._edtab_gaps(False)      # the gap to the prompt box without the list (user 22.11.), from the first function on
             return
@@ -670,22 +732,15 @@ class RefSlotsMixin:
             self.f_sketch.pack_forget()
             self._edtab_gaps(False)
             return
-        tab = ({v: k for k, v in TAB_MODE.items() if k != "refscribble"}.get(mode)
-               or ("bbox" if (bbox and self.v_bbox.get()) else "multi"))
+        tab = {v: k for k, v in TAB_MODE.items() if k != "refscribble"}.get(mode) or "multi"
         if mode == SCRIBBLE_MODE and self._ref_scribble():
             tab = "refscribble"
-        if mode == MULTI_MODE and self.v_bbox.get() and not bbox:
-            self.v_bbox.set(False)          # a model without BBOX: the tick does not travel along
+        if self.v_bbox.get():
+            self.v_bbox.set(False)          # no tab sets it since FR4 (user 7.12.)
         self.v_edtab.set(tab)
-        if fill_group:
-            shown = [k for k in FILL_TABS if k != "fill" or "inpaint" in m.modes]
-        else:
-            shown = [k for k, _l in self.EDIT_TABS if k not in FILL_TABS
-                     and (k != "edit" or "edit" in m.modes)
-                     and (k != "selection" or SELECTION_MODE in m.modes)
-                     and (k != "multi" or MULTI_MODE in m.modes)
-                     and (k not in ("sketch", "scribble", "refscribble") or TAB_MODE[k] in m.modes)
-                     and (k != "refscribble" or _models.offers_ref_scribble(m))]
+        shown = [k for k, _l in self.EDIT_TABS if k != "fill" and (k != "multi" or MULTI_MODE in m.modes)
+                 and (k not in ("sketch", "scribble", "refscribble") or TAB_MODE[k] in m.modes)
+                 and (k != "refscribble" or _models.offers_ref_scribble(m))]
         self._edtab_shown = shown           # the entries of the list (user 20.11.: a list instead of rows of tabs)
         for k in ("sketch", "scribble", "refscribble"):
             self._sketch_tab_state(m, k)
@@ -702,7 +757,7 @@ class RefSlotsMixin:
         """With the Edit list the gap above it (to the function and model chips) and the gap below it (to the prompt box) are
         both as wide as the gap between the two chips (user 21.11.): f_tabs keeps its 2 px below, the empty sep_prompt and
         f_ptop (1 px each) lose their padding while the list is shown. Without the list the gap from the chips to the prompt
-        box is that same width (user 22.11.: "the same gap like between edit canvas and prompt field"): sep_prompt takes what
+        box is that same width (user 22.11.: "the same gap like between edit image and prompt field"): sep_prompt takes what
         is left above it."""
         from . import spacing
         from .gui_common import PICK_GAP
@@ -805,9 +860,66 @@ class RefSlotsMixin:
         self.f_refsize.pack(fill="x", pady=(2, 0))
         self._refs_redraw()
 
+    def _refs_flask_wanted(self, has_image: bool) -> bool:
+        """Fill Selection with an image in the slot, with a model marked experimental for it (Flux 3, user 7.12.)."""
+        from . import models as _models
+        m = self._refs_model()
+        return bool(has_image and m is not None and self._fill_ref() and m.key in _models.FILL_REF_EXPERIMENTAL_KEYS)
+
+    def _refs_flask(self, has_image: bool):
+        """The flask right of "Reference images" and its tooltip, or neither."""
+        from . import models as _models
+        want = self._refs_flask_wanted(has_image)
+        try:
+            if want:
+                self.lbl_refs.configure(image=self._flask_photo(), compound="right")
+            else:
+                self.lbl_refs.configure(image="")
+        except Exception:      # the stubbed Tk of the tests
+            pass
+        self.lbl_refs_flask = want
+        tt = getattr(self, "tt_refs", None)
+        if tt is not None:
+            tt.text = _models.FILL_REF_FLASK_TIP if want else ""
+
     def _show_refs_body(self):
-        """The slots are always shown while the tab is open (no drop-down any more, user 7.11.): the head line says how many."""
-        self.f_refbody.pack(fill="x")
+        """The slots are always shown in Multi Image Edit and Reference at scribble (no drop-down, user 7.11.); in Fill
+        Selection the head is a fold like "Advanced settings" (user 8.12.)."""
+        from .gui_common import MUTED
+        fold = self._fill_ref()
+        opened = not fold or bool(self.v_fill_refs_open.get())
+        try:
+            if fold:
+                self.sep_refs.pack(fill="x", pady=(0, 2), before=self.f_refhead)
+                self.lbl_refs.pack_forget()
+                self.btn_refs_fold.configure(text=self.lbl_refs.cget("text"), compound="left",
+                                             image=self._icon("chevron-down" if opened else "chevron-right", MUTED))
+                self.btn_refs_fold.pack(side="left")
+                n = len(self.refslots.active)
+                self.lbl_refs_count.configure(text=FILL_REF_COUNT if n and not opened else "")
+                self.lbl_refs_count.pack(side="left", padx=(6, 0))
+            else:
+                self.sep_refs.pack_forget()
+                self.btn_refs_fold.pack_forget()
+                self.lbl_refs_count.pack_forget()
+                self.lbl_refs.pack(side="left")
+            if opened:
+                self.f_refbody.pack(fill="x")
+            else:
+                self.f_refbody.pack_forget()
+        except Exception:       # the stubbed Tk of the tests knows no "before"
+            self.f_refbody.pack(fill="x") if opened else self.f_refbody.pack_forget()
+
+    def _refs_fold_toggle(self):
+        """A click on the fold head (or "1 image"): open or close, remembered for the next start (user 8.12.)."""
+        if not self._fill_ref():
+            return
+        self.v_fill_refs_open.set(not self.v_fill_refs_open.get())
+        self._show_refs_body()
+        if getattr(self, "_sized", False):
+            self._fit_height()
+        if self.v_fill_refs_open.get() and hasattr(self, "_scroll_into_view"):
+            self._scroll_into_view(self.f_refs)
 
     def _refs_redraw(self):
         import tkinter as tk
@@ -824,7 +936,11 @@ class RefSlotsMixin:
         for c in range(per_row):
             self.f_refgrid.columnconfigure(c, minsize=s + self._px(3))
         n_used = len(rs.active)
-        self.lbl_refs.configure(text=f"Reference images (max. {rs.max_refs})")      # only the maximum, not n/n (user 3.11.)
+        self.lbl_refs.configure(text=self._refs_head_text(rs.max_refs))      # only the maximum, not n/n (user 3.11.)
+        if n_used > getattr(self, "_refs_fold_n", 0) and self._fill_ref():
+            self.v_fill_refs_open.set(True)       # a picture dropped or pasted: the fold opens (user 8.12.)
+        self._refs_fold_n = n_used
+        self._refs_flask(n_used > 0)
         self._show_refs_body()
         for k in range(self._refs_visible()):
             cell = ttk.Frame(self.f_refgrid)

@@ -65,6 +65,12 @@ class Cancelled(Exception):
 
 WS_HANDSHAKE_S = 10.0       # the websocket handshake (see ComfyUI.open_events)
 HISTORY_POLL_S = 0.5        # without a websocket ComfyUI.wait asks /history this often (tests make it shorter)
+HISTORY_WS_POLL_S = 5.0     # with a websocket only this often, as a safety net (issue pxc #7: not every heartbeat)
+# ComfyUI sends "execution_success" BEFORE it writes the run into /history (execution.py, then main.py task_done; with
+# --disable-smart-memory it unloads every model in between). wait() asks again this often, at most this long, until the
+# run is there (issue pxc #9: "finished without output images" on every run, 1.12.)
+HISTORY_SETTLE_POLL_S = 0.25
+HISTORY_SETTLE_S = 60.0
 PREVIEW_IMAGE, PREVIEW_IMAGE_WITH_METADATA = 1, 4      # ComfyUI's binary websocket events (protocol.py BinaryEventTypes)
 
 
@@ -268,6 +274,15 @@ class ComfyUI:
     def system_stats(self) -> dict:
         return self._json("/system_stats")
 
+    def vram_gb(self) -> "float | None":
+        """Total memory of ComfyUI's first GPU in GiB (/system_stats ``devices[0].vram_total``); None when it does not say."""
+        try:
+            dev = (self.system_stats().get("devices") or [{}])[0]
+            total = float(dev.get("vram_total") or 0)
+        except (ComfyError, ValueError, TypeError, AttributeError, IndexError):
+            return None
+        return total / 1024 ** 3 if total > 0 else None
+
     def object_info(self, node: str) -> dict:
         return self._json(f"/object_info/{urllib.parse.quote(node)}").get(node, {})
 
@@ -291,6 +306,65 @@ class ComfyUI:
 
     def loras(self) -> list[str]:
         return self._choices("LoraLoaderModelOnly", "lora_name")
+
+    # ---------- LoRA Manager (optional custom node pack by willmiao, docs/plan/lora-manager.md LM1, 30.11.) ----------
+
+    LM_TRIGGER_PATH = "/api/lm/loras/get-trigger-words"
+
+    def lora_trigger_words(self, name: str) -> list[str]:
+        """The trigger words the LoRA Manager keeps for one LoRA (``name`` as ComfyUI lists it, sub-folder and ending allowed);
+        [] when there are none, the pack is not installed (404 of the route) or anything fails. Never raises. Kept for the
+        session per address; a missing pack is remembered too, so the window asks only once. A failed connection is not
+        kept (ComfyUI may come back). Asks with the file name without folder and ending: the pack matches that first."""
+        stem = str(name).replace("\\", "/").rsplit("/", 1)[-1]
+        stem = stem.rsplit(".", 1)[0] if "." in stem else stem
+        if not stem:
+            return []
+        with self._cache_lock:
+            gen = self._gen
+            store = self._cache.setdefault(("lm", gen), {})
+            if store.get(None) is False or stem in store:      # None: is the pack there at all
+                return list(store.get(stem, []))
+        try:
+            raw = self._request(self.LM_TRIGGER_PATH + "?name=" + urllib.parse.quote(stem), None, {})
+            j = json.loads(raw) if raw else {}
+        except ComfyError as e:
+            if e.transient:
+                return []
+            missing = "404" in str(e).split(":", 1)[0]      # "ComfyUI HTTP 404: ..." = the route does not exist
+            with self._cache_lock:
+                if gen == self._gen:
+                    s = self._cache.setdefault(("lm", gen), {})
+                    if missing:
+                        s[None] = False
+                    else:
+                        s[stem] = []
+            return []
+        except ValueError:
+            j = {}
+        words = j.get("trigger_words") if isinstance(j, dict) and j.get("success", True) else None
+        out = list(dict.fromkeys(w.strip() for w in (words or []) if isinstance(w, str) and w.strip()))
+        with self._cache_lock:
+            if gen == self._gen:
+                s = self._cache.setdefault(("lm", gen), {})
+                s[None], s[stem] = True, out
+        return list(out)
+
+    def lora_manager_found(self) -> bool | None:
+        """Whether the LoRA Manager answered in this session: True (it answered), False (its route is missing: not
+        installed), None (not asked yet, or ComfyUI was not reachable)."""
+        with self._cache_lock:
+            found = self._cache.get(("lm", self._gen), {}).get(None)
+        return found if isinstance(found, bool) else None
+
+    def forget_lora_words(self) -> None:
+        """Forget the trigger words kept for this session (after they were edited in the LoRA Manager)."""
+        with self._cache_lock:
+            self._cache.pop(("lm", self._gen), None)
+
+    def lora_manager_url(self) -> str:
+        """The LoRA Manager's own page in the browser (it runs inside ComfyUI's server)."""
+        return self.url + "/loras"
 
     def samplers(self) -> list[str]:
         return self._choices("KSampler", "sampler_name")
@@ -534,6 +608,7 @@ class ComfyUI:
         if own:
             ws = self.open_events()
         t_wait = time.monotonic()
+        last_hist = float("-inf")
         self._log("wait_start", prompt=prompt_id[:8], ws="yes" if ws is not None else "no (polling)", own=own)
         try:
             while time.monotonic() < deadline:
@@ -581,6 +656,11 @@ class ComfyUI:
                         continue
                 else:
                     time.sleep(HISTORY_POLL_S)
+                # with a working websocket /history is only the safety net for a missed end message: asked at the first
+                # quiet second, then every few seconds, not on every heartbeat (issue pxc #7)
+                if ws is not None and time.monotonic() - last_hist < HISTORY_WS_POLL_S:
+                    continue
+                last_hist = time.monotonic()
                 h = self.history(prompt_id)
                 if h and h.get("status", {}).get("completed") is not None and (
                         h["status"].get("completed") or h["status"].get("status_str") == "error"):
@@ -593,12 +673,27 @@ class ComfyUI:
             self._log("wait_end", prompt=prompt_id[:8], secs=round(time.monotonic() - t_wait, 1))
             if own:
                 self.close_events(ws)
-        h = self.history(prompt_id) or {}
+        h = self._settled_history(prompt_id)
         status = h.get("status", {})
         if status.get("status_str") == "error":
             msgs = [m[1].get("exception_message") for m in status.get("messages", []) if m[0] == "execution_error"]
             raise ComfyError("ComfyUI reported an error: " + ("; ".join(x for x in msgs if x) or "unknown"))
         return h
+
+    def _settled_history(self, prompt_id: str) -> dict:
+        """The /history entry of a finished run, asked again until ComfyUI has written it (see HISTORY_SETTLE_S). The
+        number of tries bounds the wait, not the clock, so a test with a frozen clock cannot hang here."""
+        tries = max(1, round(HISTORY_SETTLE_S / HISTORY_SETTLE_POLL_S))
+        for n in range(tries):
+            h = self.history(prompt_id) or {}
+            if "status" in h or h.get("outputs"):
+                if n:
+                    self._log("history_late", prompt=prompt_id[:8], tries=n + 1)
+                return h
+            if n + 1 < tries:
+                time.sleep(HISTORY_SETTLE_POLL_S)
+        self._log("history_missing", prompt=prompt_id[:8], secs=HISTORY_SETTLE_S)
+        return {}
 
     def output_images(self, hist: dict, node_id: str | None = None) -> list[Image.Image]:
         outputs = hist.get("outputs", {})

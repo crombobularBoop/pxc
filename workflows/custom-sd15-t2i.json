@@ -1,0 +1,198 @@
+{
+ "1": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "sd15.safetensors"
+  },
+  "_meta": {
+   "title": "pc:checkpoint SD 1.5 checkpoint",
+   "pc_sdxl": "checkpoint",
+   "pc_custom": "model"
+  }
+ },
+ "2": {
+  "class_type": "CLIPSetLastLayer",
+  "inputs": {
+   "clip": [
+    "10",
+    0
+   ],
+   "stop_at_clip_layer": -1
+  },
+  "_meta": {
+   "title": "Clip skip (-1 = off)",
+   "pc_sdxl": "clip_skip"
+  }
+ },
+ "3": {
+  "class_type": "ModelSamplingDiscrete",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "sampling": "v_prediction",
+   "zsnr": false
+  },
+  "_meta": {
+   "title": "Prediction (v-prediction; dropped for auto)",
+   "pc_sdxl": "prediction"
+  }
+ },
+ "4": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "",
+   "clip": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:prompt Prompt"
+  }
+ },
+ "5": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "",
+   "clip": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:negative Negative prompt"
+  }
+ },
+ "6": {
+  "class_type": "EmptyLatentImage",
+  "inputs": {
+   "width": 512,
+   "height": 512,
+   "batch_size": 1
+  },
+  "_meta": {
+   "title": "pc:latent Empty latent",
+   "pc_size_multiple": 64,
+   "pc_sizes": [
+    [
+     512,
+     512
+    ],
+    [
+     512,
+     768
+    ],
+    [
+     768,
+     512
+    ],
+    [
+     576,
+     768
+    ],
+    [
+     768,
+     576
+    ],
+    [
+     512,
+     704
+    ],
+    [
+     704,
+     512
+    ],
+    [
+     448,
+     768
+    ],
+    [
+     768,
+     448
+    ]
+   ]
+  }
+ },
+ "7": {
+  "class_type": "KSampler",
+  "inputs": {
+   "seed": 0,
+   "steps": 25,
+   "cfg": 7.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 1.0,
+   "model": [
+    "3",
+    0
+   ],
+   "positive": [
+    "4",
+    0
+   ],
+   "negative": [
+    "5",
+    0
+   ],
+   "latent_image": [
+    "6",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:sampler KSampler"
+  }
+ },
+ "8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "7",
+    0
+   ],
+   "vae": [
+    "11",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VAE decode"
+  }
+ },
+ "9": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "8",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:output"
+  }
+ },
+ "10": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "clip_l.safetensors",
+   "type": "stable_diffusion",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Text encoder (CLIP L; replaced by the checkpoint's own)",
+   "pc_custom": "clip"
+  }
+ },
+ "11": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "vae-ft-mse-840000-ema-pruned.safetensors"
+  },
+  "_meta": {
+   "title": "VAE (SD 1.5; replaced by the checkpoint's own)",
+   "pc_custom": "vae"
+  }
+ }
+}

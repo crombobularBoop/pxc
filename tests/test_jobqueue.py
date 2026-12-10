@@ -663,6 +663,30 @@ def test_open_images_batch():
         srv.server_close()
 
 
+def test_snapshot_failure_ends_the_batch():
+    """The picture of a batch could not be taken (PhotoCraft): the batch ends as cancelled and busy() goes back to False.
+    Before 1.12. it stayed "preparing" for good, and the window's Generate row stayed "Add to queue" (Fehler 4)."""
+    srv, fake = server()
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}"
+        tmp = tempfile.mkdtemp()
+        pc = two_docs(tmp)
+        r, got, b = runner(url, pc=pc, tmp=tmp)
+
+        def broken(*a, **k):
+            raise RuntimeError("PhotoCraft did not answer")
+        r._collect_open = broken
+        bid = r.start_batch(JQ.BatchSpec(refine_request(), JQ.SOURCE_OPEN, dry_run=False, save_settings=settings(tmp)))
+        wait_until(lambda: any(k == "batch-done" for k, _ in got), what="the broken batch ends")
+        ended = [d for k, d in got if k == "batch-done" and d.get("id") == bid]
+        assert ended and ended[-1]["state"] == JQ.B_CANCELLED, ended
+        assert any(k == "batch-error" and "PhotoCraft did not answer" in d.get("message", "") for k, d in got), got
+        wait_until(lambda: not r.busy, what="busy goes back to False")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_upscale_too_large_skipped():
     srv, fake = server()
     try:

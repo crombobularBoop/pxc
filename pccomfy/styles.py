@@ -16,7 +16,7 @@ from pathlib import Path
 
 FILE = Path(__file__).resolve().parent / "assets" / "styles.json"
 THUMBS = Path(__file__).resolve().parent / "assets" / "style-thumbs"      # <slug>.png, square, one per style name in
-# every mode: the same name has the same look in Text to image, Edit canvas and Sketch to image (user 20.11., "A")
+# every mode: the same name has the same look in Text to image, Edit image and Sketch to image (user 20.11., "A")
 
 
 def slug(name: str) -> str:

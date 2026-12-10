@@ -2,13 +2,13 @@
 one owl, Qwen Image 2.1, first only the five most important styles per group (the choice the user approved on 20.11.,
 SELECTION below; docs/plan/entscheidungen.md "Stil-Vorschaubilder").
 
-One picture per style NAME, shared by Text to image, Edit canvas and Sketch to image (user 20.11., "A": the same name has
+One picture per style NAME, shared by Text to image, Edit image and Sketch to image (user 20.11., "A": the same name has
 the same look in every mode, only the sentence around it differs). Every picture is a Text to image picture through the
 real plugin path (the window's request with Qwen's start settings, the bridge with the PhotoCraft simulator of
 test_reference_mode, the real ComfyUI) on a white canvas:
 
 - a style Text to image has: "<owl>\\n<its text>", as the Styles button adds it;
-- a style only Edit canvas or Sketch to image has: its look from tools/styles-looks.json with the owl put in
+- a style only Edit image or Sketch to image has: its look from tools/styles-looks.json with the owl put in
   ("A watercolor painting of <owl> with soft washes ...").
 
 - ``plan``: every picture with its prompt, and how many are still to make;
@@ -93,7 +93,7 @@ SELECTION["sketch"] = {
     "Anime & comic": SELECTION["edit"]["Anime & comic"],
     "3D & craft": ["3D clay render", "Claymation, stop-motion", "Voxel diorama, pastel", "Low-poly game look"],
 }
-MODE_NAME = {"txt2img": "Text to image", "edit": "Edit canvas", "sketch": "Sketch to image"}
+MODE_NAME = {"txt2img": "Text to image", "edit": "Edit image", "sketch": "Sketch to image"}
 
 
 def chosen(mode: str, every: bool = False) -> list:
@@ -118,7 +118,7 @@ def check_selection():
 
 
 def looks() -> dict:
-    """{style name: look} of the Edit canvas and Sketch to image styles (tools/styles-looks.json)."""
+    """{style name: look} of the Edit image and Sketch to image styles (tools/styles-looks.json)."""
     data = json.loads(LOOKS.read_text(encoding="utf-8"))
     return {s["name"]: s["look"] for g in data["groups"] for s in g["styles"]}
 
@@ -138,7 +138,7 @@ def owl_in(look: str) -> str:
 
 def jobs(modes: list, every: bool = False) -> list:
     """[(style name, prompt)] once per name over these modes, in the picker's order: a name Text to image has gets
-    "<owl>\\n<its text>" (as the Styles button adds it), one only Edit canvas or Sketch to image has gets owl_in(look)."""
+    "<owl>\\n<its text>" (as the Styles button adds it), one only Edit image or Sketch to image has gets owl_in(look)."""
     t2i = {s["name"]: s["text"] for g in styles.load().get("txt2img", []) for s in g["styles"]}
     look = looks()
     out = {}

@@ -450,7 +450,7 @@
       },
       {
        "name": "Film look, cool blue night",
-       "text": "Transform this image into a cinematic film still at night with cool cyan tones, moonlit light and grainy film texture. Keep the composition, the subjects and their positions."
+       "text": "Transform this image into a cinematic film still at night with cool cyan colour grading, dim blue ambient light and grainy film texture. Keep the composition, the subjects and their positions."
       },
       {
        "name": "1970s film, muted greens",
@@ -508,7 +508,7 @@
       },
       {
        "name": "Etching, cross-hatched",
-       "text": "Transform this image into a monochrome etching with fine cross-hatching, stippled shading and aged paper. Keep the composition, the subjects and their positions."
+       "text": "Turn this image into an old 19th-century book engraving: black ink lines and dense cross-hatching on yellowed paper, no colour and no soft gradients. Keep the composition, the subjects and their positions."
       }
      ]
     },
@@ -529,7 +529,7 @@
       },
       {
        "name": "90s anime, VHS grain",
-       "text": "Transform this image into a 1990s hand-painted anime cel with moody colours and vintage VHS grain. Keep the composition, the subjects and their positions."
+       "text": "Transform this image into a 1990s anime illustration in hand-painted cel animation style with clean ink outlines, flat cel shading, moody colours and vintage VHS grain. Keep the composition, the subjects and their positions."
       },
       {
        "name": "Clear-line comic",
@@ -537,7 +537,7 @@
       },
       {
        "name": "1930s rubber-hose cartoon",
-       "text": "Transform this image into a 1930s rubber-hose cartoon with bold ink outlines, halftone shading and a vintage print texture. Keep the composition, the subjects and their positions."
+       "text": "Transform this image into a black-and-white 1930s rubber-hose cartoon with bendy noodle limbs, pie-cut eyes, round simple shapes, bold ink outlines and vintage film grain. Keep the composition, the subjects and their positions."
       }
      ]
     },
@@ -571,7 +571,7 @@
       },
       {
        "name": "Synthwave, neon retro",
-       "text": "Transform this image into a synthwave image with neon magenta and cyan light, CRT scanlines and analog grain. Keep the composition, the subjects and their positions."
+       "text": "Transform this image into a retro 1980s synthwave colour grade with glowing neon magenta and cyan light, CRT scanlines and analog grain. Keep the composition, the subjects and their positions."
       }
      ]
     }
@@ -625,7 +625,7 @@
       },
       {
        "name": "Film look, cool blue night",
-       "text": "Turn this sketch of SUBJECT into a cinematic film still at night with cool cyan tones, moonlit light and grainy film texture. Keep the composition and the shapes of the drawing. No drawing lines left."
+       "text": "Turn this sketch of SUBJECT into a cinematic film still at night with cool cyan colour grading, dim blue ambient light and grainy film texture. Keep the composition and the shapes of the drawing. No drawing lines left."
       },
       {
        "name": "1970s film, muted greens",
@@ -683,7 +683,7 @@
       },
       {
        "name": "Etching, cross-hatched",
-       "text": "Turn this sketch of SUBJECT into a monochrome etching with fine cross-hatching, stippled shading and aged paper. Keep the composition and the shapes of the drawing."
+       "text": "Turn this sketch of SUBJECT into a copperplate etching printed in black ink with fine engraved line hatching, dense cross-hatched shadows and crisp lines on cream paper. Keep the composition and the shapes of the drawing."
       }
      ]
     },
@@ -704,7 +704,7 @@
       },
       {
        "name": "90s anime, VHS grain",
-       "text": "Turn this sketch of SUBJECT into a 1990s hand-painted anime cel with moody colours and vintage VHS grain. Keep the composition and the shapes of the drawing."
+       "text": "Turn this sketch of SUBJECT into a 1990s anime illustration in hand-painted cel animation style with clean ink outlines, flat cel shading, moody colours and vintage VHS grain. Keep the composition and the shapes of the drawing."
       },
       {
        "name": "Clear-line comic",
@@ -712,7 +712,7 @@
       },
       {
        "name": "1930s rubber-hose cartoon",
-       "text": "Turn this sketch of SUBJECT into a 1930s rubber-hose cartoon with bold ink outlines, halftone shading and a vintage print texture. Keep the composition and the shapes of the drawing."
+       "text": "Turn this sketch of SUBJECT into a black-and-white 1930s rubber-hose cartoon with bendy noodle limbs, pie-cut eyes, round simple shapes, bold ink outlines and vintage film grain. Keep the composition and the shapes of the drawing."
       }
      ]
     },
@@ -767,7 +767,7 @@
       },
       {
        "name": "Synthwave, neon retro",
-       "text": "Turn this sketch of SUBJECT into a synthwave image with neon magenta and cyan light, CRT scanlines and analog grain. Keep the composition and the shapes of the drawing. No drawing lines left."
+       "text": "Turn this sketch of SUBJECT into a retro 1980s synthwave colour grade with glowing neon magenta and cyan light, CRT scanlines and analog grain. Keep the composition and the shapes of the drawing. No drawing lines left."
       }
      ]
     }

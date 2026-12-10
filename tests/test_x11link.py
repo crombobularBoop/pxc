@@ -113,7 +113,7 @@ def test_window_path():
         wl.unlink = lambda root, api=None: seen["unlink"].append(api)
         wl.owner_present = lambda api=None: True
         wl.owner_rect = lambda api=None: None
-        wl.guard_menus = lambda root, st, ui=1.0, api=None: (seen["guard"].append(api), st)[1]
+        wl.guard_menus = lambda root, st, ui=1.0, api=None, small=(): (seen["guard"].append(api), st)[1]
         app = gui.App(cfgmod.load())
         top = {"v": None}
 

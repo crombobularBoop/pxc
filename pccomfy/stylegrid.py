@@ -11,8 +11,11 @@ The pictures come from styles.thumb_path (pccomfy/assets/style-thumbs/<name>.png
 for every mode)."""
 from __future__ import annotations
 
+import re
+
 import tkinter as tk
 
+from . import hostos
 from .gui_common import ACCENT, BG, FG, MUTED, ON_ACCENT, PANEL, cancel_later, focus_back, focus_owner, font, holds_focus, later, tip_window
 
 COLS = 5             # five to a row, the box wider (user 25.11.; four since 21.11.)
@@ -33,6 +36,9 @@ TIP_MS = 350
 def initials(name: str) -> str:
     words = [w for w in name.replace("&", " ").replace("-", " ").split() if w[:1].isalnum()]
     return "".join(w[0].upper() for w in words[:2]) or "?"
+
+
+TITLE = "Prompt Templates"         # the picker's heading and its name everywhere (user 8.12.; "Style prompts" before)
 
 
 def place(bx: int, by: int, bw: int, bh: int, w: int, h: int, area, gap: int) -> tuple[int, int]:
@@ -75,15 +81,29 @@ class StyleGrid:
 
     # ---- open and close ----
 
-    def open(self, below_w):
-        """Opens under `below_w`, left-aligned with it (right-aligned when there is no room on the right)."""
+    def open(self, below_w, at=None, chips_y=None, title_y=None):
+        """Opens under `below_w`, left-aligned with it (right-aligned when there is no room on the right). `at(w, h)` -> (x, y)
+        places it instead (PxC: beside the main window, top edges level, like the Settings; user 8.12.), kept on the screen.
+        `chips_y()`: the screen y the group chips should start at (PxC: the top edge of its function and model chips, G48,
+        user 8.12.); the room above the title grows by what is missing. `title_y()`: the screen y of the middle of the
+        Settings' title (PxC: the middle of its header, user 9.12.: "der titel auf die Höhe wie bei Settings"); the
+        title stands there and the room under it takes the rest."""
         self.close()
         self._back = focus_owner(self.master, below_w.winfo_toplevel())      # gets the keys back when the grid closes
-        top = self.top = tk.Toplevel(self.master, bg=BORDER)
+        top = self.top = tk.Toplevel(self.master, bg=BORDER, **hostos.TOP_KW)   # macOS: in front of PxC (keep_small_above_root)
         top.withdraw()
         top.wm_overrideredirect(True)
         self.body = tk.Frame(top, bg=BG, padx=self._px(PAD), pady=self._px(PAD))
         self.body.pack(padx=1, pady=1)
+        # the title, like the small windows' (user 8.12.: "Prompt Templates")
+        self.l_title = tk.Label(self.body, text=TITLE, bg=BG, fg="#ffffff", font=font(12), anchor="w", padx=0, bd=0)
+        self.l_title.pack(fill="x", pady=(0, self._px(GAP)))
+        # an ✕ at the right end of the title row, like the small windows' (G48, user 8.12.: "rechts oben ein x")
+        self.b_close = tk.Label(self.body, text="✕", bg=BG, fg=MUTED, font=font(11), padx=2, bd=0, cursor="hand2")
+        self.b_close.place(in_=self.l_title, relx=1.0, rely=0.5, anchor="e")
+        self.b_close.bind("<Button-1>", lambda e: self.close())
+        self.b_close.bind("<Enter>", lambda e: self.b_close.configure(fg="#ffffff"))
+        self.b_close.bind("<Leave>", lambda e: self.b_close.configure(fg=MUTED))
         self.f_chips = tk.Frame(self.body, bg=BG, width=self._width())
         self.f_chips.pack(fill="x")
         self.f_tiles = tk.Frame(self.body, bg=BG)
@@ -100,7 +120,27 @@ class StyleGrid:
         w, h = top.winfo_reqwidth(), top.winfo_reqheight()
         bx, by, bw, bh = below_w.winfo_rootx(), below_w.winfo_rooty(), below_w.winfo_width(), below_w.winfo_height()
         area = self.monitor(bx, by + bh) if self.monitor else (0, 0, top.winfo_screenwidth(), top.winfo_screenheight())
-        x, y = place(bx, by, bw, bh, w, h, area, self._px(2))
+        if at is not None:
+            x, y = at(w, h)
+            y = max(area[1], min(int(y), area[3] - h))
+        else:
+            x, y = place(bx, by, bw, bh, w, h, area, self._px(2))
+        if chips_y is not None:
+            try:
+                want = int(chips_y())
+            except (tk.TclError, TypeError, ValueError):
+                want = None
+            mid = None
+            if title_y is not None:
+                try:
+                    mid = int(title_y()) - y
+                except (tk.TclError, TypeError, ValueError):
+                    mid = None
+            if want is not None:
+                self.align_chips(want - y, mid)
+                top.update_idletasks()
+                h = top.winfo_reqheight()
+                y = max(area[1], min(int(y), area[3] - h))
         top.wm_geometry(f"+{x}+{y}")
         self.pos = (x, y)
         top.deiconify()
@@ -114,6 +154,36 @@ class StyleGrid:
             top.focus_force()
         except tk.TclError:
             pass
+
+    def chips_offset(self) -> int:
+        """Pixels from the window's top edge to the top of the group chips (as laid out now)."""
+        y = int(self.f_chips.winfo_y())
+        if y <= 0:       # not laid out yet: the pads and the title's height
+            pad = self.l_title.pack_info().get("pady", 0)
+            first = re.findall(r"\d+", str(pad))
+            above = int(first[0]) if first else 0
+            y = self._px(PAD) + above + int(self.l_title.winfo_reqheight()) + self._px(GAP)
+        return 1 + y
+
+    def align_chips(self, offset: int, title_mid: int | None = None):
+        """More room above the title, so the chips start `offset` pixels below the window's top edge (never less room).
+        With `title_mid` the title's middle stands that many pixels below the top edge (as in the Settings, user 9.12.) and
+        the room under the title takes what is left (at least GAP)."""
+        if title_mid is None:
+            extra = max(0, int(offset) - self.chips_offset())
+            self.l_title.pack_configure(pady=(extra, self._px(GAP)))
+            return
+        th = int(self.l_title.winfo_reqheight())
+        # the frame's own top padding (PAD) would keep the title lower than the small windows' (G55, user 9.12.: "Überall
+        # Queue-Höhe"): the room above the title is all in its own pady, the bottom keeps PAD through a spacer
+        self.body.configure(pady=0)
+        spacer = getattr(self, "f_bottom", None)
+        if spacer is None or spacer.master is not self.body or not spacer.winfo_exists():
+            self.f_bottom = tk.Frame(self.body, bg=BG, height=self._px(PAD))
+            self.f_bottom.pack(side="bottom", fill="x")
+        above = max(0, int(title_mid) - 1 - th // 2)
+        below = max(self._px(GAP), int(offset) - (1 + above + th))
+        self.l_title.pack_configure(pady=(above, below))
 
     def _grab(self, tries: int = 5):
         top = self.top
@@ -255,7 +325,7 @@ class StyleGrid:
             f.style, f.canvas, f.has_picture = style, cv, img is not None
             for w in (f, cv, lbl):
                 w.bind("<Button-1>", lambda e, st=style: (self._pick(st), "break")[1])
-                w.bind("<Button-3>", lambda e, st=style: (self._menu("style", st, e), "break")[1])
+                hostos.bind_right_click(w, lambda e, st=style: (self._menu("style", st, e), "break")[1])
                 w.bind("<Enter>", lambda e, t=f: self._hover(t), add="+")
                 w.bind("<Leave>", lambda e, t=f: self._unhover(t), add="+")
             self.tiles.append(f)
@@ -305,7 +375,7 @@ class StyleGrid:
             lbl.pack(fill="x")
             lbl.entry, lbl.style, lbl.canvas = e, {"name": e["name"], "text": e["text"]}, None
             lbl.bind("<Button-1>", lambda ev, n=e["name"]: (self._use(n), "break")[1])
-            lbl.bind("<Button-3>", lambda ev, en=e: (self._menu("custom", en, ev), "break")[1])
+            hostos.bind_right_click(lbl, lambda ev, en=e: (self._menu("custom", en, ev), "break")[1])
             lbl.bind("<Enter>", lambda ev, t=lbl: self._hover(t), add="+")
             lbl.bind("<Leave>", lambda ev, t=lbl: self._unhover(t), add="+")
             holder.lines.append(lbl)

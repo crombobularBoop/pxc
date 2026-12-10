@@ -31,12 +31,17 @@ class OtherSettingsMixin:
         self._comfy_address_row(parent)
         self._owner_name_row(parent)
         self._other_sep(parent)
-        self._save_image_row(parent)
+        self._fill_variants_row(parent)       # Fill / Remove with several variants: the choice window or layers (user 7.12.)
         self._other_sep(parent)
         self._other_head(parent, "Appearance & Maintenance")      # one section (user 28.11.)
         self._ui_scale_row(parent)
         self._tips_setting_row(parent, pady=(10, 0))
         self._maintenance_row(parent)
+        self._other_sep(parent)
+        self._save_image_row(parent)
+        self._other_sep(parent)
+        self._other_head(parent, "LoRA Manager")      # user 3.12.: status, the auto tick, Open LoRA Manager; at the bottom (G44, user 7.12.)
+        self._lora_manager_rows(parent)
 
     def versions_text(self) -> str:
         """The line on top of Other settings (user 28.11., choice A): this PxC and the PhotoCraft it talks to; the PhotoCraft
@@ -119,17 +124,23 @@ class OtherSettingsMixin:
         self.lbl_save_key.pack(side="left", padx=(8, 0))
         grid = ttk.Frame(box)
         grid.pack(fill="x", pady=(4, 0))
-        ttk.Label(grid, text="Folder", style="SetText.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=2)
+        ttk.Label(grid, text="Folder", style="SetText.TLabel").grid(row=0, column=0, sticky="nw", padx=(0, 8), pady=2)
         folder = ttk.Frame(grid)
         folder.grid(row=0, column=1, sticky="w", pady=2)
         self.lbl_save_folder = ttk.Label(folder, text=str(cur.folder), style=SET_STYLES["muted"])
-        self.lbl_save_folder.pack(side="left", padx=(0, 8))
-        b = self.b_save_folder = ttk.Button(folder, text="Change…", style="SetSmall.TButton", command=self._save_folder_pick)
+        self.lbl_save_folder.pack(anchor="w")
+        # the three buttons under the path, else a long path makes the window too narrow (user 5.12.)
+        btns = ttk.Frame(folder)
+        btns.pack(anchor="w", pady=(4, 0))
+        b = self.b_save_folder = ttk.Button(btns, text="Change…", style="SetSmall.TButton", command=self._save_folder_pick)
         b.pack(side="left")
         Tooltip(b, "Where Save image puts the files.")
-        b = self.b_save_default = ttk.Button(folder, text="Default", style="SetSmall.TButton", command=self._save_folder_default)
+        b = self.b_save_default = ttk.Button(btns, text="Default", style="SetSmall.TButton", command=self._save_folder_default)
         b.pack(side="left", padx=(6, 0))
         Tooltip(b, "Back to your Downloads folder.")
+        b = self.b_save_comfy = ttk.Button(btns, text=SAVE_COMFY_OUTPUT, style="SetSmall.TButton", command=self._save_folder_comfy)
+        b.pack(side="left", padx=(6, 0))
+        Tooltip(b, "Use ComfyUI's own output folder.")
         ttk.Label(grid, text="Format", style="SetText.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=2)
         fmt = cur.fmt if cur.fmt in savefile.FORMATS else savefile.DEFAULT_FORMAT
         self.v_save_fmt = tk.StringVar(value=self.SAVE_FORMATS[fmt])
@@ -163,6 +174,12 @@ class OtherSettingsMixin:
         self.lbl_save_example.pack(anchor="w", pady=(4, 0))
         if custom:
             self.f_save_custom.pack(fill="x", before=self.lbl_save_example)
+        # every picture of Text to image and Layout to image as a file, its settings inside (user 4.12.)
+        self.v_save_auto = tk.BooleanVar(value=savefile.auto_on())
+        cb = self.cb_save_auto = ttk.Checkbutton(box, text=SAVE_AUTO_LABEL, variable=self.v_save_auto, style="SetText.TCheckbutton",
+                                                 command=lambda: savefile.set_auto(bool(self.v_save_auto.get())))
+        cb.pack(anchor="w", pady=(6, 0))
+        Tooltip(cb, SAVE_AUTO_TIP)
         self._save_example_update()
 
     def _save_pattern_now(self) -> str:
@@ -188,6 +205,15 @@ class OtherSettingsMixin:
         if chosen:
             cfgmod.set_setting(savefile.SAVE_FOLDER_KEY, str(Path(chosen)))
             self.lbl_save_folder.configure(text=str(savefile.load_settings().folder))
+
+    def _save_folder_comfy(self):
+        """"Set to ComfyUI output folder": the folder "output" next to ComfyUI's "models" folder (user 4.12.)."""
+        models_dir = self._models_dir_now(True)
+        if models_dir is None:
+            self._status(SAVE_COMFY_UNKNOWN, error=True)
+            return
+        cfgmod.set_setting(savefile.SAVE_FOLDER_KEY, str(Path(models_dir).parent / "output"))
+        self.lbl_save_folder.configure(text=str(savefile.load_settings().folder))
 
     def _save_folder_default(self):
         cfgmod.set_setting(savefile.SAVE_FOLDER_KEY, None)
@@ -220,6 +246,37 @@ class OtherSettingsMixin:
         e.insert(e.index("insert"), "{" + name + "}")
         e.focus_set()
 
+    # ---- Fill and Remove with several variants: the choice window (gui_variants.py) or all as layers (user 7.12.) ----
+
+    def _fill_variants_row(self, parent):
+        from .gui_variants import (CHOICE_HEAD, CHOICE_KEY, CHOICE_LABELS, CHOICE_MODES, CHOICE_ROW, CHOICE_START, CHOICE_START_KEY,
+                                   CHOICE_START_MAX, CHOICE_START_ROW, CHOICE_START_TIP, CHOICE_TIP, choice_start)
+        self._other_head(parent, CHOICE_HEAD)
+        row = ttk.Frame(parent)
+        row.pack(side="top", fill="x", padx=14, pady=(4, 0))
+        ttk.Label(row, text=CHOICE_ROW, style="SetText.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=2)
+        now = "layers" if cfgmod.get_setting(CHOICE_KEY) == "layers" else "window"
+        self.v_fill_variants = tk.StringVar(value=CHOICE_LABELS[now])
+        cb = self.cb_fill_variants = ttk.Combobox(row, textvariable=self.v_fill_variants, values=list(CHOICE_LABELS.values()),
+                                                  state="readonly", width=22)
+        cb.grid(row=1, column=1, sticky="w", pady=2)
+        cb.bind("<<ComboboxSelected>>", lambda e: cfgmod.set_setting(
+            CHOICE_KEY, "layers" if self.v_fill_variants.get() == CHOICE_LABELS["layers"] else None))
+        Tooltip(cb, CHOICE_TIP)
+        ttk.Label(row, text=CHOICE_START_ROW, style="SetText.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=2)
+        self.v_fill_start = tk.StringVar(value=str(choice_start()))
+        st = self.cb_fill_start = ttk.Combobox(row, textvariable=self.v_fill_start, state="readonly", width=4,
+                                               values=[str(n) for n in range(1, CHOICE_START_MAX + 1)])
+        st.grid(row=0, column=1, sticky="w", pady=2)
+
+        def start_pick(e=None):
+            n = int(self.v_fill_start.get())
+            cfgmod.set_setting(CHOICE_START_KEY, None if n == CHOICE_START else n)
+            if self.v_mode.get() in CHOICE_MODES:      # you are in Fill or Remove: at once
+                self.v_variants.set(n)
+        st.bind("<<ComboboxSelected>>", start_pick)
+        Tooltip(st, CHOICE_START_TIP)
+
     # ---- the name on the batch jobs (the queue, jobqueue.py; 12.11.) ----
 
     def _owner_name_row(self, parent):
@@ -232,7 +289,8 @@ class OtherSettingsMixin:
         ttk.Label(row, text="Name in the queue", style="SetText.TLabel").pack(side="left", padx=(0, 8))
         saved = cfgmod.get_setting(jobqueue.OWNER_SETTING)
         self.v_owner_name = tk.StringVar(value=saved.strip() if isinstance(saved, str) else "")
-        e = self.e_owner_name = ttk.Entry(row, textvariable=self.v_owner_name, width=24)
+        # the field colour of the other fields, not the plain ttk grey (user 8.12.)
+        e = self.e_owner_name = ttk.Entry(row, textvariable=self.v_owner_name, width=24, style="Field.TEntry")
         e.pack(side="left")
         e.bind("<ButtonPress-1>", lambda ev: idle(e, self._force_focus, e), add="+")
         Tooltip(e, "Other PCs on the same ComfyUI see this name on your batch jobs. Empty: your login name.")
@@ -254,6 +312,50 @@ class OtherSettingsMixin:
 
     def _owner_name_hint(self):
         self.lbl_owner_name.configure(text="" if self.v_owner_name.get().strip() else f"Empty: {jobqueue.owner_name()}")
+
+    # ---- LoRA Manager (user 3.12.): is it there, add a picked LoRA's words by itself, open its page ----
+
+    LORA_MANAGER_HELP = "https://github.com/willmiao/ComfyUI-Lora-Manager"
+
+    def lora_manager_status(self) -> str:
+        """The status line: what the last question to ComfyUI showed."""
+        comfy = getattr(self, "comfy", None)
+        found = comfy.lora_manager_found() if comfy is not None and hasattr(comfy, "lora_manager_found") else None
+        if found is True:
+            return "Found in ComfyUI: trigger words show at your custom LoRAs."
+        if found is False:
+            return "Not installed in ComfyUI (optional): it keeps the trigger words of your LoRAs."
+        return "Not checked yet: pick a custom LoRA, then PxC asks ComfyUI."
+
+    def _lora_manager_rows(self, parent):
+        from .gui_lora import LORA_WORDS_AUTO
+        self.lbl_lm_status = ttk.Label(parent, text=self.lora_manager_status(), style=SET_STYLES["note"])
+        self.lbl_lm_status.pack(side="top", anchor="w", padx=14, pady=(4, 0))
+        self.v_lm_auto = tk.BooleanVar(value=bool(cfgmod.get_setting(LORA_WORDS_AUTO)))
+        cb = self.cb_lm_auto = ttk.Checkbutton(parent, text="Add trigger words when a LoRA is picked", variable=self.v_lm_auto,
+                                               style="SetText.TCheckbutton",
+                                               command=lambda: cfgmod.set_setting(LORA_WORDS_AUTO, True if self.v_lm_auto.get() else None))
+        cb.pack(side="top", anchor="w", padx=14, pady=(8, 0))
+        Tooltip(cb, "When you pick a custom LoRA from the list, its trigger words go into the prompt by themselves "
+                    "(you see and can edit them). Off: pick them from the tag icon in the LoRA's row.")
+        row = ttk.Frame(parent)
+        row.pack(side="top", anchor="w", padx=14, pady=(8, 0))
+        b = self.b_lm_open = ttk.Button(row, text="Open LoRA Manager", style="SetSmall.TButton", command=self._lm_open_clicked)
+        b.pack(side="left")
+        Tooltip(b, "Opens the LoRA Manager page in your browser: there you add or change the trigger words of your LoRAs.")
+        h = ttk.Button(row, text="How to install", style="SetSmall.TButton", command=self._lm_help_clicked)
+        h.pack(side="left", padx=(spacing.scale(6), 0))
+        Tooltip(h, "Opens the LoRA Manager's page on GitHub. It is installed into ComfyUI (ComfyUI Manager: search “lora-manager”).")
+
+    def _lm_open_clicked(self):
+        import webbrowser
+        comfy = getattr(self, "comfy", None)
+        if comfy is not None:
+            webbrowser.open(comfy.lora_manager_url())
+
+    def _lm_help_clicked(self):
+        import webbrowser
+        webbrowser.open(self.LORA_MANAGER_HELP)
 
     # ---- the interface scale (user 4.11.; Linux and Windows) ----
 

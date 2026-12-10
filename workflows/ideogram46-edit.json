@@ -1,0 +1,388 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Ideogram 4.6",
+   "pc_size_multiple": 32
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+   "type": "ideogram4",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Text encoder (Qwen3-VL 8B int8, the file of Ideogram 4 and Qwen)"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "flux2-vae.safetensors"
+  },
+  "_meta": {
+   "title": "Flux 2 VAE"
+  }
+ },
+ "4": {
+  "class_type": "LoraLoader",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "clip": [
+    "2",
+    0
+   ],
+   "lora_name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "strength_model": 0,
+   "strength_clip": 1
+  },
+  "_meta": {
+   "title": "Magic Prompt LoRA (text encoder only, as the template)"
+  }
+ },
+ "9": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": [
+    "7",
+    0
+   ],
+   "clip": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Prompt (the caption; the typed text when the writer is off; CLIP without the LoRA)"
+  }
+ },
+ "10": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "11": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 1
+  },
+  "_meta": {
+   "title": "pc:sampler Noise"
+  }
+ },
+ "14": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "13",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Decode"
+  }
+ },
+ "52": {
+  "class_type": "PreviewAny",
+  "inputs": {
+   "source": [
+    "7",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:vgl"
+  }
+ },
+ "55": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "example.png"
+  },
+  "_meta": {
+   "title": "pc:image Your picture"
+  }
+ },
+ "56": {
+  "class_type": "ResizeImageMaskNode",
+  "inputs": {
+   "input": [
+    "55",
+    0
+   ],
+   "resize_type": "stretch to multiple",
+   "resize_type.multiple": 32,
+   "scale_method": "lanczos"
+  },
+  "_meta": {
+   "title": "Stretch to a multiple of 32 (as the template)"
+  }
+ },
+ "60": {
+  "class_type": "GetImageSize",
+  "inputs": {
+   "image": [
+    "56",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Size of the picture"
+  }
+ },
+ "7": {
+  "class_type": "Ideogram46MagicPrompt",
+  "inputs": {
+   "clip": [
+    "4",
+    1
+   ],
+   "prompt": "",
+   "seed": 42,
+   "max_length": 8192,
+   "temperature": 0.7,
+   "top_k": 20,
+   "top_p": 0.8,
+   "width": [
+    "60",
+    0
+   ],
+   "height": [
+    "60",
+    1
+   ],
+   "images.image1": [
+    "55",
+    0
+   ],
+   "images.image2": [
+    "301",
+    0
+   ],
+   "images.image3": [
+    "302",
+    0
+   ],
+   "images.image4": [
+    "303",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:prompt Magic Prompt (sees the picture, writes the caption)",
+   "pc_llm_name": "Qwen3-VL 8B",
+   "pc_llm_tip": "Ideogram's Magic Prompt: its text encoder Qwen3-VL 8B with the Magic Prompt LoRA rewrites the prompt into a caption."
+  }
+ },
+ "59": {
+  "class_type": "ReferenceMultiLatent",
+  "inputs": {
+   "positive": [
+    "9",
+    0
+   ],
+   "resolution": "keep resolution",
+   "vae": [
+    "3",
+    0
+   ],
+   "images.image0": [
+    "56",
+    0
+   ],
+   "negative": [
+    "63",
+    0
+   ],
+   "images.image1": [
+    "301",
+    0
+   ],
+   "images.image2": [
+    "302",
+    0
+   ],
+   "images.image3": [
+    "303",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Set Reference Multi Latent - The picture as the reference"
+  }
+ },
+ "12": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "59",
+    0
+   ],
+   "negative": [
+    "59",
+    1
+   ],
+   "cfg": 1
+  },
+  "_meta": {
+   "title": "Guider (CFG 1: no CFG, as the template's BasicGuider)",
+   "pc_cfg_fixed": true
+  }
+ },
+ "15": {
+  "class_type": "Ideogram4Scheduler",
+  "inputs": {
+   "steps": 12,
+   "width": [
+    "60",
+    0
+   ],
+   "height": [
+    "60",
+    1
+   ],
+   "mu": 1.25,
+   "std": 2.25,
+   "alpha": 0.25
+  },
+  "_meta": {
+   "title": "Scheduler (12 steps, as the template)"
+  }
+ },
+ "62": {
+  "class_type": "RepeatLatentBatch",
+  "inputs": {
+   "samples": [
+    "59",
+    2
+   ],
+   "amount": 1
+  },
+  "_meta": {
+   "title": "pc:latent Variants"
+  }
+ },
+ "13": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "11",
+    0
+   ],
+   "guider": [
+    "12",
+    0
+   ],
+   "sampler": [
+    "10",
+    0
+   ],
+   "sigmas": [
+    "15",
+    0
+   ],
+   "latent_image": [
+    "62",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Sampler"
+  }
+ },
+ "61": {
+  "class_type": "Ideogram46Snapback",
+  "inputs": {
+   "image": [
+    "14",
+    0
+   ],
+   "reference": [
+    "55",
+    0
+   ],
+   "change_threshold": 15,
+   "blur": 8,
+   "feather": 60,
+   "shade_match": true
+  },
+  "_meta": {
+   "title": "Snapback (puts the unchanged pixels of the picture back, as the template)"
+  }
+ },
+ "16": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "61",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "pc:output Result"
+  }
+ },
+ "63": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "9",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Empty negative (CFG 1)"
+  }
+ },
+ "301": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "example.png"
+  },
+  "_meta": {
+   "title": "pc:ref Reference 1",
+   "pc_slot": 1
+  }
+ },
+ "302": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "example.png"
+  },
+  "_meta": {
+   "title": "pc:ref Reference 2",
+   "pc_slot": 2
+  }
+ },
+ "303": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "example.png"
+  },
+  "_meta": {
+   "title": "pc:ref Reference 3",
+   "pc_slot": 3
+  }
+ }
+}

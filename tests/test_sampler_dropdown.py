@@ -50,6 +50,21 @@ def main():
             pass
         r.destroy()
     print("ok: the sampler list is wide enough and right-aligned")
+    # the list stays on its own monitor (user 9.12.: it opened on the other screen, left of the main one): the left
+    # limit is that monitor's edge, never 0 for a point at negative x
+    from pccomfy import gui_common
+    assert gui_common.monitor_left(300, 300) <= 300
+    import ctypes
+    had = getattr(ctypes, "windll", None)
+    try:
+        ctypes.windll = None                      # no Windows API: no limit left of 0, 0 otherwise
+        assert gui_common.monitor_left(-1800, 300) == -1800 and gui_common.monitor_left(300, 300) == 0
+    finally:
+        if had is not None:
+            ctypes.windll = had
+        else:
+            del ctypes.windll
+    print("ok: the list stays on its own monitor")
 
 
 if __name__ == "__main__":

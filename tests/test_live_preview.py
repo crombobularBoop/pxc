@@ -104,8 +104,8 @@ def bridge_checks():
     b.run(req)
     assert b.comfy.previews == ["latent2rgb"], b.comfy.previews
     from pccomfy import models
-    assert models.MINIMAX.preview == "latent2rgb"
-    assert all(m.preview == "taesd" for m in models.MODELS if m is not models.MINIMAX), [(m.key, m.preview) for m in models.MODELS]
+    assert models.MINIMAX.preview == "latent2rgb" and models.MING.preview == "latent2rgb"     # Ming: no TAE file of its own (30.11.)
+    assert all(m.preview == "taesd" for m in models.MODELS if m not in (models.MINIMAX, models.MING, models.ZIMAGE, models.IDEOGRAM, models.IDEOGRAM46)), [(m.key, m.preview) for m in models.MODELS]
 
 
 def gui_checks():

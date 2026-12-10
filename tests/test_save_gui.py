@@ -7,6 +7,7 @@ is gone from the row), Ctrl+Shift+S, the file name taken from PhotoCraft's activ
 """
 import os
 import sys
+import types
 import tempfile
 from pathlib import Path
 
@@ -66,6 +67,43 @@ def saved_with(app, bridge):
     return got, app.events.get_nowait()
 
 
+def clean_vram_checks(app, entry):
+    """Clean VRAM (user 2.12.): the last entry of the ⋯ menu with the chip icon; ComfyUI's /free in the worker, then the status
+    line "GPU memory freed."; grey during a run, its tooltip says why; an error of ComfyUI goes to the status line."""
+    assert entry["label"] == "Clean VRAM" and entry["tip"] == app.CLEAN_VRAM_TIP and entry["state"] == "normal", entry
+    freed = []
+
+    class Comfy:
+        fail = False
+
+        def free_memory(self):
+            if self.fail:
+                raise gui.ComfyError("ComfyUI is not reachable")
+            freed.append(1)
+    app.bridge = types.SimpleNamespace(comfy=Comfy(), _last_models=frozenset({"x"}))
+    while not app.events.empty():
+        app.events.get_nowait()
+    entry["command"]()
+    app.worker.join(5)
+    assert freed == [1] and app.events.get_nowait() == ("note", app.CLEAN_VRAM_DONE)
+    assert app.bridge._last_models == frozenset()
+    app.bridge.comfy.fail = True
+    app.clean_vram()
+    app.worker.join(5)
+    kind, text = app.events.get_nowait()
+    assert kind == "note-error" and "not reachable" in text, (kind, text)
+    app._running = True                                  # a run is on: grey, the tooltip says why, a click does nothing
+    try:
+        assert app._clean_vram_busy() and app.CLEAN_VRAM_BUSY in app._clean_vram_tip()
+        said = []
+        real, app._status = app._status, lambda msg, **k: said.append(msg)
+        app.clean_vram()
+        app._status = real
+        assert said == [app.CLEAN_VRAM_BUSY] and freed == [1]
+    finally:
+        app._running = False
+
+
 def main():
     popmenu.CLOSE_ON_FOCUS_LOSS = False
     gui.winlink.available = lambda: False
@@ -84,8 +122,9 @@ def main():
     right = [w for w in app.f_foot.pack_slaves() if w.pack_info()["side"] == "right"]
     # queue, scissors, ⋯ since 24.11. evening ("queue gegen history tauschen"; the last runs are in the menu); Pick object
     # (SAM 3) between the queue and the scissors since 25.11.
-    assert right[:4] == [app.b_menu, app.b_cut, app.b_pick, app.b_queue] and not hasattr(app, "b_history"), right   # packed first = the far right
-    assert app.b_menu.cget("image") and app.b_cut.cget("image") and app.b_queue.cget("image") and app.b_pick.cget("image")
+    # packed first = the far right; Cut out is one button since 30.11. (the scissors and Pick object became one window)
+    assert right[:3] == [app.b_menu, app.b_cut, app.b_queue] and not hasattr(app, "b_history") and not hasattr(app, "b_pick"), right
+    assert app.b_menu.cget("image") and app.b_cut.cget("image") and app.b_queue.cget("image")
     assert app.b_menu.cget("command")
 
     # ---- the menu: Save and Copy first (the batch entries and the queue follow, test_batch_gui.py), each with an icon and
@@ -112,14 +151,15 @@ def main():
     # white on hover (user 12.11.); since 28.11. the normal icon is white too (FG), then both are one picture
     assert all(e["icon_hot"] is not None and (e["icon_hot"] is not e["icon"]) == (gui.FG != gui.ON_ACCENT) for e in cmds)
     assert menu.entries[0]["tip"] and "save" in menu.entries[0]["tip"].lower(), menu.entries[0]   # Save image has a hover hint (user 12.11.)
-    assert not any("Reset" in e["label"] for e in cmds) and len(cmds) == 5, [e["label"] for e in cmds]
+    assert not any("Reset" in e["label"] for e in cmds) and len(cmds) == 7, [e["label"] for e in cmds]   # + Load from image… (4.12.)
     assert menu.entries[1]["tip"] == app.COPY_CANVAS_TIP == "Copies the visible image to the clipboard."   # user 21.11.
     assert [e["label"] for e in cmds if e["tip"] == app.HISTORY_TIP] == ["History"]          # the clock's hint went along (24.11.)
-    assert [e["tip"] for e in cmds[2:-1]] == [app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP]   # which functions a batch runs (27.11.)
-    assert all("Multi image edit" not in t and "Edit canvas" in t for t in (app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP))   # 28.11.
+    assert [e["tip"] for e in cmds[4:6]] == [app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP]   # which functions a batch runs (27.11.)
+    assert all("Multi image edit" not in t and "Edit image" in t for t in (app.BATCH_OPEN_TIP, app.BATCH_FOLDER_TIP))   # 28.11.
     menu.entries[0]["command"]()
     menu.entries[1]["command"]()
     assert calls == ["save", "copy"], calls
+    clean_vram_checks(app, cmds[-1])
     # Ctrl+C copies the canvas, but not while a field has the keys (there it copies text)
     import tkinter as _tk
     ent = _tk.Entry(app.root)
@@ -200,6 +240,11 @@ def main():
     assert app.v_save_fmt.get() == "PNG" and app.v_save_pattern.get() == savefile.DEFAULT_PATTERN
     assert ex().startswith("Example: ") and ex().endswith(".png")
     assert app.lbl_save_folder.cget("text") == str(savefile.load_settings().folder)
+    # the three folder buttons sit in their own row under the path (user 5.12.: the window was too narrow)
+    btn_row = app.b_save_folder.master
+    assert btn_row is app.b_save_default.master is app.b_save_comfy.master
+    assert btn_row is not app.lbl_save_folder.master and btn_row.master is app.lbl_save_folder.master
+    assert btn_row.pack_info()["side"] == "top" and app.lbl_save_folder.pack_info()["side"] == "top"
     assert list(app.cb_save_fmt.cget("values")) == ["PNG", "JPG", "WebP"]
     assert list(app.cb_save_pattern.cget("values")) == list(savefile.PATTERNS) + ["Custom…"]
     assert [b.cget("text") for b in app.b_save_chips] == ["{" + n + "}" for n in savefile.PLACEHOLDERS]

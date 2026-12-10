@@ -9,6 +9,10 @@ Look: a Toplevel (overrideredirect, 1 px border), 5 px empty margin inside it, r
 mouse or the keyboard on ACCENT with ON_ACCENT text, a grey cascade arrow that turns white on the active row, grey disabled
 rows without hover, a 1 px separator with 4 px space around it. All sizes are scaled with `scale`.
 
+A "slider" entry (add_slider, user 1.12. evening: "Schieberegler statt Untermenüs, wo KJNodes welche hat", like the grid
+and font size of the KJNodes box editor): its label and value on top, a track with a knob below; a click or a drag on the
+row sets the value and the menu stays open, Left / Right step it, Return closes, `command(value)` runs on every change.
+
 Behaviour: one active row shared by mouse and keyboard; a submenu opens 150 ms after the mouse rests on a cascade row (at once
 on a click, Right or Return), level with its row, 2 px right of the parent (left of it when there is no room). A global grab
 sits on the newest popup of the chain, so a click outside closes the whole chain and does not reach the widget below.
@@ -35,7 +39,9 @@ OPEN_MS = 150       # the mouse rests this long on a cascade row before the subm
 CLOSE_ON_FOCUS_LOSS = True   # tests switch it off: other test windows steal the focus on a busy machine
 CLOSE_MS = 250      # grace before a submenu closes because the mouse went to another row (diagonal moves)
 TIP_MS = 450        # the mouse (or the keyboard) rests this long on a row with a `tip` before its tooltip shows (as Tooltip)
-KINDS = ("command", "cascade", "separator", "radiobutton", "checkbutton")
+KINDS = ("command", "cascade", "separator", "radiobutton", "checkbutton", "slider")
+SLIDER_W = 170      # px a menu with a slider row is at least wide (before the scale)
+SLIDER_KNOB = 5     # px radius of a slider's knob
 _ids = itertools.count(1)
 
 
@@ -73,6 +79,7 @@ class PopMenu:
         self._font = None
         self._tip_job = None
         self._tip_win = None
+        self._tip_row = None       # the row whose tip is scheduled or shown (a grey row too, 2.12.)
         self._back = None                          # the widget that gets the keys back when the menu closes
 
     # ---- tk.Menu-like API -------------------------------------------------------------------------------------------
@@ -87,8 +94,13 @@ class PopMenu:
 
     def _add(self, kind, **kw):
         e = {"type": kind, "label": "", "command": None, "state": "normal", "menu": None, "value": None, "variable": None,
-             "onvalue": True, "offvalue": False, "accelerator": None, "tip": None, "icon": None, "icon_hot": None, "fg": None}
+             "onvalue": True, "offvalue": False, "accelerator": None, "tip": None, "icon": None, "icon_hot": None, "badge": None, "fg": None,
+             "from_": 0, "to": 100, "resolution": 1}
         e.update({k.lstrip("-"): v for k, v in kw.items() if k.lstrip("-") in e})
+        # Tk's image=…, compound="right" (a picture after the label, e.g. the experimental flask) becomes the badge
+        img = kw.get("image", kw.get("-image"))
+        if img is not None and e["badge"] is None and str(kw.get("compound", "")) == "right":
+            e["badge"] = img
         if e["state"] not in ("normal", "disabled", "active"):
             e["state"] = "normal"
         self.entries.append(e)
@@ -98,6 +110,7 @@ class PopMenu:
     def add_separator(self, **kw): self._add("separator")
     def add_radiobutton(self, **kw): self._add("radiobutton", **kw)
     def add_checkbutton(self, **kw): self._add("checkbutton", **kw)
+    def add_slider(self, **kw): self._add("slider", **kw)       # label, variable, from_, to, resolution, command(value)
 
     def add(self, kind, cnf=None, **kw):
         if kind not in KINDS:
@@ -174,6 +187,8 @@ class PopMenu:
         elif e["type"] == "checkbutton" and var is not None:
             var.set(e["offvalue"] if var.get() == e["onvalue"] else e["onvalue"])
         cmd = e["command"]
+        if e["type"] == "slider":
+            return cmd(self._slider_value(e)) if callable(cmd) else None
         return cmd() if callable(cmd) else None
 
     def bind(self, sequence=None, func=None, add=None):
@@ -226,16 +241,21 @@ class PopMenu:
         icon_w = max([e["icon"].width() for e in self.entries if e["icon"] is not None] or [0])
         self._icon_w = icon_w + px(self.icon_gap) if icon_w else 0
         self._arrow_w = px(16) if has_arrow else 0
-        text_w = max([fnt.measure(e["label"]) for e in self.entries if e["type"] != "separator"] or [0])
+        # a "badge" (a PhotoImage) sits right after the label text (user 5.12.: the flask of an experimental entry)
+        text_w = max([fnt.measure(e["label"]) + (e["badge"].width() + px(self.icon_gap) if e["badge"] is not None else 0)
+                      for e in self.entries if e["type"] != "separator"] or [0])
         acc_fnt = tkfont.Font(root=self.master, font=font(self._acc_size()))
         acc_w = max([acc_fnt.measure(str(e["accelerator"])) for e in self.entries if e["accelerator"]] or [0])
         self._acc_w = acc_w + (px(16) if acc_w else 0)
         row_w = px(self.pad_x) + self._check_w + self._icon_w + text_w + self._acc_w + self._arrow_w + px(self.pad_x)
         row_w = max(row_w, int(self.min_width or 0) - 2 * px(MARGIN_X) - 2)     # the window: rows + margins + 1 px border each side
+        if any(e["type"] == "slider" for e in self.entries):
+            row_w = max(row_w, px(SLIDER_W))
         row_h = fnt.metrics("linespace") + 2 * px(PAD_Y)
         self._rows, y = [], 0
         for e in self.entries:
-            h = px(SEP_GAP) * 2 + 1 if e["type"] == "separator" else row_h
+            h = (px(SEP_GAP) * 2 + 1 if e["type"] == "separator"
+                 else row_h + px(2 * SLIDER_KNOB + 4) if e["type"] == "slider" else row_h)
             self._rows.append((y, y + h))
             y += h
         return row_w, y
@@ -260,6 +280,8 @@ class PopMenu:
         for w in (top, cv):
             w.bind("<Motion>", self._on_motion)
             w.bind("<Button-1>", self._on_press)
+            w.bind("<B1-Motion>", self._on_drag)
+            w.bind("<ButtonRelease-1>", lambda ev: setattr(self._root_menu(), "_sliding", None))
             w.bind("<Key>", self._on_key)
         top.bind("<FocusOut>", lambda e: later(self.master, 200, self._lost_focus))
         self._w, self._h = row_w + 2 * mx + 2, content_h + 2 * m + 2
@@ -284,6 +306,9 @@ class PopMenu:
             yl = (y0 + y1) // 2
             cv.create_line(x0, yl, x1, yl, fill=SEP_COLOR, width=1, tags=(f"r{i}", f"sep{i}"))
             return
+        if e["type"] == "slider":
+            self._draw_slider(i, x0, y0, x1, y1)
+            return
         bg, fg, arrow_fg = self._row_colors(i)
         cv.create_rectangle(x0, y0, x1, y1, fill=bg, outline=bg, tags=(f"r{i}", f"bg{i}"))
         mid = (y0 + y1) // 2
@@ -304,6 +329,9 @@ class PopMenu:
             cv.create_image(x0 + px(self.pad_x) + self._check_w, mid, image=icon, anchor="w", tags=(f"r{i}", f"icon{i}"))
         cv.create_text(x0 + px(self.pad_x) + self._check_w + self._icon_w, mid, text=e["label"], anchor="w", fill=fg, font=font(self.font_size),   # chosen: light blue, not bold (user 20.11.)
                        tags=(f"r{i}", f"fg{i}"))
+        if e["badge"] is not None:
+            bx = x0 + px(self.pad_x) + self._check_w + self._icon_w + self._font.measure(e["label"]) + px(self.icon_gap)
+            cv.create_image(bx, mid, image=e["badge"], anchor="w", tags=(f"r{i}", f"badge{i}"))
         if e["accelerator"]:
             cv.create_text(x1 - px(self.pad_x) - self._arrow_w, mid, text=str(e["accelerator"]), anchor="e", fill=arrow_fg,
                            font=font(self._acc_size()), tags=(f"r{i}", f"acc{i}"))
@@ -312,6 +340,77 @@ class PopMenu:
             h, w = px(4), px(3)
             cv.create_polygon(ax - w, mid - h, ax + w, mid, ax - w, mid + h, fill=arrow_fg, outline=arrow_fg,
                               tags=(f"r{i}", f"arrow{i}"))
+
+    # ---- sliders ------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _slider_value(e):
+        var = e["variable"]
+        try:
+            v = float(var.get()) if var is not None else float(e["from_"])
+        except (tk.TclError, TypeError, ValueError):
+            v = float(e["from_"])
+        lo, hi = sorted((float(e["from_"]), float(e["to"])))
+        v = min(hi, max(lo, v))
+        return int(round(v)) if float(e["resolution"]).is_integer() else v
+
+    def _slider_track(self, i) -> tuple[int, int, int]:
+        """(left, right, y) of the track of slider row i inside the canvas."""
+        px, m, mx = self._px, self._px(MARGIN), self._px(MARGIN_X)
+        _y0, y1 = self._rows[i]
+        left = mx + px(self.pad_x) + px(SLIDER_KNOB)
+        right = mx + self._row_w - px(self.pad_x) - px(SLIDER_KNOB)
+        return left, right, m + y1 - px(SLIDER_KNOB + 3)
+
+    def _draw_slider(self, i, x0, y0, x1, y1):
+        """Label left and value right on the first line, under it the track, blue up to the knob; no blue row on hover."""
+        cv, px, e = self._cv, self._px, self.entries[i]
+        disabled = e["state"] == "disabled"
+        hot = i == self._active and not disabled
+        fg = DISABLED if disabled else FG
+        cv.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=PANEL, tags=(f"r{i}", f"bg{i}"))
+        top = y0 + px(PAD_Y) + self._font.metrics("linespace") // 2
+        cv.create_text(x0 + px(self.pad_x), top, text=e["label"], anchor="w", fill=fg, font=font(self.font_size),
+                       tags=(f"r{i}", f"fg{i}"))
+        v = self._slider_value(e)
+        cv.create_text(x1 - px(self.pad_x), top, text=str(v), anchor="e", fill=FG if hot else MUTED,
+                       font=font(self.font_size), tags=(f"r{i}", f"val{i}"))
+        left, right, ty = self._slider_track(i)
+        lo, hi = float(e["from_"]), float(e["to"])
+        k = 0.0 if hi == lo else (float(v) - lo) / (hi - lo)
+        kx = left + k * (right - left)
+        cv.create_line(left, ty, right, ty, fill=SEP_COLOR, width=max(2, px(3)), capstyle="round", tags=(f"r{i}",))
+        if not disabled:
+            cv.create_line(left, ty, kx, ty, fill=ACCENT, width=max(2, px(3)), capstyle="round", tags=(f"r{i}",))
+        r = px(SLIDER_KNOB)
+        cv.create_oval(kx - r, ty - r, kx + r, ty + r, fill=FG, outline=ACCENT if hot else BORDER,
+                       width=max(1, px(2)) if hot else 1, tags=(f"r{i}", f"knob{i}"))
+
+    def _slider_set(self, i, value):
+        """Slider row i gets `value` (rounded to its resolution, inside its range); its command runs when it changed."""
+        e = self.entries[i]
+        lo, hi = sorted((float(e["from_"]), float(e["to"])))
+        res = float(e["resolution"]) or 1.0
+        v = min(hi, max(lo, round(float(value) / res) * res))
+        v = int(round(v)) if res.is_integer() else v
+        if e["variable"] is not None:
+            if v == self._slider_value(e):
+                return
+            e["variable"].set(v)
+        if self._top is not None:
+            self._draw_row(i)
+        cmd = e["command"]
+        if callable(cmd):
+            idle(self.master, lambda: cmd(v))
+
+    def _slider_at(self, i, xr):
+        """Slider row i follows the mouse at screen x `xr`."""
+        if self._geo is None:
+            return
+        e = self.entries[i]
+        left, right, _ty = self._slider_track(i)
+        x = xr - self._geo[0] - 1
+        k = 0.0 if right <= left else min(1.0, max(0.0, (x - left) / (right - left)))
+        self._slider_set(i, float(e["from_"]) + k * (float(e["to"]) - float(e["from_"])))
 
     def redraw(self):
         if self._top is None:
@@ -456,6 +555,7 @@ class PopMenu:
             except tk.TclError:
                 pass
             self._tip_job = None
+        self._tip_row = None
         win, self._tip_win = self._tip_win, None
         if win is not None:
             try:
@@ -467,11 +567,21 @@ class PopMenu:
         self._tip_hide()
         if i is None or self._top is None or not self.entries[i].get("tip"):
             return
+        self._tip_row = i
         self._tip_job = later(self.master, TIP_MS, lambda: self._tip_show(i))
+
+    def _tip_disabled(self, i):
+        """The pointer rests on row i, which cannot be chosen: a grey entry still shows its tip, which says why it is grey
+        (window test 2.12.: Clean VRAM "grau ist er, aber tooltip wird nicht gezeigt")."""
+        grey = i is not None and self.entries[i]["state"] == "disabled" and bool(self.entries[i].get("tip"))
+        if grey and getattr(self, "_tip_row", None) != i:
+            self._tip_schedule(i)
+        elif not grey and getattr(self, "_tip_row", None) is not None and self._active is None:
+            self._tip_hide()
 
     def _tip_show(self, i):
         self._tip_job = None
-        if self._top is None or self._active != i or i >= len(self.entries) or not self.entries[i].get("tip") or self._tip_win:
+        if self._top is None or getattr(self, "_tip_row", None) != i or i >= len(self.entries) or not self.entries[i].get("tip") or self._tip_win:
             return
         x, y, w, h = self._geo
         px = self._px
@@ -593,6 +703,15 @@ class PopMenu:
     def _on_press(self, ev):
         self._root_menu()._click(ev.x_root, ev.y_root)
 
+    def _on_drag(self, ev):
+        """A drag that began on a slider row moves its knob; else like a plain move of the mouse."""
+        got = getattr(self._root_menu(), "_sliding", None)
+        if got is not None:
+            m, i = got
+            m._slider_at(i, ev.x_root)
+            return
+        self._on_motion(ev)
+
     def _on_key(self, ev):
         self._root_menu()._key(ev.keysym)
 
@@ -614,6 +733,7 @@ class PopMenu:
             m._set_active(i)
         else:
             m._set_active(None)
+            m._tip_disabled(i)
         if m._child is not None:
             root._close_job = later(self.master, CLOSE_MS, m._close_child_if_away)
         e = m.entries[i] if i is not None else None
@@ -644,6 +764,9 @@ class PopMenu:
         m._set_active(i)
         if m.entries[i]["type"] == "cascade":
             m._open_sub(i)
+        elif m.entries[i]["type"] == "slider":       # the menu stays open; a drag from here moves the knob
+            root._sliding = (m, i)
+            m._slider_at(i, xr)
         else:
             m._choose(i)
 
@@ -669,11 +792,17 @@ class PopMenu:
         elif keysym in ("Home", "End") and n:
             order = range(n) if keysym == "Home" else range(n - 1, -1, -1)
             m._set_active(next((k for k in order if m._selectable(k)), None))
+        elif keysym in ("Left", "Right") and cur is not None and m.entries[cur]["type"] == "slider":
+            e = m.entries[cur]
+            step = float(e["resolution"]) or 1.0
+            m._slider_set(cur, m._slider_value(e) + (step if keysym == "Right" else -step))
         elif keysym == "Right":
             if cur is not None and m.entries[cur]["type"] == "cascade":
                 m._open_sub(cur, keyboard=True)
         elif keysym in ("Return", "KP_Enter", "space"):
-            if cur is not None and m._selectable(cur):
+            if cur is not None and m._selectable(cur) and m.entries[cur]["type"] == "slider":
+                root.unpost()               # Return keeps the value and closes, like a choice
+            elif cur is not None and m._selectable(cur):
                 if m.entries[cur]["type"] == "cascade":
                     m._open_sub(cur, keyboard=True)
                 else:
@@ -688,3 +817,64 @@ class PopMenu:
 def place_right_of(menu: PopMenu, widget):
     """Opens `menu` to the right of `widget`, top-aligned with it (left of it when there is no room)."""
     menu.post(0, 0, anchor_w=widget)
+
+
+def combobox_menus(root, scale=lambda: 1.0, mac: bool | None = None) -> bool:
+    """macOS: the list of every ttk.Combobox is a PopMenu (square, like the function list) instead of Tk's own list,
+    which macOS draws with round corners that cannot be switched off (Mac VM 8.12.; user 9.12.: "das ist nur ein thema für
+    den mac. es sind nur noch dropdowns in den settings rund"). A click on a read-only box, or on the arrow of one you can
+    type into, and the Down key open it; a choice sets the box and sends <<ComboboxSelected>> as Tk's list does. Windows
+    and Linux keep Tk's list (returns False)."""
+    if not (hostos.IS_MAC if mac is None else mac):
+        return False
+
+    def open_list(cb):
+        try:
+            if cb.instate(["disabled"]):
+                return
+            pc = str(cb.cget("postcommand") or "")
+            if pc:
+                try:
+                    cb.tk.eval(pc)          # a list filled when it opens (the ComfyUI addresses, the samplers)
+                except tk.TclError:
+                    pass
+            values = [str(v) for v in cb.tk.splitlist(cb.cget("values"))]
+        except tk.TclError:
+            return
+        if not values:
+            return
+        menu = PopMenu(cb, scale=float(scale() or 1.0), checks=False, chosen_fg=ACCENT)
+        menu.min_width = cb.winfo_width()
+        now = tk.StringVar(master=cb, value=cb.get())
+        cb._pcc_list_var = now          # kept with the box while the menu is open
+
+        def choose(v):
+            try:
+                cb.set(v)
+                cb.event_generate("<<ComboboxSelected>>")
+            except tk.TclError:
+                pass
+        for v in values:
+            menu.add_radiobutton(label=v, variable=now, value=v, command=lambda v=v: choose(v))
+        cb._pcc_list = menu
+        menu.post(cb.winfo_rootx(), cb.winfo_rooty() + cb.winfo_height())
+
+    def press(e):
+        cb = e.widget
+        try:
+            typed = not cb.instate(["readonly"])
+            if typed and "arrow" not in str(cb.identify(e.x, e.y)):
+                cb.tk.call("ttk::combobox::Press", "", str(cb), e.x, e.y)     # in the text: Tk's own (cursor, select)
+                return "break"
+        except tk.TclError:
+            return None
+        open_list(cb)
+        return "break"
+
+    def key_down(e):
+        open_list(e.widget)
+        return "break"
+
+    root.bind_class("TCombobox", "<ButtonPress-1>", press)
+    root.bind_class("TCombobox", "<KeyPress-Down>", key_down)
+    return True

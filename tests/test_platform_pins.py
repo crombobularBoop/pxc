@@ -20,7 +20,8 @@ ROOT = Path(config.__file__).resolve().parent.parent
 def main():
     assert hostos.IS_WINDOWS == (os.name == "nt")
     assert hostos.IS_LINUX == sys.platform.startswith("linux")
-    assert hostos.IS_WINDOWS != hostos.IS_LINUX
+    assert hostos.IS_MAC == (sys.platform == "darwin")
+    assert [hostos.IS_WINDOWS, hostos.IS_LINUX, hostos.IS_MAC].count(True) == 1      # macOS since 29.11. (docs/plan/mac.md M1)
     assert winlink.available() == (sys.platform == "win32")
 
     # Inter is loaded on Windows (gdi32) and Linux (fontconfig); PCCOMFY_NO_INTER switches it off everywhere
@@ -40,7 +41,7 @@ def main():
         assert hostos.GRIP_CURSOR == "size_nw_se"
     else:
         assert hostos.ROOT_KW == {"className": "pccomfy"} and hostos.TOP_KW == {"class_": "Pccomfy"}
-        assert hostos.GRIP_CURSOR == "bottom_right_corner"
+        assert hostos.GRIP_CURSOR == "bottom_right_corner"      # Linux and macOS (Aqua takes it, Mac VM 8.12.)
     # Windows-only cursor names only through hostos: the queue window had "size_nw_se" itself and stopped opening on
     # Linux before its "All jobs at ComfyUI now" list was read (laptop 18.11.)
     for f in sorted((ROOT / "pccomfy").glob("*.py")):
@@ -65,7 +66,7 @@ def main():
     assert config.WORKFLOWS_DIR == ROOT / "workflows"
     assert any(config.WORKFLOWS_DIR.glob("*.json"))
 
-    print("platform pins ok:", "windows" if hostos.IS_WINDOWS else "linux")
+    print("platform pins ok:", "windows" if hostos.IS_WINDOWS else ("macos" if hostos.IS_MAC else "linux"))
 
 
 if __name__ == "__main__":

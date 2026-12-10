@@ -304,11 +304,55 @@ def launch_checks():
         hostos.pictures_dir = real
 
 
+def appimage_checks():
+    """PhotoCraft as an AppImage (issue pxc #8): the file dialog lets an AppImage be chosen on Linux, the home folder and
+    ~/AppImages are searched, an AppImage without the execute bit gives a chmod hint, the chosen path is remembered and
+    found first after $PHOTOCRAFT, and without a window the path can be typed in the terminal."""
+    real_win = launcher.IS_WINDOWS
+    try:
+        launcher.IS_WINDOWS = False
+        types = launcher.photocraft_filetypes()
+        assert "*.AppImage" in types[0][1] and ("All files", "*") in types, types
+        launcher.IS_WINDOWS = True
+        assert launcher.photocraft_filetypes() == [("PhotoCraft", "photocraft.exe")]       # Windows unchanged
+        assert launcher._ask_in_terminal(read=lambda q: "x", tty=True) is None
+        launcher.IS_WINDOWS = False
+        assert launcher._ask_in_terminal(read=lambda q: '  "~/Apps/PhotoCraft.AppImage" ', tty=True) ==             str(Path("~/Apps/PhotoCraft.AppImage").expanduser())
+        assert launcher._ask_in_terminal(read=lambda q: "", tty=True) is None
+        assert launcher._ask_in_terminal(read=lambda q: "/x", tty=False) is None           # no terminal: no question
+    finally:
+        launcher.IS_WINDOWS = real_win
+    roots = launcher.linux_roots()
+    assert Path.home() in roots and Path.home() / "AppImages" in roots and Path.home() / "Applications" in roots
+    # the remembered path wins over the search, a missing file does not count
+    tmp = Path(tempfile.mkdtemp())
+    app = tmp / "photocraft.AppImage"
+    app.write_bytes(b"")
+    app.chmod(0o755)
+    old_env, real_get = os.environ.pop("PHOTOCRAFT", None), launcher.cfgmod.get_setting
+    try:
+        launcher.cfgmod.get_setting = lambda k, d=None: str(app) if k == launcher.LINUX_PATH_KEY else d
+        assert launcher._find_photocraft_linux() == str(app)
+        launcher.cfgmod.get_setting = lambda k, d=None: str(tmp / "gone.AppImage") if k == launcher.LINUX_PATH_KEY else d
+        assert launcher._find_photocraft_linux() != str(tmp / "gone.AppImage")
+    finally:
+        launcher.cfgmod.get_setting = real_get
+        if old_env is not None:
+            os.environ["PHOTOCRAFT"] = old_env
+    if sys.platform != "win32":
+        app.chmod(0o644)                                  # downloaded, never made executable
+        assert launcher._find_photocraft_linux([tmp]) is None
+        assert launcher.NOT_EXECUTABLE == [app] and "chmod +x" in launcher.not_executable_hint()
+    launcher.NOT_EXECUTABLE.clear()
+    assert launcher.not_executable_hint() == ""
+
+
 def main():
     args_checks()
     tilde_checks()
     find_checks()
     linux_find_checks()
+    appimage_checks()
     flatpak_checks()
     desktop_checks()
     launch_checks()

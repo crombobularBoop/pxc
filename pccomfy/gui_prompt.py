@@ -90,15 +90,19 @@ class PromptMixin:
                         ("<Control-z>", history(False)), ("<Control-Z>", history(True)), ("<Control-y>", history(True)),
                         ("<Control-Return>", generate), ("<Control-KP_Enter>", generate),
                         ("<Double-Button-1>", empty_click), ("<Triple-Button-1>", empty_click)):
-            t.bind(seq, fn)
+            if seq.endswith(("Left>", "Right>", "BackSpace>", "Delete>")):
+                t.bind(seq, fn)             # word jumps: macOS has its own Cmd/Option keys for these, so no Cmd twin
+            else:
+                hostos.bind_shortcut(t, seq, fn)
 
     def _show_enhance_box(self, on: bool):
         """The "Enhance my Prompt with LLM" row (with the copy button): not in Expand, Remove, Refine and Upscale (NO_LLM_MODES). It sits directly under the negative
         prompt, above the Upscale factor and the LoRA switches (user 30.10.)."""
         # Sketch and Scribble: the writer always runs there, so the row holds only "Reroll prompt" and the copy icon,
         # no Enhance tick (user 25.11., "Nur Reroll-Knopf zeigen")
-        only = self._writer_only()
-        on = on or only
+        fixed = self._enhance_fixed()
+        only = self._writer_only() and not fixed      # Ideogram: the tick stays, ticked and grey (user 9.12.)
+        on = on or only or fixed
         if only and self.cb_enhance.winfo_manager():
             self.cb_enhance.pack_forget()
         elif not only and not self.cb_enhance.winfo_manager():
@@ -111,6 +115,7 @@ class PromptMixin:
             self.f_enh.pack(fill="x", padx=10, pady=(6, 0), after=self.f_neg)
         elif not on and shown:
             self.f_enh.pack_forget()
+        self._sync_enhance_fixed()
         self._update_reroll()           # "Reroll prompt" follows the row and the Enhance tick (user 18.11.)
         if on != shown and getattr(self, "_sized", False):
             self._fit_height()
@@ -121,7 +126,7 @@ class PromptMixin:
 
     def _prompt_text(self) -> str:
         """The prompt to save: in Remove object the field is empty, the user's own text is kept aside."""
-        if str(self.t_prompt.cget("state")) == "disabled":
+        if str(self.t_prompt.cget("state")) == "disabled" and not getattr(self, "_prompt_layout_off", False):
             return getattr(self, "_prompt_kept", "")
         return self.t_prompt.get("1.0", "end").strip()
 
@@ -135,15 +140,30 @@ class PromptMixin:
             gap = self.f_picons.pack_info()["padx"]       # the real gap left of the column (the window scales pads once already)
             gap = gap if isinstance(gap, int) else int(gap[0])
             right = side + (w + gap if w > 1 else 0)
-            cur = self.grip.pack_info()["padx"]
-            if (side, right) != ((cur, cur) if isinstance(cur, int) else tuple(int(v) for v in cur)):
-                self.grip.pack_configure(padx=(spacing.Keep(side), spacing.Keep(right)))   # already pixels: _keep would scale them again
+            # the grip as wide as the text field; Draw layout spans the whole prompt box with its icon column (user 5.12.:
+            # "er geht nicht ganz nach rechts"; G29 had it as wide as the text field)
+            for w_ in (self.grip,):
+                if w_ is None or not w_.winfo_manager():
+                    continue
+                cur = w_.pack_info()["padx"]
+                if (side, right) != ((cur, cur) if isinstance(cur, int) else tuple(int(v) for v in cur)):
+                    w_.pack_configure(padx=(spacing.Keep(side), spacing.Keep(right)))   # already pixels: _keep would scale them again
         except (tk.TclError, AttributeError, TypeError, ValueError, KeyError):
             pass
 
-    def _grip_drag(self, grip, t):
-        """The strip under the prompt field: drag it to change the field's height (in lines)."""
+    def _grip_drag(self, grip, t, on_change=None, lo: int = 3):
+        """The strip under the prompt field: drag it to change the field's height (in lines, `lo` to 30). `on_change(lines)`:
+        what follows a change (default: the plugin window fits its height); the Layout window's prompt and SDXL's negative
+        field have the same strip."""
         st: dict = {}
+
+        def lines_now() -> int:
+            if t is self.t_prompt:
+                return self._prompt_lines()
+            try:
+                return int(t.cget("height"))
+            except (TypeError, ValueError, tk.TclError):
+                return 3
 
         def line_h():
             try:
@@ -152,15 +172,15 @@ class PromptMixin:
                 return self._px(16)
 
         def press(e):
-            st.update(y=e.y_root, h=self._prompt_lines(), lh=line_h())
+            st.update(y=e.y_root, h=lines_now(), lh=line_h())
 
         def move(e):
             if "y" not in st:
                 return
-            n = max(3, min(30, st["h"] + round((e.y_root - st["y"]) / st["lh"])))
-            if n != self._prompt_lines():
+            n = max(lo, min(30, st["h"] + round((e.y_root - st["y"]) / st["lh"])))
+            if n != lines_now():
                 t.configure(height=n)
-                self._fit_height()
+                (on_change or (lambda _n: self._fit_height()))(n)
         grip.bind("<ButtonPress-1>", press)
         grip.bind("<B1-Motion>", move)
 
@@ -169,6 +189,12 @@ class PromptMixin:
             return int(self.t_prompt.cget("height"))
         except (TypeError, ValueError, tk.TclError):
             return PROMPT_LINES
+
+    def _neg_lines(self) -> int:
+        try:
+            return int(self.t_neg.cget("height"))
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            return NEG_LINES
 
     def _update_prompt_hint(self):
         """The prompt field turns orange with a hint under it: Expand (an empty prompt often fills best), and the modes whose
@@ -187,7 +213,7 @@ class PromptMixin:
             text = text.replace("{tag}", m.tag_style.format(n=2, i=1) if m and m.tag_style else "the reference image")
         on = bool(text)
         self._hint_text = text
-        if mode in ("sketch", "scribble") and hasattr(self, "f_enh"):
+        if self._writer_always_mode() and hasattr(self, "f_enh"):
             self._show_enhance_box(self._llm_row_wanted())      # Reroll follows whether the writer runs (user 25.11.)
         self._update_llm_button()
         self._update_styles_button()
@@ -205,7 +231,7 @@ class PromptMixin:
                 b.pack_forget()
         bbox_button = getattr(self, "b_bbox", None)
         if bbox_button is not None:
-            if mode == "bbox_prompt":
+            if self._bbox_editor_available():
                 bbox_button.pack(anchor="w", padx=10, pady=(4, 0), after=self.f_hint)
             else:
                 bbox_button.pack_forget()
@@ -252,17 +278,27 @@ class PromptMixin:
             self._status("Described. Edit the text as you like, then Generate.")
         self.root.after(200, check)
 
+    def _bbox_editor_available(self) -> bool:
+        """The editor is a MOSS-only function, or an overlay on Ideogram 4.6 Text to Image / Edit."""
+        from .bbox_prompt import supports_bbox_editor
+        model = self._model()
+        return bool(model and supports_bbox_editor(model.key, self.v_mode.get()))
+
+    def _bbox_prompt_active(self) -> bool:
+        """Ideogram 4.6 can consume structured BBox JSON in either existing generation mode."""
+        from .bbox_prompt import is_bbox_prompt
+        model = self._model()
+        return bool(model and model.key == "ideogram46" and self.v_mode.get() in ("txt2img", "edit")
+                    and is_bbox_prompt(self.t_prompt.get("1.0", "end").strip()))
+
     def open_bbox_editor(self):
-        """Open the native MOSS JSON/BBOX editor and put its JSON in the ordinary prompt field."""
-        if self.v_mode.get() != "bbox_prompt":
-            self._status("Select Json/bbox prompt before opening the BBox editor.", error=True)
+        """Open the structured JSON/BBox editor and put its JSON in the ordinary prompt field."""
+        if not self._bbox_editor_available():
+            self._status("Choose MOSS JSON / BBox prompt or Ideogram 4.6 Text to Image / Edit first.", error=True)
             return
         model = self._model()
-        if model is None or model.key != "moss":
-            self._status("The BBox editor is available only with MOSS Image selected.", error=True)
-            return
 
-        self._status("Opening the MOSS BBox editor…")
+        self._status("Opening the JSON/BBox editor…")
         self.root.update_idletasks()
         try:
             from . import config as cfgmod
@@ -307,11 +343,11 @@ class PromptMixin:
             self.t_prompt.edit_separator()
             self.v_enhance.set(False)
             self._update_prompt_hint()
-            self._status("MOSS JSON/BBOX prompt updated. Click Generate to run it.")
+            self._status("structured JSON/BBox prompt updated. Click Generate to run it.")
         except Exception as e:
             import traceback
             traceback.print_exc()
-            self._status(f"Could not open the MOSS BBox editor: {type(e).__name__}: {e}", error=True)
+            self._status(f"Could not open the JSON/BBox editor: {type(e).__name__}: {e}", error=True)
 
     def _llm_file(self) -> str:
         """The text model file the LLM button uses: the first of the model's describe writers that ComfyUI lists ("" = none)."""
@@ -414,10 +450,43 @@ class PromptMixin:
             self._status("Described. The text is at the start of the prompt.")
         self.root.after(200, check)
 
+    def _writer_always_mode(self) -> bool:
+        """A function whose prompt writer always runs (no Enhance tick): Sketch and Scribble (user 25.11.) and a mode with
+        `writer_always` (Ideogram Text to image, user 1.12.: it reads only JSON)."""
+        mode = self.v_mode.get()
+        if mode in ("sketch", "scribble"):
+            return True
+        m = self._model()
+        spec = m.modes.get(mode) if m else None
+        return bool(spec is not None and getattr(spec, "writer_always", False))
+
+    def _enhance_fixed(self) -> bool:
+        """Ideogram Text to image: its writer always runs, so "Enhance my Prompt with LLM" is shown ticked and cannot be
+        switched off, with "Reroll prompt" and "Reroll every run" always beside it (user 9.12.). Not Sketch / Scribble."""
+        return self._writer_always_mode() and self.v_mode.get() not in ("sketch", "scribble")
+
+    def _sync_enhance_fixed(self):
+        """The Enhance tick on its own always-on variable and greyed out while _enhance_fixed, else back on v_enhance (the
+        page's own value is never changed)."""
+        cb = getattr(self, "cb_enhance", None)
+        if cb is None:
+            return
+        if not hasattr(self, "v_enhance_fixed"):
+            self.v_enhance_fixed = tk.BooleanVar(value=True)
+        try:
+            if self._enhance_fixed():
+                cb.configure(variable=self.v_enhance_fixed, state="disabled")
+                self.tt_enhance.text = ENHANCE_FIXED_TIP
+            elif str(cb.cget("variable")) == str(self.v_enhance_fixed):
+                cb.configure(variable=self.v_enhance, state="normal")
+        except tk.TclError:
+            pass
+
     def _writer_only(self) -> bool:
         """Sketch and Scribble with a writer that runs and samples (Flux 3, Flux 2, Qwen; not Fibo or MiniMax, not with a
-        written prompt loaded from the history): "Reroll prompt" without the Enhance tick (user 25.11.)."""
-        if self.v_mode.get() not in ("sketch", "scribble"):
+        written prompt loaded from the history), and Ideogram Text to image: "Reroll prompt" without the Enhance tick
+        (user 25.11.; Ideogram 1.12.)."""
+        if not self._writer_always_mode():
             return False
         try:
             return self._writer_runs() and any(workflows.writer_samples(t) for t in self._wf_templates())
@@ -428,7 +497,7 @@ class PromptMixin:
         """"Reroll prompt" (user 18.11., choice A): wherever the "Enhance my Prompt with LLM" row is shown (MiniMax too), while
         Enhance is ticked, and only when the writer samples (Fibo's takes the likeliest words: a new seed would change nothing).
         Sketch and Scribble: whenever their writer runs (_writer_only, user 25.11.)."""
-        if self._writer_only():
+        if self._writer_only() or self._enhance_fixed():
             return True
         if not (self._llm_row_wanted() and bool(self.v_enhance.get())):
             return False
@@ -442,24 +511,41 @@ class PromptMixin:
         if not hasattr(self, "b_reroll"):
             return
         if self._reroll_wanted():
+            first = not self.cb_enhance.winfo_manager()      # Sketch / Scribble: no Enhance tick, Reroll comes first
             if not self.b_reroll.winfo_manager():
-                if not self.cb_enhance.winfo_manager():       # Sketch / Scribble: no Enhance tick, Reroll comes first
+                if first:
                     kw = {"before": self.b_copy} if self.b_copy.winfo_manager() else {}
                     self.b_reroll.pack(side="left", padx=(0, 0), **kw)
                 else:
                     after = self.b_copy if self.b_copy.winfo_manager() else self.cb_enhance     # the copy icon may be hidden
                     self.b_reroll.pack(side="left", padx=(10, 0), after=after)
+            else:
+                # already packed by another function: its gap follows (window test 1.12.: in Sketch ↻ kept the 10 px of
+                # Text to image and stood not flush left)
+                self.b_reroll.pack_configure(padx=(0, 0) if first else (10, 0))
         elif self.b_reroll.winfo_manager():
             self.b_reroll.pack_forget()
 
     def reroll_prompt(self):
         """A new writer seed (hidden, user 18.11.): the next run writes a new prompt, the runs after it keep that one again."""
+        self._new_writer_seed()
+        self._status("The next run writes a new prompt.")
+
+    def _new_writer_seed(self):
+        """Another writer seed than the one now, in the seed range."""
         old = self._writer_seed_value()
         new = old
         while new == old:
             new = random.randint(0, 10**SEED_DIGITS - 1)
         self.v_writer_seed.set(new)
-        self._status("The next run writes a new prompt.")
+
+    def _reroll_on_click(self):
+        """"Reroll every run" (30.11., a user's wish): each Generate click draws a new writer seed before its request is
+        made, so a queued run keeps its own; the variants of one click share it (choice "neu je Klick"). Only where the
+        icon is shown (a writer that samples and runs)."""
+        v = getattr(self, "v_reroll_every", None)
+        if v is not None and bool(v.get()) and self._reroll_wanted():
+            self._new_writer_seed()
 
     def _sync_copy(self):
         """The copy icon right of "Enhance my Prompt with LLM" is there only while the text model's prompt of the last run
@@ -530,12 +616,15 @@ class PromptMixin:
         """One menu per mode that has styles: a submenu per group, an entry per style (its name). The whole text shows in a box
         right of the menu while the mouse is on an entry (user 1.11.; a menu entry has no tooltip of its own)."""
         self._styles = styles.load()
+        if "layout" not in self._styles and self._styles.get("txt2img"):
+            # Layout to Image takes the styles of Text to image, added to the prompt as usual (user 1.12. evening)
+            self._styles["layout"] = self._styles["txt2img"]
         self.m_styles: dict = {}
         self._style_texts: dict = {}        # (submenu, entry number) -> the style's text
         self._style_tip = None
         self._style_menus: list = []        # kept, so the submenus (and their names) stay alive
         kw = dict(scale=getattr(self, "ui", 1.0))     # the self-drawn menu (popmenu.py): own margins, grey arrow, accent hover
-        self._mode_styles: dict = {}        # mode -> {style name: text} (Edit canvas and Sketch to image remember the style chosen last)
+        self._mode_styles: dict = {}        # mode -> {style name: text} (Edit image and Sketch to image remember the style chosen last)
         self._custom_kw = kw
         self.m_custom: dict = {}            # mode -> its "Custom prompts" submenu (filled again each time the menu opens)
         self._custom_menus: dict = {}       # mode -> the menus below it (one per saved prompt), destroyed on refresh
@@ -574,22 +663,50 @@ class PromptMixin:
         # the grey of the disabled Stop button (TButton disabled foreground), the Text's own font. Placed at 0, 0: place() measures from
         # inside the Text's border plus its padx / pady, so an extra PROMPT_PADX / PADY (the first tries, 12.11. and before) put the word
         # 6 px right and 4 px lower than typed text at 100 %, 9 and 6 at 150 % (measured on screen, 13.11.)
-        self._ph = tk.Label(t, text="Prompt", fg=DISABLED, bg=PANEL, bd=0, padx=0, pady=0, font=t.cget("font"), cursor="xterm")
+        self._ph = tk.Label(t, text="Prompt", fg=DISABLED, bg=PANEL, bd=0, padx=0, pady=0, font=t.cget("font"), cursor="xterm",
+                            justify="left", anchor="nw")
         self._ph.bind("<Button-1>", lambda e: (t.focus_set(), "break")[1])
+        # a placeholder always wraps inside the field (user 1.12. evening: the Layout to Image one ran out of it)
+        t.bind("<Configure>", lambda e: self._prompt_placeholder_wrap(), add="+")
         self._ph_on = False
         t.bind("<FocusIn>", lambda e: self._prompt_placeholder(focused=True), add="+")
         for ev in ("<FocusOut>", "<KeyRelease>"):
             t.bind(ev, lambda e: self._prompt_placeholder(), add="+")
         self._prompt_placeholder_poll()
 
+    def _prompt_placeholder_wrap(self):
+        """The placeholder wraps at the width typed text has (the field minus its border and padding)."""
+        t = self.t_prompt
+        try:
+            inner = (int(t.winfo_width()) - 2 * (int(t.cget("borderwidth")) + int(t.cget("highlightthickness"))
+                                                  + int(t.cget("padx"))))
+            if inner > 20 and int(self._ph.cget("wraplength")) != inner:
+                self._ph.configure(wraplength=inner)
+        except (tk.TclError, ValueError, AttributeError):
+            pass
+
     def _prompt_placeholder(self, focused: bool | None = None):
         t = self.t_prompt
         word = models.SKETCH_PLACEHOLDER if self.v_mode.get() == "sketch" else "Prompt"    # Sketch to image: plan B, 10.11.
+        if self.v_mode.get() == "layout":       # the prompt is written in the Layout window (user 1.12.)
+            from .gui_layout import LAYOUT_PROMPT_PLACEHOLDER
+            word = LAYOUT_PROMPT_PLACEHOLDER
         if self.v_mode.get() == "remove":       # Remove with a named object (user 16.11.): Flux 3, Flux 2, Fibo; Qwen too (17.11.)
             m = self._model()
             spec = m.modes.get("remove") if m else None
             if spec is not None and spec.remove_text:
                 word = models.REMOVE_PLACEHOLDER
+        if self.v_mode.get() == "inpaint":      # Fill with an empty field blends in (user 7.12.): Qwen and Flux 3 only
+            m = self._model()
+            spec = m.modes.get("inpaint") if m else None
+            fill_ref = getattr(self, "_fill_ref_image", None)
+            if fill_ref is not None and fill_ref():     # an image in Fill's slot (FR1, user 7.12.): the tag in the model's form
+                from . import refslots
+                word = models.FILL_REF_PLACEHOLDER.format(tag=refslots.to_style("image 2", (m.tag_style if m else "") or ""))
+            elif spec is not None and spec.fill_empty:
+                word = models.FILL_EMPTY_PLACEHOLDER
+            elif spec is not None:
+                word = models.FILL_PLACEHOLDER      # Flux 2, Fibo: a text is needed (G35)
         if self._ph.cget("text") != word:
             self._ph.configure(text=word)
         try:
@@ -609,14 +726,34 @@ class PromptMixin:
     def _prompt_placeholder_poll(self):
         """Text set by the program (a style, Describe, history, a new function) does not fire a key event: look again now and then."""
         self._prompt_placeholder()
+        self._fill_ref_go()
         try:
             self.root.after(300, self._prompt_placeholder_poll)
         except Exception:
             pass
 
+    def _fill_ref_go(self):
+        """Fill Selection with an image and an empty field: Generate is grey and says "Add a prompt first" (user 7.12.);
+        only while nothing runs (then the button shows the queue row)."""
+        b = getattr(self, "b_go", None)
+        waiting = getattr(self, "_fill_ref_waiting", None)
+        if b is None or waiting is None:
+            return
+        try:
+            now = str(b.cget("text"))
+            if now not in ("Generate", models.FILL_REF_NEED_PROMPT):
+                return
+            want = waiting()
+            if want and now == "Generate":
+                b.configure(text=models.FILL_REF_NEED_PROMPT, state="disabled", width=0)
+            elif not want and now == models.FILL_REF_NEED_PROMPT:
+                b.configure(text="Generate", state="normal", width=GO_WIDTH_CH)
+        except (tk.TclError, AttributeError):
+            pass
+
     def _update_styles_button(self):
         """The Styles button is there in every function (its menu starts with Custom prompts, then come the style groups of
-        the modes that have them: Text to image, Edit canvas, Sketch to image), in the middle of the row over the field (P2,
+        the modes that have them: Text to image, Edit image, Sketch to image), in the middle of the row over the field (P2,
         10.11. evening; user 11.11.). Grey, like Save, while the prompt field is off (Remove)."""
         b = getattr(self, "b_styles", None)
         if b is None:
@@ -659,7 +796,13 @@ class PromptMixin:
             monitor=lambda x, y: self._monitor_at(x, y, work=True),
             customs=lambda: [dict(e, label=custom_prompts.label(e)) for e in self._cp_load()],
             on_menu=self._style_grid_menu, empty_label=custom_prompts.EMPTY_LABEL)
-        grid.open(self.b_styles)
+        # beside PxC with the gap of the Settings, its top level with PxC's top like the Settings, on every system (user 8.12. evening)
+        # its group chips level with the top edge of the function and model chips (G48, user 8.12.)
+        grid.open(self.b_styles, at=lambda w, h: (self._side_x(w), int(self.root.winfo_rooty())),
+                  chips_y=lambda: int(self.b_mode.winfo_rooty()),
+                  # its title level with the titles of Queue and Layout to Image, which open at the same top edge
+                  # (G55, user 9.12.: "Überall Queue-Höhe"; before: the Settings' title)
+                  title_y=lambda: int(self.root.winfo_rooty()) + self._small_title_mid())
 
     def _style_grid_menu(self, kind: str, item: dict, x: int, y: int):
         """The right-click menu of the picker, at the mouse, over the picker, which stays open (user 21.11.): a style gets Append,
@@ -727,7 +870,7 @@ class PromptMixin:
         """(model, function) as the window shows them, for the tag of a saved prompt."""
         m = self._model()
         mode = self.v_mode.get()
-        fn = "Edit canvas" if mode == "edit" else dict(MODE_LABELS).get(mode, mode)
+        fn = "Edit image" if mode == "edit" else dict(MODE_LABELS).get(mode, mode)
         return (m.label if m else "Own workflow"), fn
 
     def _cp_context(self) -> dict:
@@ -740,6 +883,8 @@ class PromptMixin:
         A model that cannot be chosen now (hidden, files missing, not for this function): the function picks its model.
         Returns a note for the status line ("" = nothing to say)."""
         mode, key, tab = ctx.get("mode", ""), ctx.get("model_key", ""), ctx.get("tab", "")
+        if tab == "bbox":           # saved under Insert reference: that is Fill Selection with a reference image now (FR4, user 7.12.)
+            mode, tab = "inpaint", ""
         if not mode or self._custom_workflow() or not any(mode in m.modes for m in models.MODELS):
             return ""
         m = models.BY_KEY.get(key)
@@ -753,10 +898,8 @@ class PromptMixin:
             self.v_model.set(key)
             self._on_model()
         if mode in (MULTI_MODE, SCRIBBLE_MODE) and getattr(self, "v_edtab", None) is not None and hasattr(self, "_edtab_clicked"):
-            cur = self._model()       # Multi image edit or Insert reference; Scribble on photo or Scribble with reference
+            cur = self._model()       # Multi image edit; Scribble on photo or Scribble with reference
             if TAB_MODE.get(tab, MULTI_MODE) != mode:
-                tab = ""
-            if tab == "bbox" and not (cur is not None and cur.bbox):
                 tab = ""
             if tab == "refscribble" and not models.offers_ref_scribble(cur):
                 tab = ""
@@ -819,7 +962,7 @@ class PromptMixin:
             return
         e = entries[i]
         ctx = custom_prompts.context(e, {x.label: x.key for x in models.MODELS},
-                                     {**OLD_MODE_LABELS, **{lab: k for k, lab in MODE_LABELS}, "Edit canvas": "edit"})
+                                     {**OLD_MODE_LABELS, **{lab: k for k, lab in MODE_LABELS}, "Edit image": "edit", "Edit canvas": "edit"})   # "Edit canvas" until 5.12.: saved prompts keep working
         note = "" if append else self._cp_switch(ctx)       # only Use goes back to function, model and tab (user 15.11.)
         note = note.strip()
         if str(t.cget("state")) == "disabled":            # (Remove: the field is off)
@@ -865,7 +1008,7 @@ class PromptMixin:
                 if not messagebox.askyesno("Save prompt", f"“{new_name.strip()}” exists. Replace it?", parent=self.root):
                     return False
                 r = custom_prompts.add(entries, new_name, new_text, model, fn, replace=True, context=ctx)
-            return self._cp_finish(r, entries, f"Prompt saved as “{new_name.strip()[:custom_prompts.MAX_NAME]}”. Find it under Styles > Custom prompts.")
+            return self._cp_finish(r, entries, f"Prompt saved as “{new_name.strip()[:custom_prompts.MAX_NAME]}”. Find it under Prompt Templates > Custom prompts.")
         self._cp_dialog("Save prompt", name, text, done)
 
     def save_prompt(self):
@@ -887,7 +1030,7 @@ class PromptMixin:
                 if not messagebox.askyesno("Save prompt", f"“{name.strip()}” exists. Replace it?", parent=self.root):
                     return False
                 r = custom_prompts.add(entries, name, text, model, fn, replace=True, context=ctx)
-            return self._cp_finish(r, entries, f"Prompt saved as “{name.strip()[:custom_prompts.MAX_NAME]}”. Find it under Style prompts > Custom prompts.")
+            return self._cp_finish(r, entries, f"Prompt saved as “{name.strip()[:custom_prompts.MAX_NAME]}”. Find it under Prompt Templates > Custom prompts.")
         self._cp_dialog("Save prompt", "", None, done)
 
     def _cp_edit(self, name: str):
@@ -947,7 +1090,7 @@ class PromptMixin:
         win.withdraw()                   # placed first, then shown: a shown window without a title bar ignored the move (window test F)
         win.title(title)
         win.wm_overrideredirect(True)
-        win.configure(bg=BG, highlightthickness=1, highlightbackground="#5c5c5c")
+        win.configure(bg=BG, highlightthickness=1, highlightbackground=WINDOW_BORDER, highlightcolor=WINDOW_BORDER)     # no black frame while active (G56)
         box = ttk.Frame(win)
         box.pack(fill="both", expand=True, padx=self._keep(14), pady=self._keep(12))
         ttk.Label(box, text=title, font=font(10, bold=True), foreground="#ffffff").pack(anchor="w")
@@ -994,7 +1137,7 @@ class PromptMixin:
             win.bind("<Return>", ok)
         self._cp_win = win
         try:
-            win.transient(self.root)
+            stay_above(win, self.root)      # owned, not transient: it can become the active window (1.12.)
             win.update_idletasks()
             w, h = max(self._px(360), win.winfo_reqwidth()), win.winfo_reqheight()
             # beside the window, top edges level, like the settings window (window test E, 11.11.); no room on the right of
@@ -1028,7 +1171,7 @@ class PromptMixin:
     def _apply_style(self, text: str, name: str = "", how: str = "auto"):
         """A style replaces a field with nothing of the user's own in it (_prompt_untouched) and is added after a line break to
         anything else (user 21.11., choice 4A; before: always added, user 1.11.), in one undo step: Ctrl+Z in the field takes it
-        away again. `how` "append" / "replace": the right-click on a tile. In Edit canvas and Sketch to image the style is the
+        away again. `how` "append" / "replace": the right-click on a tile. In Edit image and Sketch to image the style is the
         whole sentence (plan B, 10.11.), unless Append is asked for."""
         self._style_tip_hide()
         t = self.t_prompt
@@ -1052,14 +1195,16 @@ class PromptMixin:
         finally:
             t.configure(autoseparators=auto)
         t.focus_set()
+        if self.v_mode.get() == "layout":       # the Layout window's prompt field shows it too
+            self._ly_main_prompt_changed()
         self._update_prompt_hint()
         self._remember_pxc_text()
         self._quiet_status()
 
     def _set_style(self, text: str, name: str = ""):
-        """Edit canvas and Sketch to image (plan B, 10.11.): the style replaces the whole field; what was typed for SUBJECT
+        """Edit image and Sketch to image (plan B, 10.11.): the style replaces the whole field; what was typed for SUBJECT
         in the style before goes along into the new one. The style is remembered (settings.json); only Sketch to image puts it
-        back into the field on opening (_sketch_style_fill; Edit canvas stays as it was, user 10.11.)."""
+        back into the field on opening (_sketch_style_fill; Edit image stays as it was, user 10.11.)."""
         t = self.t_prompt
         mode = self.v_mode.get()
         field = t.get("1.0", "end")
@@ -1086,7 +1231,7 @@ class PromptMixin:
 
     def _sketch_style_fill(self):
         """Opening Sketch to image: an empty field (or one with a stock text of another tab) gets the style chosen last, with
-        SUBJECT to replace; without one it stays empty and shows "Choose a style under Styles" (plan B, 10.11.)."""
+        SUBJECT to replace; without one it stays empty and shows "Choose a style under Prompt Templates" (plan B, 10.11.)."""
         t = self.t_prompt
         if str(t.cget("state")) == "disabled":
             return
@@ -1159,6 +1304,10 @@ class PromptMixin:
                 return r.left, r.top, r.right, r.bottom
         except Exception:
             pass
+        if work and hostos.IS_MAC:          # macOS: without the menu bar on top and the Dock (G55, Mac VM 9.12.)
+            area = hostos.mac_work_area()
+            if area is not None:
+                return area
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight() - (self._px(56) if work else 0)
 
     def _style_tip_hide(self):
@@ -1180,22 +1329,35 @@ class PromptMixin:
         t.focus_set()
 
     def _sync_prompt_field(self, mode: str):
-        """Remove object ignores the text: the field is emptied and greyed out, the typed text comes back afterwards."""
+        """Remove object ignores the text: the field is emptied and greyed out, the typed text comes back afterwards.
+        Layout to Image: the field keeps its text, which is the prompt of the run, and takes typing (user 1.12., after a
+        first try with a grey field); it and the Layout window's prompt field write into each other."""
         t = self.t_prompt
         m = self._model()
         spec = m.modes.get(mode) if m else None
+        if getattr(self, "_prompt_layout_off", False) and mode != "layout":
+            self._prompt_layout_off = False
+            t.configure(state="normal", fg=FG)
         if mode == "remove" and not (spec is not None and spec.remove_text):
             if str(t.cget("state")) != "disabled":
                 self._prompt_kept = t.get("1.0", "end").strip()
             t.configure(state="normal")
             t.delete("1.0", "end")
             t.configure(state="disabled")
-        elif str(t.cget("state")) == "disabled":
+        elif str(t.cget("state")) == "disabled" and not getattr(self, "_prompt_layout_off", False):
             t.configure(state="normal")
             t.delete("1.0", "end")
             if getattr(self, "_prompt_kept", ""):
                 t.insert("1.0", self._prompt_kept)
             self._prompt_kept = ""
+        if mode == "layout" and not getattr(self, "_prompt_layout_off", False):
+            # the field takes typing again (user 1.12.: "haupt prompt doch im hauptfeld auch eintippbar machen"); it and
+            # the Layout window's prompt field write into each other
+            self._prompt_layout_off = True
+            if not getattr(self, "_ly_main_bound", False):
+                self._ly_main_bound = True
+                for ev in ("<KeyRelease>", "<<Paste>>", "<<Cut>>", "<<Undo>>", "<<Redo>>"):
+                    t.bind(ev, lambda e: idle(t, self._ly_main_prompt_changed), add="+")
         self._update_styles_button()        # Styles and Save are grey while the field is off
 
     def _show_negative(self):

@@ -1,7 +1,7 @@
 """Manual check (not part of run_all.py): the MiniMax H3 Image Edit blind test (docs/archiv/tests/minimax-edit-testplan.md,
 17.11.2026; docs/plan-minimax-h3-image.md step 7, part Edit). Does MiniMax Edit keep up with Flux 3 and Qwen Image 2.1,
 and where are its weak spots? 13 edits on 4 photos x 5 passes = 65 pictures, seed 1234, through the real plugin path of
-live_style_round.py (the window's request with the start settings of Edit canvas, the bridge with the PhotoCraft
+live_style_round.py (the window's request with the start settings of Edit image, the bridge with the PhotoCraft
 simulator, the real ComfyUI):
 
 - mm4:      MiniMax with its start settings (4 MP, prompt writer on, "Downsize to canvas" on);
@@ -60,7 +60,7 @@ EDITS = [   # (number, photo, prompt) as in the test plan
     (12, "ruin", "Make it autumn with orange and red leaves on the trees."),
     (13, "ruin", "Add a group of five tourists standing in the courtyard."),
 ]
-# pass -> (model key, changes to the start settings of Edit canvas)
+# pass -> (model key, changes to the start settings of Edit image)
 PASSES = {
     "mm4": ("minimax", {}),
     "mm4-nopw": ("minimax", {"enhance": False}),
@@ -108,7 +108,7 @@ def cmd_plan(a):
 
 
 def window_request(app, p: str, text: str):
-    """The Request the window sends in Edit canvas with the model's start settings (saved pages ignored), the pass'
+    """The Request the window sends in Edit image with the model's start settings (saved pages ignored), the pass'
     changes on top, seed 1234."""
     mk, over = PASSES[p]
     app.v_model.set(mk)

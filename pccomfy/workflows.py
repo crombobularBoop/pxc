@@ -14,6 +14,7 @@
      pc:latent    EmptyLatentImage/…     ← width, height, batch_size
      pc:size      anything with width/height ← width, height
      pc:output    SaveImage/PreviewImage ← the result is taken from here (else: first node with images)
+     pc:checkpoint CheckpointLoaderSimple ← the checkpoint (GenParams.checkpoint; SDXL, docs/plan/sdxl-varianten.md)
      pc:upscale   node with a `megapixels` field ← size of the result (Upscale and Refine modes: the bridge computes it
                   from the picture and the factor; the picture itself goes to the workflow at its own size)
 
@@ -33,6 +34,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,20 +117,50 @@ def inpaint(p: GenParams, image_name: str, mask_name: str) -> dict:
 DESCRIBE_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "describe-image.json"   # reference slots: Qwen 3.5 9B describes the picture
 BIREFNET_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "birefnet-remove-bg.json"   # reference slots: cut out the background
 RMBG2_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "rmbg2-remove-bg.json"   # the same graph with the RMBG-2.0 file (BiRefNet-based, Bria)
-# The footer scissors' menu (PLAN: Cutout-Knopf, 6.11.): key, menu text, model file in models/background_removal, workflow.
+RMBG3_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "rmbg3-remove-bg.json"   # Bria RMBG 3.0 on Fibo 2 (ComfyUI 0.46, docs/plan/rmbg3.md)
+# The background-removal models of the Cut out window (user 30.11.: one window, the tabs BiRefNet, RMBG-2.0, SAM 3, RMBG-3.0):
+# key, tab text, main model file, workflow. SAM 3 is no background remover: its tab is the click picking of sampick.
 CUTOUT_MODELS = (
     ("birefnet", "BiRefNet", "birefnet.safetensors", BIREFNET_WORKFLOW),
     ("rmbg2", "RMBG-2.0", "rmbg-2.0.safetensors", RMBG2_WORKFLOW),
+    ("rmbg3", "RMBG-3.0", "rmbg3_int8_convrot.safetensors", RMBG3_WORKFLOW),
 )
-CUTOUT_BOTH = ("birefnet", "rmbg2")      # "Both": BiRefNet first (the lower layer), RMBG-2.0 on top
+CUTOUT_FILES = {        # every file a model needs (RMBG-3.0 also its text encoder and VAE, which Fibo uses too)
+    "birefnet": ("birefnet.safetensors",),
+    "rmbg2": ("rmbg-2.0.safetensors",),
+    "rmbg3": ("rmbg3_int8_convrot.safetensors", "qwen3vl_4b_int8_convrot.safetensors", "flux2-vae.safetensors"),
+}
+CUT_TABS = ("sam3", "birefnet", "rmbg2", "rmbg3")       # the order of the tabs (user 30.11. afternoon: the two RMBG together, at the right)
+CUT_START = "birefnet"      # the tab the window opens on, when it can be used (user 30.11.)
 
 
 def cutout_model(key: str) -> tuple:
-    """(key, menu text, file, workflow) of a cut-out model; an unknown key is an error."""
+    """(key, tab text, file, workflow) of a cut-out model; an unknown key is an error."""
     for m in CUTOUT_MODELS:
         if m[0] == key:
             return m
     raise ValueError(f"Unknown cut-out model: {key}")
+
+
+def cutout_nodes(key: str) -> list[str]:
+    """The node types the model's workflow uses (RMBG-3.0 needs ComfyUI 0.46: missing ones grey its tab)."""
+    return sorted({n["class_type"] for n in load_template(cutout_model(key)[3]).values()})
+
+
+def rmbg3_options(graph: dict, note: str = "", hard: bool = False) -> dict:
+    """RMBG-3.0's two choices in its graph (in place): a note about the subject switches the Qwen3-VL writer on, which
+    writes the matte instruction from the picture and the note (slower); without one the fixed instruction is used.
+    `hard`: the matte is cut at 0.5 (no soft edge)."""
+    note = " ".join((note or "").split())
+    for n in graph.values():
+        title = (n.get("_meta") or {}).get("title")
+        if title == "rmbg3:note":
+            n["inputs"]["value"] = note
+        elif title == "rmbg3:writer":
+            n["inputs"]["switch"] = bool(note)
+        elif title == "rmbg3:hard":
+            n["inputs"]["switch"] = bool(hard)
+    return graph
 
 
 # TextGenerate with sampling on, as in the text-to-image workflows (temperature 0.7 ...): a new seed gives new words
@@ -265,9 +297,16 @@ def apply_template(graph: dict, p: GenParams, image_name: str | None, mask_name:
                 for k, v in (("width", p.width), ("height", p.height), ("batch_size", p.batch), ("amount", p.batch)):
                     if k in inp and not isinstance(inp[k], list):
                         inp[k] = v
+                rkey = str(node.get("_meta", {}).get("pc_ratio_key", ""))
+                if rkey and rkey in inp and not isinstance(inp[rkey], list):   # Ideogram's writer: "W:H" of the picture
+                    inp[rkey] = ratio_text(p.width, p.height)
             elif tag == "clip":
                 if p.clip and "clip_name" in inp:
                     inp["clip_name"] = p.clip
+            elif tag == "checkpoint":       # SDXL (SX1) and Custom model: the file the user picked; empty keeps the workflow's own
+                for k in ("ckpt_name", "unet_name"):
+                    if p.checkpoint.strip() and k in inp:
+                        inp[k] = p.checkpoint.strip()
             elif tag == "upscale":
                 if "megapixels" in p.extra and "megapixels" in inp and not isinstance(inp["megapixels"], list):
                     inp["megapixels"] = round(float(p.extra["megapixels"]), 4)
@@ -310,6 +349,68 @@ def add_layout(graph: dict, box: tuple[int, int, int, int], canvas: tuple[int, i
                       "inputs": {"prompt": graph[nid]["inputs"]["text"], "element": [bb, 2]}}
         graph[nid]["inputs"]["text"] = [lay, 0]
     return graph
+
+
+def add_box_layout(graph: dict, layout: dict, builder: str, compact: bool = True) -> bool:
+    """Layout to Image (LB1, user 30.11.): the KJNodes prompt builder `builder` (MossImagePromptBuilderKJ) goes in front of
+    the text encoder of the main sampler's positive input. It gets the typed prompt as the description of the whole picture,
+    the boxes as text (`elements_data`, pccomfy/layout.py) and the size of the empty latent (the boxes are placed in its
+    pixels); its prompt replaces the encoder's text. Nothing else of the graph changes (user 30.11.: 8A). `compact` False: the
+    builder writes indented JSON (Output ▾, user 1.12. evening). Flux 3 Klein (LB2b): Flux3PromptBuilderKJ with its own
+    inputs and box ids (layout.flux3_boxes). Changes `graph`;
+    False when the graph has no such encoder or latent (the caller stops the run)."""
+    from . import layout as _layout
+    own = [k for k, n in graph.items() if isinstance(n, dict) and n.get("class_type") == builder]
+    if own:      # Ideogram 4 (LB3): the builder is the graph's own JSON prompt; only the boxes go in (width/height: pc:size)
+        graph[own[-1]]["inputs"]["elements_data"] = _layout.elements_data(_layout.clean(layout))
+        if "output_format" in graph[own[-1]]["inputs"]:
+            graph[own[-1]]["inputs"]["output_format"] = "compact" if compact else "pretty"
+        return True
+    nid = main_sampler(graph)
+    if nid is None:
+        return False
+    ins = graph[nid].get("inputs", {})
+    pos, lat = ins.get("positive"), ins.get("latent_image")
+    enc = graph.get(str(pos[0])) if isinstance(pos, list) and pos else None
+    latent = graph.get(str(lat[0])) if isinstance(lat, list) and lat else None
+    if not enc or "text" not in enc.get("inputs", {}) or not latent:
+        return False
+    w, h = latent.get("inputs", {}).get("width"), latent.get("inputs", {}).get("height")
+    if not isinstance(w, int) or not isinstance(h, int):
+        return False
+    lay = _layout.clean(layout)
+    top = max((int(k) for k in graph if str(k).isdigit()), default=0)
+    new = str(top + 1)
+    if builder == _layout.FLUX3_BUILDER:
+        # Flux 3 Klein (LB2b, probe LB2a variant A): the scene text and the box table straight into the text encoder; the
+        # writer stays off (Layout to Image has no Enhance row), no tags, no colours, no output format
+        graph[new] = {"class_type": builder, "_meta": {"title": "Layout prompt (KJNodes FLUX.3)"},
+                      "inputs": {"width": w, "height": h, "prompt": enc["inputs"]["text"],
+                                 "elements_data": _layout.flux3_elements(lay), "bg_brightness": 25,
+                                 "import_mode": "when empty"}}
+        enc["inputs"]["text"] = [new, 0]
+        return True
+    graph[new] = {"class_type": builder, "_meta": {"title": "Layout prompt (KJNodes)"},
+                  "inputs": {"width": w, "height": h, "prompt": enc["inputs"]["text"], "meta": lay["meta"],
+                             "canvas": _layout.BUILDER_CANVAS, "elements_data": _layout.elements_data(lay), "style_palette_data": "[]",
+                             "bg_brightness": 25, "import_mode": "when empty",
+                             "output_format": "compact" if compact else "pretty"}}
+    enc["inputs"]["text"] = [new, 0]
+    return True
+
+
+def ratio_text(width: int, height: int) -> str:
+    """The picture's aspect ratio as "W:H" in its smallest whole numbers (1024 x 768 -> "4:3"); "1:1" for a missing size.
+    Ideogram's writer copies it into the JSON (aspect_ratio) and places its boxes for it (user 1.12., C1b)."""
+    import math
+    try:
+        w, h = int(width), int(height)
+    except (TypeError, ValueError):
+        return "1:1"
+    if w <= 0 or h <= 0:
+        return "1:1"
+    d = math.gcd(w, h)
+    return f"{w // d}:{h // d}"
 
 
 def has_upscale_slot(graph: dict) -> bool:
@@ -430,7 +531,9 @@ def drop_ref_slot(graph: dict, from_slot: int = 1) -> None:
                 inp[k] = v
 
 
-TEXT_ENCODERS = ("TextEncode", "CLIPTextEncode", "AUSBOSS_NODES_Text")   # plain text holders: not a text model
+TEXT_ENCODERS = ("TextEncode", "CLIPTextEncode", "AUSBOSS_NODES_Text",
+                 "Ideogram4PromptBuilderKJ",   # plain text holders: not a text model (Ideogram 4: the JSON builder, LB3)
+                 "MiniMaxH3ImageConditioning")   # MiniMax Expand takes the prompt there directly (no writer, user 4.12.)
 
 
 def _tags(node: dict) -> list[str]:
@@ -526,6 +629,21 @@ def writer_key(graph: dict, hashes: dict | None = None) -> str:
             inp["image"] = hashes.get(inp["image"], inp["image"])
         part[nid] = [n.get("class_type"), inp]
     return hashlib.sha256(json.dumps([end, part], sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def run_key(graph: dict, hashes: dict | None = None) -> str:
+    """The key of a whole run (G30, user 4.12.): a hash of the graph as ComfyUI gets it, every uploaded picture by its
+    content (`hashes`: uploaded name -> sha256) instead of its name, which changes each run. Two runs with the same key
+    give the same picture."""
+    import hashlib
+    hashes = hashes or {}
+    part = {}
+    for nid, n in graph.items():
+        if not isinstance(n, dict):
+            continue
+        inp = {k: (hashes.get(v, v) if isinstance(v, str) else v) for k, v in dict(n.get("inputs", {})).items()}
+        part[str(nid)] = [n.get("class_type"), inp]
+    return hashlib.sha256(json.dumps(part, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
 def use_written(graph: dict, text: str) -> dict:
@@ -704,6 +822,189 @@ def add_loras(graph: dict, loras: list) -> dict:
     return g
 
 
+# ---------- SDXL: any SDXL checkpoint, Text to image (SX1, user 30.11.; docs/plan/sdxl-varianten.md) ----------
+# workflows/sdxl-t2i.json: CheckpointLoaderSimple (pc:checkpoint) -> CLIPSetLastLayer (clip skip) and ModelSamplingDiscrete
+# (v-prediction) -> CLIPTextEncode pc:prompt / pc:negative -> EmptyLatentImage pc:latent -> KSampler pc:sampler -> VAEDecode
+# -> pc:output; core nodes only. The nodes fill_sdxl changes carry `pc_sdxl` in their _meta (checkpoint, clip_skip, prediction).
+SDXL_SIZES = ((1024, 1024), (1152, 896), (896, 1152), (1216, 832), (832, 1216), (1344, 768), (768, 1344), (1536, 640),
+              (640, 1536))      # the sizes SDXL was trained on (note of the official ComfyUI example)
+SDXL_PREDICTIONS = ("auto", "v-prediction")     # auto: ComfyUI reads the file's marks (v_pred, ztsnr); v-prediction: forced
+CLIP_SKIP_MIN, CLIP_SKIP_OFF = -24, -1           # CLIPSetLastLayer's range; -1 = off (fill_sdxl drops the node)
+
+
+def _sdxl_node(graph: dict, role: str) -> str | None:
+    """Id of the node whose _meta says `pc_sdxl: role` (None when the graph has none)."""
+    return next((nid for nid, n in graph.items() if isinstance(n, dict) and n.get("_meta", {}).get("pc_sdxl") == role), None)
+
+
+def is_sdxl(graph: dict) -> bool:
+    """True for a graph built like workflows/sdxl-t2i.json (its checkpoint loader is marked `pc_sdxl: checkpoint`)."""
+    return _sdxl_node(graph, "checkpoint") is not None
+
+
+def clip_skip_value(value) -> int:
+    """A clip skip as CLIPSetLastLayer takes it: a whole number from -24 to -1; anything else (or a positive "2" as other
+    programs write it) becomes the matching negative value, a broken one -1 (off)."""
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return CLIP_SKIP_OFF
+    if v > 0:
+        v = -v                   # "Clip skip 2" elsewhere = -2 here
+    return max(CLIP_SKIP_MIN, min(CLIP_SKIP_OFF, v)) if v else CLIP_SKIP_OFF
+
+
+def _relink(graph: dict, old: list, new: list, skip: set = frozenset()) -> None:
+    """Every input that reads output `old` ([id, slot]) reads `new` instead (nodes in `skip` keep theirs)."""
+    for nid, n in graph.items():
+        if nid in skip or not isinstance(n, dict):
+            continue
+        for k, v in n.get("inputs", {}).items():
+            if isinstance(v, list) and len(v) == 2 and str(v[0]) == str(old[0]) and v[1] == old[1]:
+                n["inputs"][k] = list(new)
+
+
+def fill_sdxl(graph: dict, clip_skip=CLIP_SKIP_OFF, prediction: str = "auto", loras=(), zsnr: bool = False,
+              rescale: float = 0.0) -> dict:
+    """The SDXL graph with the settings of one checkpoint (a copy; the checkpoint name itself goes in through pc:checkpoint):
+    `clip_skip` into CLIPSetLastLayer (-1 = off drops the node: SDXL's own penultimate layer), `prediction` "auto" drops ModelSamplingDiscrete (ComfyUI decides from the file) and
+    "v-prediction" keeps it (v_prediction, `zsnr`), `loras` [(file, strength), ...] become a LoraLoader chain (model and
+    CLIP, as SDXL LoRAs want) right behind the checkpoint, `rescale` > 0 puts a RescaleCFG node (core) right before the
+    sampler (the v-prediction preset, SX8). A graph that is no SDXL graph comes back unchanged."""
+    g = json.loads(json.dumps(graph))
+    ckpt = _sdxl_node(g, "checkpoint")
+    if ckpt is None:
+        return g
+    skip = _sdxl_node(g, "clip_skip")
+    if skip is not None:
+        value = clip_skip_value(clip_skip)
+        if value == CLIP_SKIP_OFF:
+            # off: out of the graph. CLIPSetLastLayer -1 is no "off" on SDXL: it moves both text encoders to their last
+            # layer, while SDXL reads the one before it (ComfyUI's default without the node). Anime checkpoints gave
+            # colour blobs with -1 (sdxl-fix, 3.12.; docs/plan/sdxl-varianten.md)
+            _relink(g, [skip, 0], g[skip]["inputs"]["clip"])
+            del g[skip]
+        else:
+            g[skip]["inputs"]["stop_at_clip_layer"] = value
+    pred = _sdxl_node(g, "prediction")
+    if pred is not None:
+        if prediction in ("v-prediction", "v_prediction"):
+            g[pred]["inputs"].update(sampling="v_prediction", zsnr=bool(zsnr))
+        else:                    # auto (and anything unknown): out of the graph, its readers take the model it was given
+            _relink(g, [pred, 0], g[pred]["inputs"]["model"])
+            del g[pred]
+    rows = [(str(n), float(st)) for n, st in (loras or ()) if n]
+    if rows:
+        # the text encoder: the checkpoint's own, or a separate loader (Custom model, an SD 1.5 model file; pc_custom: clip)
+        sep = next((nid for nid, n in g.items() if isinstance(n, dict) and n.get("_meta", {}).get("pc_custom") == "clip"), None)
+        clip_src = [sep, 0] if sep is not None else [ckpt, 1]
+        model, clip, made = [ckpt, 0], list(clip_src), set()
+        for i, (name, st) in enumerate(rows):
+            nid = f"pcsdxl_lora_{i}"
+            while nid in g:
+                nid += "_"
+            g[nid] = {"class_type": "LoraLoader", "inputs": {"lora_name": name, "strength_model": round(st, 3),
+                                                              "strength_clip": round(st, 3), "model": model, "clip": clip},
+                      "_meta": {"title": f"Extra LoRA {name}"}}
+            made.add(nid)
+            model, clip = [nid, 0], [nid, 1]
+        _relink(g, [ckpt, 0], model, made)
+        _relink(g, clip_src, clip, made)
+    ks = main_sampler(g)
+    if rescale and float(rescale) > 0 and ks is not None:
+        nid = "pcsdxl_rescale"
+        while nid in g:
+            nid += "_"
+        g[nid] = {"class_type": "RescaleCFG", "inputs": {"model": g[ks]["inputs"]["model"], "multiplier": round(float(rescale), 3)},
+                  "_meta": {"title": "RescaleCFG"}}
+        g[ks]["inputs"]["model"] = [nid, 0]
+    return g
+
+
+# Hires fix (SD 1.5 / SDXL Text to image, user 9.12.): the picture is drawn at the trained size, made larger by the factor and
+# drawn a second time at a low denoise. Two ways, compared in tests/live_hires_probe.py before one is chosen: "pixel" (VAE
+# decode, Lanczos, VAE encode) and "latent" (LatentUpscaleBy). Core nodes only.
+HIRES_FACTORS = (1.5, 2.0)
+HIRES_METHODS = ("pixel", "latent", "model")
+HIRES_DENOISE = 0.5          # user 9.12. (with 4x-UltraSharp)
+# "model": an upscale model instead of Lanczos (user 9.12.: "upscale weg mit 4x ultra sharp ... testen"), then Lanczos down to
+# the factor; the model enlarges by HIRES_MODEL_SCALE
+HIRES_MODEL, HIRES_MODEL_SCALE = "4x-UltraSharpV2.safetensors", 4
+
+
+def add_hires(graph: dict, factor: float, denoise: float = HIRES_DENOISE, method: str = "pixel",
+              upscale_model: str = HIRES_MODEL, model_scale: float = HIRES_MODEL_SCALE) -> bool:
+    """A second sampler behind the main one, on its result made `factor` times larger (in place, after apply_template, so
+    it copies the filled seed, steps, CFG, sampler and scheduler). The decoder that read the first result reads the second.
+    False when the graph has no main KSampler or no decoder behind it (nothing changed)."""
+    ks = main_sampler(graph)
+    if ks is None or graph[ks].get("class_type") != "KSampler" or float(factor) <= 1.0:
+        return False
+    dec = next((nid for nid, n in graph.items() if isinstance(n, dict) and n.get("class_type") == "VAEDecode"
+                and n.get("inputs", {}).get("samples") == [ks, 0]), None)
+    if dec is None:
+        return False
+    vae = list(graph[dec]["inputs"]["vae"])
+
+    def new_id(base: str) -> str:
+        nid = base
+        while nid in graph:
+            nid += "_"
+        return nid
+
+    scale = round(float(factor), 3)
+    if method == "latent":
+        up = new_id("pchires_upscale")
+        graph[up] = {"class_type": "LatentUpscaleBy", "inputs": {"upscale_method": "nearest-exact", "scale_by": scale,
+                                                                  "samples": [ks, 0]},
+                     "_meta": {"title": "Hires fix: latent larger"}}
+        start = [up, 0]
+    else:
+        first, up, enc = new_id("pchires_decode"), new_id("pchires_upscale"), new_id("pchires_encode")
+        graph[first] = {"class_type": "VAEDecode", "inputs": {"samples": [ks, 0], "vae": vae},
+                        "_meta": {"title": "Hires fix: first picture"}}
+        image, by = [first, 0], scale
+        if method == "model":        # the upscale model makes it model_scale times larger, Lanczos brings it to the factor
+            loader, big = new_id("pchires_model"), new_id("pchires_model_up")
+            graph[loader] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": upscale_model},
+                             "_meta": {"title": "Hires fix: upscale model"}}
+            graph[big] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": [loader, 0], "image": image},
+                          "_meta": {"title": "Hires fix: upscale model larger"}}
+            image, by = [big, 0], round(float(factor) / float(model_scale), 4)
+        graph[up] = {"class_type": "ImageScaleBy", "inputs": {"upscale_method": "lanczos", "scale_by": by, "image": image},
+                     "_meta": {"title": "Hires fix: larger"}}
+        graph[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [up, 0], "vae": vae},
+                      "_meta": {"title": "Hires fix: back to latent"}}
+        start = [enc, 0]
+    second = new_id("pchires_sampler")
+    inputs = dict(graph[ks]["inputs"])
+    inputs.update(latent_image=start, denoise=round(max(0.05, min(1.0, float(denoise))), 3))
+    graph[second] = {"class_type": "KSampler", "inputs": inputs, "_meta": {"title": "Hires fix: second pass"}}
+    graph[dec]["inputs"]["samples"] = [second, 0]
+    return True
+
+
+def size_list(graph: dict) -> list[tuple[int, int]]:
+    """The sizes a workflow draws at (`pc_sizes` in a node's _meta, e.g. SDXL's list); [] = any size."""
+    for n in graph.values():
+        raw = n.get("_meta", {}).get("pc_sizes") if isinstance(n, dict) else None
+        if isinstance(raw, list):
+            out = [(int(w), int(h)) for w, h in (x for x in raw if isinstance(x, (list, tuple)) and len(x) == 2)]
+            if out:
+                return out
+    return []
+
+
+def snap_size(width: int, height: int, sizes) -> tuple[int, int]:
+    """The size of `sizes` whose shape is nearest to width × height (the aspect ratio, compared as a logarithm, so 2:1 and
+    1:2 are equally far from 1:1); `sizes` empty: the size itself."""
+    sizes = list(sizes)
+    if not sizes or width <= 0 or height <= 0:
+        return int(width), int(height)
+    want = math.log(width / height)
+    return min(sizes, key=lambda s: (abs(math.log(s[0] / s[1]) - want), -s[0] * s[1]))
+
+
 def writer_model(graph: dict) -> str:
     """Which text model writes the prompt: `pc_llm_tip` of the writer node, else the file name of the text model it reads
     (the clip loader it is wired to, or a model name set on the node itself). "" = no text model in the workflow."""
@@ -763,6 +1064,35 @@ def sampler_values(graph: dict) -> dict:
     return out
 
 
+def cfg_fixed(graph: dict) -> bool:
+    """True when the main sampler's _meta carries `pc_cfg_fixed`: the model runs only at its own CFG (Z-Image Turbo: CFG 1, no
+    negative; user 3.12.: the CFG field "grau"). The window greys the CFG field out and sends no CFG of its own."""
+    nid = main_sampler(graph)
+    if nid is None:     # a SamplerCustomAdvanced graph: the mark sits on its guider (Ideogram 4.6, user 9.12.)
+        nid = _custom_nodes(graph).get("guider")
+    return bool(nid is not None and graph[nid].get("_meta", {}).get("pc_cfg_fixed"))
+
+
+def real_negative(graph: dict) -> bool:
+    """The empty negative of a CFG-1 graph (ConditioningZeroOut at the main sampler's negative) becomes a text encode titled
+    pc:negative with the positive's text encoder, so a negative prompt goes in (Z-Image Base, user 9.12.). In place; False
+    when the graph has no such node."""
+    ks = main_sampler(graph)
+    if ks is None:
+        return False
+    link = graph[ks].get("inputs", {}).get("negative")
+    if not (isinstance(link, list) and graph.get(str(link[0]), {}).get("class_type") == "ConditioningZeroOut"):
+        return False
+    pos = graph[ks]["inputs"].get("positive")
+    enc = graph.get(str(pos[0])) if isinstance(pos, list) else None
+    clip = enc.get("inputs", {}).get("clip") if isinstance(enc, dict) else None
+    if clip is None:
+        return False
+    graph[str(link[0])] = {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": list(clip)},
+                           "_meta": {"title": "pc:negative Negative prompt"}}
+    return True
+
+
 SAMPLERS_CUSTOM = ("SamplerCustomAdvanced", "SamplerCustom")
 
 
@@ -776,10 +1106,17 @@ def _decode_vae(graph: dict, sampler_id: str):
     return None
 
 
-def start_from_image(graph: dict, image_name: str, denoise: float, batch: int = 1) -> bool:
+# Image to image with a shift of its own (G32 rest, user 4.12.: "Convert Qwen"): ComfyUI runs Qwen Image with shift 1.15, so
+# Denoise 0.9 left 90 % noise and the photo hardly changed (Z-Image, shift 3: 96 %, "passt"). Only below Denoise 1.0; ComfyUI's
+# own Qwen Image templates use about 3.1. Keyed by the Text to image workflow's file name.
+I2I_SHIFT = {"qwen-image-21-t2i.json": 3.0}
+
+
+def start_from_image(graph: dict, image_name: str, denoise: float, batch: int = 1, shift: float | None = None) -> bool:
     """Image to image (user 26.11., docs/plan/image-to-image.md): the main sampler starts from ``image_name`` (uploaded at
     the size the model draws), encoded with the VAE that decodes its result, instead of the empty latent; it runs at
-    ``denoise``. A KSampler gets the value directly; a SamplerCustom(Advanced) (Flux 2 Klein, a fixed sigma schedule)
+    ``denoise``. A KSampler becomes a KSamplerAdvanced with a start step (G32: no jump at 0.9 on short samplers);
+    a SamplerCustom(Advanced) (Flux 2 Klein, a fixed sigma schedule)
     keeps its schedule and runs only its last part (SplitSigmasDenoise). In place; False (graph unchanged) when the
     workflow has no such sampler or no VAEDecode after it."""
     denoise = max(0.0, min(1.0, float(denoise)))
@@ -811,18 +1148,72 @@ def start_from_image(graph: dict, image_name: str, denoise: float, batch: int = 
         graph[split] = {"class_type": "SplitSigmasDenoise", "inputs": {"sigmas": inp["sigmas"], "denoise": denoise},
                         "_meta": {"title": "Denoise (image to image)"}}
         inp["sigmas"] = [split, 1]          # low_sigmas: the last part of the schedule
+    elif node["class_type"] == "KSampler":
+        if shift:          # the model's own shift replaced for this run (I2I_SHIFT)
+            ms = f"{sid}_pci2i_shift"
+            graph[ms] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": inp["model"], "shift": float(shift)},
+                         "_meta": {"title": "Shift (image to image)"}}
+            inp["model"] = [ms, 0]
+        graph[sid] = ksampler_advanced_start(node, denoise)
     else:
         inp["denoise"] = denoise
     return True
 
 
+def inpaint_from_image(graph: dict, image_name: str, mask_name: str, denoise: float) -> bool:
+    """Fill Selection with an empty field (Flux 3, 7.12.): a Text to image graph as an inpaint, the way InvokeAI does it: it
+    starts from the picture (start_from_image), noise only where the grey mask is (SetLatentNoiseMask), the model through
+    DifferentialDiffusion. In place; False (graph unchanged) when the workflow has no KSampler to do it with."""
+    sid = main_sampler(graph)
+    if sid is None or graph[sid].get("class_type") != "KSampler" or not start_from_image(graph, image_name, denoise):
+        return False
+    inp = graph[sid]["inputs"]
+    load, msk, lat, dd = (f"{sid}_pcblend_{k}" for k in ("load", "mask", "latent", "model"))
+    graph[load] = {"class_type": "LoadImage", "inputs": {"image": mask_name}, "_meta": {"title": "Selection"}}
+    graph[msk] = {"class_type": "ImageToMask", "inputs": {"image": [load, 0], "channel": "red"}, "_meta": {"title": "Selection as a mask"}}
+    graph[lat] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": inp["latent_image"], "mask": [msk, 0]},
+                  "_meta": {"title": "Only the selection"}}
+    graph[dd] = {"class_type": "DifferentialDiffusion", "inputs": {"model": inp["model"], "strength": 1.0},
+                 "_meta": {"title": "Soft edge (Differential Diffusion)"}}
+    inp["latent_image"], inp["model"] = [lat, 0], [dd, 0]
+    return True
+
+
+def advanced_start_steps(steps: int, denoise: float) -> tuple[int, int]:
+    """(total, start_at_step) for ``steps`` steps run at ``denoise`` (G32, user 4.12.: "B"). ComfyUI's KSampler runs
+    int(steps / denoise) and keeps the last ``steps``: at 8 steps 0.9 gives int(8.9) = 8, a full run (a new picture).
+    Rounded instead, and always one step more than it runs, so every value below 1.0 starts from the picture."""
+    steps = max(1, int(steps))
+    d = max(0.01, min(1.0, float(denoise)))
+    total = max(steps + 1, round(steps / d))
+    return total, total - steps
+
+
+def ksampler_advanced_start(node: dict, denoise: float) -> dict:
+    """The KSampler ``node`` as a KSamplerAdvanced that runs its steps from the step ``denoise`` gives (title and links kept)."""
+    inp = node["inputs"]
+    total, start = advanced_start_steps(inp.get("steps", 20), denoise)
+    new = {k: v for k, v in node.items() if k not in ("class_type", "inputs")}
+    new["class_type"] = "KSamplerAdvanced"
+    new["inputs"] = {"model": inp["model"], "add_noise": "enable", "noise_seed": inp.get("seed", 0), "steps": total,
+                     "cfg": inp.get("cfg", 1.0), "sampler_name": inp.get("sampler_name", "euler"),
+                     "scheduler": inp.get("scheduler", "simple"), "positive": inp["positive"], "negative": inp["negative"],
+                     "latent_image": inp["latent_image"], "start_at_step": start, "end_at_step": 10000,
+                     "return_with_leftover_noise": "disable"}
+    return new
+
+
 FLUX2_SCHEDULER = "Flux2Scheduler"      # what a Flux 2 Klein workflow runs when no other scheduler is picked
+# Ideogram 4 (LB3, user 30.11.: "Auswahl Quality/Default/Turbo"): the presets of the Comfy template, (steps, mu, std); they stand
+# in the Scheduler field of the Advanced settings, a preset sets the steps too (a typed Steps value wins)
+IDEOGRAM_PRESETS = {"Quality": (48, 0.0, 1.5), "Default": (20, 0.0, 1.75), "Turbo": (12, 0.5, 1.75)}
+IDEOGRAM_SCHEDULER = "Ideogram4Scheduler"
 
 
 def _custom_nodes(graph: dict) -> dict:
     """The parts of a SamplerCustomAdvanced workflow (Flux 2 Klein): {select, guider, sched} node ids (missing ones are absent)."""
     out = {}
-    for key, cls in (("select", ("KSamplerSelect",)), ("guider", ("CFGGuider",)), ("sched", ("Flux2Scheduler", "BasicScheduler"))):
+    for key, cls in (("select", ("KSamplerSelect",)), ("guider", ("CFGGuider", "DualModelGuider")), ("sched", ("Flux2Scheduler", "BasicScheduler", IDEOGRAM_SCHEDULER))):
         ids = [nid for nid, n in graph.items() if isinstance(n, dict) and n.get("class_type") in cls]
         if ids:
             out[key] = ids[-1]
@@ -842,7 +1233,8 @@ def _custom_values(graph: dict) -> dict:
         n = graph[parts["sched"]]
         if isinstance(plain(parts["sched"], "steps"), (int, float)):
             out["steps"] = plain(parts["sched"], "steps")
-        out["scheduler"] = FLUX2_SCHEDULER if n["class_type"] == "Flux2Scheduler" else plain(parts["sched"], "scheduler")
+        out["scheduler"] = (FLUX2_SCHEDULER if n["class_type"] == "Flux2Scheduler" else ideogram_preset(n.get("inputs", {}))
+                            if n["class_type"] == IDEOGRAM_SCHEDULER else plain(parts["sched"], "scheduler"))
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -856,13 +1248,30 @@ def _set_custom(g: dict, steps, cfg, sampler, scheduler) -> None:
         node = g[parts["sched"]]
         if steps is not None and not isinstance(node["inputs"].get("steps"), list):
             node["inputs"]["steps"] = int(steps)
-        if scheduler and scheduler != FLUX2_SCHEDULER:
+        if node["class_type"] == IDEOGRAM_SCHEDULER:
+            if scheduler in IDEOGRAM_PRESETS and ideogram_preset(node["inputs"]) is not None:    # not Ideogram 4.6
+                n_steps, mu, std = IDEOGRAM_PRESETS[scheduler]
+                node["inputs"].update(mu=mu, std=std)
+                if steps is None and not isinstance(node["inputs"].get("steps"), list):
+                    node["inputs"]["steps"] = n_steps
+        elif scheduler and scheduler != FLUX2_SCHEDULER:
             if node["class_type"] == "Flux2Scheduler" and "guider" in parts:     # another scheduler: a plain one in its place
                 model = g[parts["guider"]]["inputs"].get("model")
                 g[parts["sched"]] = {"class_type": "BasicScheduler", "_meta": node.get("_meta", {}),
                                      "inputs": {"model": model, "scheduler": scheduler, "steps": node["inputs"].get("steps", 4), "denoise": 1.0}}
             elif node["class_type"] == "BasicScheduler":
                 node["inputs"]["scheduler"] = scheduler
+
+
+def ideogram_preset(inputs: dict) -> str | None:
+    """The name of the Ideogram 4 preset an Ideogram4Scheduler's mu and std belong to ("Default" when none fits). None for
+    Ideogram 4.6 (its scheduler has the input alpha): its own values of the template, no presets (the field is grey)."""
+    if "alpha" in inputs:
+        return None
+    for name, (_steps, mu, std) in IDEOGRAM_PRESETS.items():
+        if abs(float(inputs.get("mu", 0)) - mu) < 1e-6 and abs(float(inputs.get("std", 0)) - std) < 1e-6:
+            return name
+    return "Default"
 
 
 def _sampler_select(graph: dict) -> str | None:

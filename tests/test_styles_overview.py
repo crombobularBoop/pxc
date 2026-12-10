@@ -32,7 +32,7 @@ def main():
     got = so.tested([{"id": "R", "mode": "edit", "styles": [{"name": "Pixel art", "als": "Pixels"}]},
                      {"id": "V", "mode": "edit", "styles": ["*"]}], {"edit": ["Pixel art", "Linocut print"]})
     assert got == {("edit", "Pixel art"): ["R (als Pixels)", "V"], ("edit", "Linocut print"): ["V"]}, got
-    assert "| Edit canvas | 34 |" in want and "**Offen in Edit canvas" in want
+    assert "| Edit image | 34 | 34 | 0 |" in want and "**Offen in Edit image" not in want  # Etching T4E 5.12.
     print("ok")
 
 

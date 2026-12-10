@@ -80,6 +80,43 @@ def main():
     app._set_inventory(inv())
     assert app.v_steps.get() == 25 and str(app.cb_turbo["state"]) == "normal"
 
+    # issue pxc #9 (4.12.): the startup values were taken before ComfyUI's list came (window start); the list brings
+    # only the Turbo file: Steps 8 and the LoRA off count as startup values, no blue dot; a value typed later gets its dot
+    def changed():
+        now = app._adv_values()
+        return sorted(k for k, v in now.items() if v != app._adv_base.get(k))
+    app.inv = None
+    pick(app, "qwen", "inpaint")
+    app.v_turbo.set(True)              # saved settings with the Turbo LoRA on
+    app._on_turbo()
+    app._adv_baseline(False)
+    assert app.v_turbo.get() is True and changed() == [], changed()
+    app._set_inventory(inv(swap=[QWEN_T]))
+    assert app.v_steps.get() == 8 and app.v_turbo.get() is False and changed() == [], changed()
+    app.v_seed.set(7)
+    assert changed() == ["seed"], changed()
+    app._set_inventory(inv(swap=[QWEN_T]))     # Refresh with the same files: nothing is taken over
+    assert changed() == ["seed"], changed()
+    app._set_inventory(inv())          # our file back (Model Links): its own values, again no dot for them
+    assert app.v_steps.get() == 25 and changed() == ["seed"], changed()
+
+    # Z-Image Turbo <-> Base in Model Links (user 9.12.): the link changes the same inventory, the variant before it is
+    # read first; Steps 30 and CFG 4 of Base are startup values, no blue dot (it showed one for Steps and CFG)
+    ZB, ZT = "z_image_int8_convrot.safetensors", "z_image_turbo_int8_convrot.safetensors"
+    app._set_inventory(inv(extra=[ZB]))
+    pick(app, "zimage", "txt2img")
+    app._adv_baseline(False)
+    app._link_models(ZT, ZB)
+    assert app._variant().file == ZB and (app.v_steps.get(), float(app.v_cfg.get())) == (30, 4.0) and changed() == [], changed()
+    zm = models.BY_KEY["zimage"]
+    # the model list says which weights run, like the chip (user 9.12., window test); other models keep their label
+    assert app._model_label() == "Z-Image Base" and app._menu_model_label(zm, zm.label) == "Z-Image Base"
+    fm = models.BY_KEY["flux3"]
+    assert app._menu_model_label(fm, fm.label) == fm.label
+    app._link_models(ZT, "")
+    assert app._variant() is None and app.v_steps.get() == 8 and changed() == [], changed()
+    assert app._menu_model_label(zm, zm.label) == "Z-Image Turbo"
+
     # Fibo Dev: 30 steps, CFG 5 in the fields; a typed CFG goes along as an override
     app.inv = inv(swap=["fibo2_dev_int8_convrot.safetensors"])
     pick(app, "fibo", "edit")

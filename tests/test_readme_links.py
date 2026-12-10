@@ -86,9 +86,9 @@ assert text.index("<!-- examples:start -->") < text.index("## Before you start")
 assert ex.index("<table>") < ex.index('<a href="EXAMPLES.md"><img src="readme-images/all-examples.svg"'), \
     "the button goes below the two main pictures (user 18.11.)"
 assert "Photos: Magnific" not in ex, "no photo credit in the README: the credited photos are only on EXAMPLES.md (user 18.11.)"
-assert "## Features" in text and "**Seven SOTA models:**" in text and "**Seven generation modes:**" in text, "Features list"   # Refine and Upscale apart again (22.11.)
+assert "## Features" in text and "**Ten SOTA models:**" in text and "**Seven generation modes:**" in text, "Features list"   # Refine and Upscale apart again (22.11.)
 feat = text[text.index("## Features"):text.index("## Before you start")]
-assert feat.index("**Seven SOTA models:**") < feat.index("**Seven generation modes:**"), "the models come first (user 18.11.)"
+assert feat.index("**Ten SOTA models:**") < feat.index("**Seven generation modes:**"), "the models come first (user 18.11.)"
 assert feat.index("**Seven generation modes:**") < feat.index("Style prompt examples"), \
     "the style prompt examples stand at the end of Features (user 18.11.)"
 page = (ROOT / "EXAMPLES.md").read_text(encoding="utf-8")
@@ -98,7 +98,7 @@ missing = [x for x in set(pics) if not (ROOT / x).exists()]
 assert not missing, f"EXAMPLES.md pictures missing: {missing}"
 assert "[← Back to the README](README.md)" in page and "Photos: Magnific, Freepik, Pexels" in page
 assert not page.lstrip().startswith("<details>") and "<summary><h2>" not in page, "no outer fold on the examples page"
-order = ["Text to Image", "Edit canvas", "Edit canvas › Style prompts (built in)", "Fill Selection", "Remove Selection",
+order = ["Text to Image", "Edit image", "Layout to Image", "Edit image › Prompt Templates (built in)", "Fill Selection", "Remove Selection",
          "Multi image edit", "Sketch to image", "Scribble on photo", "Scribble with reference", "Expand Image"]   # user 18.11.
 found = [h for h in re.findall(r"<b>([^<]+)</b>", page) if h in order]
 assert found == [h for h in order if h in found] and len(found) >= 8, f"order of the examples: {found}"
@@ -111,7 +111,7 @@ assert 'src="readme-images/logo.png"' in text and (ROOT / "readme-images/logo.pn
 for name in ("text-to-image", "expand", "fill", "remove", "edit", "refine", "upscale"):     # two functions again (22.11.)
     assert f'<img src="readme-images/icons/{name}.png"' in text and (ROOT / f"readme-images/icons/{name}.png").exists(), f"icon {name}"
     assert not (ROOT / f"readme-images/icons/{name}-dark.png").exists(), f"old dark icon left: {name}"
-assert '<img src="readme-images/icons/pick.png"' in text and (ROOT / "readme-images/icons/pick.png").exists(), "Pick object icon (29.11.)"
+assert '<img src="readme-images/icons/cut.png"' in text and 'icons/pick.png' not in text, "one Cut out button since 30.11. (the Pick object icon of 29.11. went)"
 # the button icons of More features and the gear steps (user 29.11.: "1,2,3"), each made by tools/make_readme_icons.py
 sys.path.insert(0, str(ROOT / "tools"))
 import make_readme_icons  # noqa: E402

@@ -93,7 +93,7 @@ def main():
     pick(app, "flux3", "inpaint")
     app._refs_update()
     app.root.update()
-    assert tab_shown(app, "bbox") and tab_shown(app, "fill")
+    assert not tab_shown(app, "bbox") and not tab_shown(app, "fill")      # no list under Fill since FR4 (user 7.12.)
 
     # Advanced settings (user 20.11.): A the head row names model and function, C a blue dot beside a changed value and
     # "Reset" in the head row (also closed); Reset keeps the prompt and the switches under the prompt
@@ -121,7 +121,7 @@ def main():
     page_gap = ld.winfo_rootx() - (sv.winfo_rootx() + sv.winfo_width())
     assert page_gap == head_gap, (page_gap, head_gap)
     assert str(sv.cget("style")) == str(ld.cget("style")) == "Page.TButton"     # a little lower than TButton (user 28.11.)
-    assert sv.winfo_rooty() == ld.winfo_rooty() and sv.winfo_height() == ld.winfo_height() and sv.winfo_rooty() > app.f_xl.winfo_rooty(), (sv.winfo_rooty(), ld.winfo_rooty(), app.f_xl.winfo_rooty(), sv.winfo_ismapped(), app.f_xl.winfo_ismapped())
+    assert sv.winfo_rooty() == ld.winfo_rooty() and sv.winfo_height() == ld.winfo_height() and sv.winfo_rooty() > app.f_adv_head.winfo_rooty(), (sv.winfo_rooty(), ld.winfo_rooty(), app.f_adv_head.winfo_rooty(), sv.winfo_ismapped())
     # Save keeps the window as it is (a real round trip through the standard settings, prompt and Ctrl+Z history included)
     app.v_feather.set(7.0)
     app.t_prompt.delete("1.0", "end")

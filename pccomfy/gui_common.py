@@ -24,7 +24,7 @@ from .workflows import _tags as workflows_tags
 from .workflows import FLUX2_SCHEDULER, GenParams, has_upscale_slot, list_templates, load_template, bypass_lora, lora_strength, lora_switches, lora_tip, resolve, sampler_values, stage_info, stage_switches, writer_model, writer_name
 
 FILL_CONTEXT = 0.2   # Context (margin) that Fill Selection starts with
-NATIVE_MAX_MP = 4.0  # the most the "up to" box takes (user 4.11.: the highest value is 4 MP, so there is nothing to warn about)
+NATIVE_MAX_MP = 8.0  # the most the "up to" box takes (user 8.12.: 8 MP, above 4 MP the tooltip warns, NATIVE_TIP_EXPERIMENTAL; was 4 MP since 4.11.)
 NATIVE_MP_EDIT = 2.0   # the limit "Original size" starts with in the editing functions (user 4.11.; it only caps, it never enlarges)
 NATIVE_MP_EXPAND = 1.0  # Expand starts lower until the 1 MP / 2 MP comparison is done (user 4.11.)
 
@@ -36,7 +36,8 @@ REF_NATIVE_DEFAULT = False                  # "Send reference images in original
 NO_NATIVE_MODELS = ("flux3",)               # no "Original size" row, never sent (user 13.11., choice 1a: 3 and 4 MP not better,
                                             # only slower; its base 1536² = 2.36 MP is above the 2 MP start value anyway).
                                             # Text to image ("Canvas size") and Expand (fixed 2 MP) are not touched.
-NATIVE_KEEP_MODES = ("txt2img", "outpaint")
+T2I_MODES = ("txt2img", "layout", "bbox_prompt")      # the window functions that make a new picture from text (Layout to Image: LB1)
+NATIVE_KEEP_MODES = T2I_MODES + ("outpaint", "inpaint")   # Flux 3 Fill gets the row again, to test it (user 8.12., starts off)
 
 
 def native_default(mode: str) -> bool:
@@ -44,9 +45,24 @@ def native_default(mode: str) -> bool:
     return mode not in NATIVE_OFF_MODES
 
 
+# "Original size, up to": a lower top for a model that stops ComfyUI earlier, by the GPU's memory (user 8.12. late, choice C:
+# Qwen Fill with 4 MP ended ComfyUI on 16 GB). model -> (GiB from which the higher top applies, top below, top from there on);
+# Text to image keeps NATIVE_MAX_MP (part K decides it). Unknown memory takes the lower top.
+NATIVE_MAX_BY_VRAM = {"qwen": (20.0, 4.0, 6.0)}
+
+
+def native_max_mp(model: str, mode: str, vram_gb: "float | None") -> float:
+    """The most the "up to" box takes for this model and function on this GPU."""
+    rule = NATIVE_MAX_BY_VRAM.get(model)
+    if rule is None or mode in T2I_MODES:
+        return NATIVE_MAX_MP
+    gib, low, high = rule
+    return high if vram_gb is not None and vram_gb >= gib else low
+
+
 def native_mp_default(mode: str) -> float:
     """The limit of "Original size" / "Use canvas size" a function starts with."""
-    return NATIVE_MP if mode == "txt2img" else NATIVE_MP_EXPAND if mode == "outpaint" else NATIVE_MP_EDIT
+    return NATIVE_MP if mode in T2I_MODES else NATIVE_MP_EXPAND if mode == "outpaint" else NATIVE_MP_EDIT
 
 
 EXPAND_MP = 1.0                        # Expand has no "Original size" row any more: a fixed cap of 1 MP (user 13.11.)
@@ -61,8 +77,15 @@ def expand_mp(model_key: str) -> float:
 NATIVE_MP = 4.0      # "Original size": the megapixels it sends at most (user 4.11.; each model gets its own value after the tests)
 # the size rows of the Advanced settings, one build (user 29.11.: for what, Off, On, never enlarged, the cost; "Sinn erhalten")
 NATIVE_LABEL = "Send canvas in original size, up to"     # was "Original size, up to" (user 29.11.: which picture, as the ref. row)
-NATIVE_TIP = ("On: your canvas goes to the model at its own size (at most this many megapixels) instead of about 1 MP. "
-              "Sharper, but slower and needs more VRAM.")      # the short version C (user 29.11.: "viel zu lang")
+NATIVE_LABEL_SEL = "Send selection in original size, up to"   # Fill and Remove Selection send the area around the selection (user 8.12.)
+NATIVE_SEL_MODES = ("inpaint", "remove")
+NATIVE_TIP_WARN = "WARNING: This may need more time and VRAM; values that are too high could crash ComfyUI. "   # first (user 8.12.)
+NATIVE_TIP = (NATIVE_TIP_WARN + "If set to On: your canvas goes to the model at up to this many megapixels, instead of the "
+              "default of about 1 MP, which gives sharper results. A smaller canvas is not enlarged.")   # his wording, 8.12. late
+NATIVE_TIP_SEL = (NATIVE_TIP_WARN + "If set to On: your selection and the context area go to the model at up to this many "
+                  "megapixels, instead of the default of about 1 MP, which gives sharper results. A smaller area is not "
+                  "enlarged.")    # Fill and Remove (his wording, 8.12. late)
+NATIVE_TIP_EXPERIMENTAL = (" More than 4 MP is experimental: it can run out of GPU memory and stop the run.")   # Text to image only since 8.12. late (the switch tips warn first)
 NATIVE_TIP_CANVAS = ("The picture is made in the size of your canvas, at most this many megapixels. A smaller canvas keeps "
                      "its size: it is not scaled up to this value.")      # T1, without the rounding sentence (user 29.11.)
 REF_NATIVE_TIP = ("For the reference images in the slots, not the picture on your canvas. Off: each one goes to the model at "
@@ -70,9 +93,23 @@ REF_NATIVE_TIP = ("For the reference images in the slots, not the picture on you
                   "when it has more than this many megapixels. A smaller image is never enlarged. Larger images take more "
                   "VRAM and time.")      # {side}: the chosen model's Model.ref_side, no other model named (user 29.11.)
 COPY_CANVAS_KEY = "Ctrl+C"     # Copy canvas (user 29.11.): only while no field has the keys, there it copies text
+LORA_FOLD_TIP = "Custom LoRAs: your own LoRAs for this model. A second click closes them."     # user 3.12.: own fold-out
+LORA_FOLD_EMPTY_TIP = "No custom LoRAs yet: add one with Add."     # the head of the fold-out while the model has no LoRA (user 3.12.)
 ADV_TIP = "Advanced settings (A): more settings for this model and function. A second click closes them."     # user 29.11.: "Mittel"
 STEPS_GAP = 8          # above Steps when a row stands over it; 0 when Steps is the first row (MiniMax, Flux 3 Edit; user 29.11.)
 SAVE_IMAGE_KEY = "Ctrl+Shift+S"     # Save image (Ctrl+S belongs to PhotoCraft, user 26.11.): the hamburger menu and Other settings
+# "Save image" in Other settings (user 4.12., docs/plan/ausgabe-speichern.md): ComfyUI's output folder, the automatic save
+SAVE_COMFY_OUTPUT = "Set to ComfyUI output folder"
+SAVE_COMFY_UNKNOWN = "ComfyUI's folder is not known. Start ComfyUI, or pick the folder with Change…"
+SAVE_AUTO_LABEL = "Save every image from these modes automatically:\nText to image, Layout to image"      # G34: broken after the colon (user 7.12.)
+SAVE_AUTO_TIP = ("Every picture of these modes goes into the folder above as soon as it is ready, its name ends in -pxc. "
+                 "The file keeps the settings of the run: drop it on PxC to load the prompt or all settings again.")
+LOAD_IMAGE_TITLE = "Load settings"        # the small window's title, the user's words (window test 7.12., G37)
+LOAD_IMAGE_FROM = "Settings of “{name}”:"     # user 7.12. (G37)
+LOAD_IMAGE_PROMPT = "Load only the prompt"
+LOAD_IMAGE_ALL = "Load all settings"
+LOAD_IMAGE_NONE = "“{name}” has no PxC settings inside. Only pictures PxC saved can be loaded."
+LOAD_IMAGE_TIP = "Loads the prompt or all settings from a picture PxC saved. You can also drop the picture on this window."
 GEN_MP_TIP = ("How large MiniMax H3 Image draws the picture, in megapixels, in the shape of your canvas. "
               "Bigger is slower; the model works from 4 to 20 MP and is best at about 16 MP.")
 DOWNSIZE_TIP = ("Off: the picture opens as a new document in the chosen size. On: it is drawn in the chosen size, "
@@ -85,15 +122,15 @@ NATIVE_TIP_END = " Larger pictures take more VRAM and time; the models are made 
 
 MODE_LABELS = [
     ("txt2img", "Text to Image"),     # English title case in the function list (user 24.11.)
-    ("bbox_prompt", "Json/bbox prompt"),
+    ("bbox_prompt", "JSON / BBox prompt"),
+    ("layout", "Layout to Image"),    # Text to image with drawn boxes (LB1, user 30.11.: its own function, 1B)
     ("outpaint", "Expand Image"),
     ("inpaint", "Fill Selection"),
     ("remove", "Remove Selection"),
-    ("edit", "Edit"),            # one function button for Edit canvas, Multi image edit and Insert reference (BBOX) (tabs under the prompt, refslots.py; user 7.11.)
+    ("edit", "Edit"),            # one function button for Edit image, Multi image edit and Insert reference (BBOX) (tabs under the prompt, refslots.py; user 7.11.)
     ("multi_edit", "Multi image edit"),      # as the Edit list names it (user 25.11.: everywhere as in the picker)
     ("sketch", "Sketch to image"),        # a tab of the Edit function too (refslots.py; docs/archiv/sketch-plan.md)
     ("scribble", "Scribble on photo"),      # likewise, its own tab since plan B (10.11.); named so since 15.11. (user)
-    ("selection_refine", "Edit Selection"),  # regional img2img refinement (MOSS / Krea 2)
     ("refine", "Refine Image"),  # two functions again since 22.11. (user: Refine with its own symbol, in the list below Edit); "Refine Image" since 24.11.
     ("upscale", "Upscale"),
     ("img2img", "Image → Image"),    # only for a workflow of your own (no model tab)
@@ -101,12 +138,13 @@ MODE_LABELS = [
 # the function labels before 24.11. (title case, "Refine Image"): a custom prompt saved before 15.11. names its function by label
 OLD_MODE_LABELS = {"Text to image": "txt2img", "Expand image": "outpaint", "Refine": "refine", "Image → image": "img2img",
                    "Multi Image Edit": "multi_edit"}
-SHORT_MODES = {"txt2img": "Text", "bbox_prompt": "JSON BBox", "edit": "Edit", "inpaint": "Fill Selection", "outpaint": "Expand", "multi_edit": "Multi Edit", "sketch": "Sketch", "scribble": "Scribble",
-               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img",
-               "selection_refine": "Edit Selection"}   # layer names
+SHORT_MODES = {"txt2img": "Text", "layout": "Layout", "edit": "Edit", "inpaint": "Fill Selection", "outpaint": "Expand", "multi_edit": "Multi Edit", "sketch": "Sketch", "scribble": "Scribble",
+               "remove": "Remove Selection", "upscale": "Upscale", "refine": "Refine", "img2img": "Img2img", "bbox_prompt": "BBox"}   # layer names
 EXPAND_HINT = "Don't use a prompt for expanding."   # user 3.11.
 BUILTIN = "Built-in (checkpoint)"
 PROMPT_LINES = 5     # height of the prompt field in lines (it can be dragged taller or smaller)
+NEG_LINES = 2        # SDXL's negative prompt field at the start (dragged like the prompt, user 3.12.)
+NEG_MIN_LINES = 2
 LAYER_MASKS = {"soft": "soft", "selection": "hard (from selection)", "none": "none"}
 # "auto" left the menu (28.10., the user's choice: each model's function starts with its own value); a preset or saved
 # state that still says "auto" opens as soft
@@ -342,7 +380,9 @@ def idle(widget, fn, *args):
 def focus_on_click(win) -> None:
     """A window without a title bar (overrideredirect) gets no keyboard focus from a click by itself, so Escape and its
     other keys did nothing after a click into another window and back (the Pick window and the settings, user 25.11.).
-    A click anywhere in `win` takes the focus when it lies elsewhere; the clicked widget keeps it."""
+    A click anywhere in `win` takes the focus when it lies elsewhere; the clicked widget keeps it. On Windows the window
+    also becomes the active window: after a run Windows had none in front and every key went nowhere, while Tk still
+    showed the focus in a field (Layout window, comfy-net.log, window test 1.12.)."""
     def take(e):
         try:
             now = win.focus_get()
@@ -351,9 +391,46 @@ def focus_on_click(win) -> None:
                 e.widget.focus_set()
         except (tk.TclError, AttributeError, KeyError):
             pass
+        winlink.activate(win)
     try:
         win.bind("<ButtonPress>", take, add="+")
     except (tk.TclError, AttributeError):
+        pass
+
+
+def stay_above(win, master, on_map=None) -> None:
+    """Keep the frameless window `win` above `master`. On Windows only as an owned window (winlink.own, again each time it
+    is shown): Tk's `transient` on a frameless window makes it a child window there (WS_CHILD), which Windows never makes
+    the active window, so SetForegroundWindow said no on every click and after a run no key reached the Layout window
+    (window test 1.12.). Elsewhere, or when owning fails, `transient` as before. `on_map(win)`: called after owning, each
+    time it is shown (the plugin sorts its small windows there, G17)."""
+    if not winlink.available():
+        try:
+            win.transient(master)
+        except tk.TclError:
+            pass
+        if on_map is not None:
+            try:
+                win.bind("<Map>", lambda e: on_map(win) if e.widget is win else None, add="+")
+            except tk.TclError:
+                pass
+        return
+
+    def mapped(e=None):
+        if e is not None and e.widget is not win:
+            return
+        if not winlink.own(win, master):
+            try:
+                win.transient(master)
+            except tk.TclError:
+                pass
+        if on_map is not None:
+            on_map(win)
+    try:
+        win.bind("<Map>", mapped, add="+")
+        if win.winfo_ismapped():
+            mapped()
+    except tk.TclError:
         pass
 
 
@@ -660,6 +737,7 @@ class Slider(tk.Canvas):
 
 
 VALUE_W = 6        # characters of a slider's value box: "100 %" and "hard" fit, so every slider row has the same length (was 9 until 6.11.)
+FEATHER_MAX = 20    # top of the Edge feather slider, % of the selection's shorter side (user 8.12.: "bis 20 %", was 10)
 SLIDER_W = 140     # px (before the display scaling) of every slider: all of them sit in one column on the right
 
 
@@ -698,8 +776,11 @@ def cfg_typed_ok(action: str, typed: str, after: str) -> bool:
 
 SEED_DIGITS = 8
 WRITER_SEED_DEFAULT = 0      # Prompt writer seed: fixed like the workflows' own 0, so the written prompt stays (user 17.11.)
-REROLL_TIP = ("Next run: the text model writes a new prompt. Without clicking, the same prompt and settings give the "
-              "same written prompt.")
+REROLL_TIP = ("Reroll prompt: the text model writes a new prompt in the next run. Otherwise the same prompt and settings "
+              "give the same written prompt.")      # wording with the user 1.12.
+REROLL_EVERY_TIP = "The text model writes a new prompt in every run. Each run takes a bit longer."   # wording with the user 1.12.
+ENHANCE_FIXED_TIP = "Ideogram 4 always writes its prompt with the LLM: this stays on."   # user 9.12.
+REROLL_GAP_PX = 10       # px between ↻ and "Reroll every run" (window test 1.12.: more room; was 4)
 
 
 def seed_typed_ok(action: str, typed: str, after: str) -> bool:
@@ -856,6 +937,7 @@ WINDOW_BORDER = "#5c5c5c"        # the 1 px frame of the window without title ba
 ENHANCE_TIP = "Rewrites your prompt with {writer}. {time}"     # the tooltip of "Enhance my Prompt with LLM" (user 18.11., choice C)
 ENHANCE_SLOW = "Takes longer, most on smaller GPUs."          # a 9B writer
 ENHANCE_SLOW_SMALL = "Takes a little longer."                 # a 4B writer (Flux 2, Fibo, Krea 2)
+ENHANCE_SLOW_MODELS = {"zimage"}    # a 4B writer that still costs about a minute (ZI1 probe; user 3.12., 3B)
 ENHANCE_WRITERS = {"flux3": "the Flux 3 prompt upsampler (Qwen 3.5 9B)"}     # where the writer is more than its base model
 
 
@@ -863,18 +945,19 @@ def enhance_tip(model: str, name: str, reroll: bool) -> str:
     """The tooltip of "Enhance my Prompt with LLM": which text model rewrites the prompt and that it costs time; the Reroll
     line only where the button can appear (review 18.11.)."""
     writer = ENHANCE_WRITERS.get(model) or name or "a text model"
-    text = ENHANCE_TIP.format(writer=writer, time=ENHANCE_SLOW_SMALL if "4B" in writer else ENHANCE_SLOW)
+    text = ENHANCE_TIP.format(writer=writer, time=ENHANCE_SLOW_SMALL if "4B" in writer and model not in ENHANCE_SLOW_MODELS
+                              else ENHANCE_SLOW)
     return text + ("\n" + ENHANCE_REROLL_TIP if reroll else "")
 
 
-ENHANCE_REROLL_TIP = "Reroll prompt: the next run writes a new prompt."     # only where the button exists (review 18.11.)
+ENHANCE_REROLL_TIP = ("↻ Reroll prompt: the next run writes a new prompt. Reroll every run: every run writes a new one.")   # only where the icon exists (review 18.11.; 30.11. with the checkbox)
 LORA_TIP = "The workflow's own LoRA: on/off, and its strength."
 STEPS_FIXED_TIP = "Fixed by the Turbo file's sigma schedule"      # a model variant with its own schedule (variants.py, user 20.11.)
 STAGE_TIP = "A stage of the workflow you can switch off."
-FONT = "Inter" if fonts.load() else ("Segoe UI" if hostos.IS_WINDOWS else "Sans")   # Inter = PhotoCraft's font (fonts.py)
+FONT = "Inter" if fonts.load() else ("Segoe UI" if hostos.IS_WINDOWS else ("Helvetica" if hostos.IS_MAC else "Sans"))   # Inter = PhotoCraft's font (fonts.py)
 
 
-_PX_PER_PT = 0.0                      # Linux only, see set_font_scaling
+_PX_PER_PT = 0.0                      # Linux and macOS only, see set_font_scaling
 
 
 def set_font_scaling(px_per_pt: float) -> None:
@@ -883,6 +966,25 @@ def set_font_scaling(px_per_pt: float) -> None:
     (points x this scaling) instead; 0 = untouched, fonts in points as before."""
     global _PX_PER_PT
     _PX_PER_PT = px_per_pt
+
+
+def grip_font(size: int) -> tuple:
+    """The font of the ◢ corner grip: `size` pt; 70 % on macOS (Mac VM 8.12.: the glyph came from a wider fallback font
+    there and was too large in Layout and Cut out)."""
+    return font(max(6, round(size * 0.7)) if hostos.IS_MAC else size)
+
+
+def corner_grip(master, fg: str, size: int, px: int, bd=None):
+    """The ◢ grip in the lower right corner of Layout, Cut out and the queue. Windows and Linux: the label as always
+    (`size` pt, `bd` as given). macOS: a triangle drawn on a canvas `px` square: the glyph is in neither Inter nor
+    Helvetica, and macOS drew its stand-in, a white arrow in a grey box, partly over Generate (Mac VM 9.12., G54)."""
+    if hostos.IS_MAC:
+        n = max(6, int(px))
+        c = tk.Canvas(master, width=n, height=n, bg=BG, highlightthickness=0, bd=0, cursor=hostos.GRIP_CURSOR)
+        c.create_polygon(n, 0, n, n, 0, n, fill=fg, outline="")
+        return c
+    kw = {} if bd is None else {"bd": bd}
+    return tk.Label(master, text="◢", bg=BG, fg=fg, font=grip_font(size), cursor=hostos.GRIP_CURSOR, **kw)
 
 
 def font(size: int, bold: bool = False) -> tuple:
@@ -902,6 +1004,30 @@ def sign_font() -> tuple:
     return f if "bold" in f else f + ("bold",)
 
 
+def monitor_left(x: int, y: int) -> int:
+    """The left edge of the monitor under the point (Windows API); elsewhere 0, or no limit for a point left of 0 (a monitor
+    left of the main one), so a list is never moved onto another monitor (user 9.12.: the Sampler list opened on the
+    other screen)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+
+        class MI(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+        u.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u.MonitorFromPoint.restype = wintypes.HANDLE
+        mi = MI()
+        mi.cbSize = ctypes.sizeof(MI)
+        hm = u.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)       # 2 = the nearest monitor
+        if hm and u.GetMonitorInfoW(hm, ctypes.byref(mi)):
+            return int(mi.rcMonitor.left)
+    except Exception:
+        pass
+    return min(0, int(x))
+
+
 def widen_dropdown(cb, pad: int = 28):
     """The open list of a ttk.Combobox as wide as its longest entry (never narrower than the field), its right edge on the
     field's right edge (user 29.11.: the sampler names were cut off in the narrow list). Tk places the list in its own
@@ -917,7 +1043,7 @@ def widen_dropdown(cb, pad: int = 28):
             scale = float(cb.tk.call("tk", "scaling")) / (96 / 72)
             fw = cb.winfo_width()
             w = max(fw, text_w + round(pad * max(scale, 1.0)))
-            x = max(0, cb.winfo_rootx() + fw - w)
+            x = max(monitor_left(cb.winfo_rootx(), cb.winfo_rooty()), cb.winfo_rootx() + fw - w)   # not 0: a monitor left of the main one has negative x (user 9.12.)
             geo = str(cb.tk.call("wm", "geometry", pd))          # WxH+X+Y as Tk placed it
             h, y = geo.split("x", 1)[1].split("+")[0], geo.split("+")[2]
             if not geo.startswith(f"{w}x") or f"+{x}+" not in geo:
@@ -938,20 +1064,43 @@ def widen_dropdown(cb, pad: int = 28):
     cb.configure(postcommand=post)
 
 
+def mark_chosen(cb, color: str):
+    """The open list of a ttk.Combobox shows the chosen entry in ``color`` (G21, user 3.12.: "gewähltes soll in dropdown
+    blau sein"), the others in the normal text colour; a postcommand set before keeps running."""
+    before = str(cb.cget("postcommand") or "")
+
+    def post():
+        try:
+            lb = f"{cb.tk.call('ttk::combobox::PopdownWindow', cb)}.f.l"
+            now = cb.current()
+            for i in range(len(cb.cget("values") or ())):
+                cb.tk.call(lb, "itemconfigure", i, "-foreground", color if i == now else FG)
+        except (tk.TclError, ValueError):
+            pass
+        if before:
+            try:
+                cb.tk.eval(before)
+            except tk.TclError:
+                pass
+
+    cb.configure(postcommand=post)
+    cb.chosen_color = color             # for the tests
+
+
 HEADER_GAP = 3           # px between the letters and the sign (5, then 4, now 3: 20 % less again; user 12.11.)
 # the Generate row fills the window's width (user 18.11., decisions 1a and 3): Generate and the variants piece together are as
-# wide as the tab "Edit canvas" (user 18.11., replaces Generate's cap of 1.5), the variants piece grows from its natural width
+# wide as the tab "Edit image" (user 18.11., replaces Generate's cap of 1.5), the variants piece grows from its natural width
 # to this factor; Generate takes the rest (Undo and Redo are in the header since 25.11.). No Stop button since
 # 20.11. (user): Generate itself turns into "Stop" during a run (_go_stop)
 VARIANTS_GROW_MAX = 1.2
 # the grid columns of the row: 0 Generate, 1 variants, then these; "Stop run" only while Generate
 # is "Add to queue" (docs/plan/generate-queue.md, Variant 1)
 GO_COL_STOP_RUN, GO_COL_STOP_ALL, GO_COL_GAP = 2, 3, 4
-GO_STOP_TEXT, GO_STOP_RUN_TEXT, STOP_BATCH_TEXT = "Stop", "Stop run", "Stop batch"   # Generate during a run (user 20.11.)
+GO_STOP_TEXT, GO_STOP_RUN_TEXT, STOP_BATCH_TEXT = "Stop", "Stop run", "Stop all"   # Generate during a run (user 20.11.; "Stop all" since 1.12., A2)
 GO_TIP = "Generate (Ctrl+Enter)"
 GO_STOP_TIP = "Stop the run (Ctrl+Alt+Enter)."
 GO_STOP_RUN_TIP = ("Stop the run that is on (Ctrl+Alt+Enter); the variants still to come go on. "
-                   "\"Stop batch\" stops them too.")
+                   "\"Stop all\" stops them too.")
 GO_ROW_GAP_PX = 4        # px between every two buttons of the Generate row: Generate, ×n, Stop run, Stop batch (user 25.11.: always the same)
 ADD_QUEUE_TEXT = "Add to queue"     # Generate while a run is on, for a function that can wait in the queue (user 22.11.)
 GO_WIDTH_CH = 9      # Generate's least width in characters (ttk width); 0 with ADD_QUEUE_SHORT, else it would not get narrower
@@ -959,15 +1108,19 @@ ADD_QUEUE_SHORT = "Queue"     # the same where the row is too short for it (a ba
 ADD_QUEUE_TIP = ("Add this run to the queue (Ctrl+Enter): the picture in front and the settings are taken now; "
                  "it starts when the runs before it are through.")
 STOP_RUN_TIP = "Stop the run that is on (Ctrl+Alt+Enter); what waits in the queue goes on."
-QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img", "bbox_prompt")   # the window modes Generate can queue, each only behind
-                     # itself (user 23.11. evening, choice D; Multi Edit, Sketch, Scribble were taken out again)
-QUEUE_LOCKED = "{fn} can't wait in the queue. Wait until the run is over, or click Stop batch."   # no reason given (user 23.11.)
+STOP_ALL_TIP = ("Stop the run that is on and everything of this window that waits in the queue. Batches of the ⋯ menu "
+                "that wait go on.")      # A2, user 1.12.
+QUEUE_WINDOW_MODES = ("refine", "upscale", "edit", "txt2img", "layout", "bbox_prompt")   # the window modes Generate can queue, each only
+                     # behind itself (user 23.11. evening, choice D; Multi Edit, Sketch, Scribble were taken out again;
+                     # Layout to Image since 2.12., sixth round of the Layout window: it runs as Text to image)
+QUEUE_LOCKED = "{fn} can't wait in the queue. Wait until the run is over, or press stop."   # no reason given (user 23.11.; "or press stop", user 1.12.)
 QUEUE_NO_BBOX = QUEUE_LOCKED.format(fn="Insert reference")   # the tab's name, not BBOX (user 23.11.)
-QUEUE_OTHER_FN = "While {run} runs, only {run} can wait in the queue. Wait until the run is over, or click Stop batch."
+QUEUE_OTHER_FN = "While {run} runs, only {run} can wait in the queue. Wait until the run is over, or press stop."
+QUEUE_NOTHING = "While {run} runs, no other run can wait in the queue. Wait until the run is over, or press stop."   # {run} itself can't wait either (user 7.12.)
 # a function as the picker names it (top list, and the Edit list for its tabs): everywhere a function is named, in messages,
 # the queue window and the Advanced settings (user 25.11.: "die Funktionen heißen überall wie im plugin mode wähler");
 # the layer names keep SHORT_MODES
-FN_NAMES = {**dict(MODE_LABELS), "edit": "Edit canvas", "multi_edit": "Multi image edit"}
+FN_NAMES = {**dict(MODE_LABELS), "edit": "Edit image", "multi_edit": "Multi image edit"}
 QUEUE_FN_NAMES = FN_NAMES      # the names in QUEUE_OTHER_FN and the queue window's Function column
 VARIANTS_QUEUED = "The first picture runs now; {n} more in the queue."   # ×n (user 23.11. evening: shorter)
 UNDO_HIDE_MODES = ("inpaint", "remove", "outpaint")   # Undo hides their result layer (user 23.11. late; Expand since 28.11., F2 choice B), like the queue modes
@@ -980,6 +1133,7 @@ CLIP_DEFAULT = "(workflow default)"
 
 
 
+RANDOM_SEED_TIP = "Random seed (-1)"      # the die beside the seed (user 9.12.)
 PAGE_NOT_SAVED = ("mode", "workflow", "clip", "checkpoint", "seed", "prompt", "negative", "variants", "edit_tabs", "writer_seed", "loras")   # what "Save settings" never keeps: the page itself, the text, the seeds, the number of variants, the custom LoRAs (each model's own list, user 27.11.)
 # the two buttons at the bottom of the Advanced settings (user 25.11.)
 # simpler wording (user 27.11.: "kann man das einfacher anführen?", Save: B, Load defaults: A)
@@ -997,17 +1151,13 @@ NA_RED = "#ff6b6b"      # text of a tab that is not available (model files missi
 PROMPT_PADX, PROMPT_PADY = 6, 4   # the prompt field's inner margin (px at 100 %); the grey placeholder starts exactly there
 DISABLED = "#8e8e8e"   # text of a greyed-out control: clearly darker than MUTED, so it reads as "not available here"
 SCALE_MODES = ("upscale", "refine")   # these run only with an upscale workflow (a node titled pc:upscale)
-CUTOUT_TIP = ("Remove background: choose a model (BiRefNet, RMBG-2.0 or Both); a copy of the visible picture is added "
-              "as a new layer whose layer mask hides the background (Both: one layer per model).")
-CUTOUT_MISSING = ("No background-removal model found: download birefnet.safetensors (or rmbg-2.0.safetensors) in the gear window, "
-                  "Models, Additional.")
-CUTOUT_BOTH_LABEL = "Both"
-PICK_TIP = ("Pick object: click on a thing in the picture to select it (SAM 3). Left click adds what is under it, right click "
-            "takes it away, or type a word in Find. With a selection, only its area is shown. SAM 3 needs about 2 GB of GPU "
-            "memory: ComfyUI may unload the image model, the next run then loads it again.")
-PICK_MISSING = ("Pick object needs sam3.1_multiplex_fp16.safetensors (1.7 GB) in ComfyUI's models/checkpoints: download it in the "
-                "gear window, Models, Additional.")
-PICK_NO_NODE = "Pick object needs a newer ComfyUI with the SAM 3 nodes (SAM3_Detect): update ComfyUI."
+CUTOUT_TIP = ("Cut out (C): one window with four models (SAM 3 by clicks, BiRefNet, RMBG-2.0, RMBG-3.0). With a selection "
+              "(lasso or rectangle), only the rectangle around it is used. The result becomes a new layer with a layer mask, or the selection.")
+CUTOUT_MISSING = ("No cut-out model found: download birefnet.safetensors, rmbg-2.0.safetensors or the SAM 3 file in the gear "
+                  "window, Models, Cut out & Preview.")
+PICK_MISSING = ("SAM 3 needs sam3.1_multiplex_fp16.safetensors (1.7 GB) in ComfyUI's models/checkpoints: download it in the "
+                "gear window, Models, Cut out & Preview.")
+PICK_NO_NODE = "SAM 3 needs a newer ComfyUI with the SAM 3 nodes (SAM3_Detect): update ComfyUI."
 CUT_NOT_IN_RUN = "Not while a run is on."     # Cut out (scissors and slots) is grey during a run or a queue job (user 23.11.)
 HISTORY_UNDO_TIP = "Back to the state before the last generation."
 HISTORY_REDO_TIP = "Brings the AI edit back after an Undo."
@@ -1018,13 +1168,13 @@ CLOSE_RUN_ASK = "A run is still going in ComfyUI."
 CLOSE_RUN_STOP, CLOSE_RUN_FINISH, CLOSE_RUN_KEEP = "Stop run & close", "Close & let it finish", "Keep open"
 CLOSE_RUN_FINISH_TIP = "ComfyUI finishes the run; its result is not placed in PhotoCraft."
 CLOSE_SURE_ASK, CLOSE_SURE_CLOSE = "Are you sure you want to close PxC?", "Close"     # X with no run (user 26.11.)
-NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "bbox_prompt", "selection_refine") + SCALE_MODES   # no generic prompt rewrite for selection refinement
+NO_LLM_MODES = ("outpaint", "remove", "sketch", "scribble", "layout", "bbox_prompt") + SCALE_MODES   # no "Enhance my Prompt with LLM" row: fixed or ready-made prompts (user 30.10.);
 # Sketch: the upsampler always runs with Flux 3, Flux 2 and Qwen, Fibo never has one (user 10.11.)
-EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble", "selection_refine")     # the window modes behind the one function button Edit (its tabs)
+EDIT_MODES = ("edit", "multi_edit", "sketch", "scribble")     # the window modes behind the one function button Edit (its tabs)
 LLM_TIP = "Describe Canvas: describes the picture in PhotoCraft and puts the text in front of your prompt. Ctrl+Z undoes it."   # the Describe Canvas button (user 3.11.)
-STYLES_TIP = "Style prompts: pick a style or one of your saved prompts."
-SAVE_PROMPT_TIP = "Save prompt: keeps the text of the prompt under a name; find it under Style prompts > Custom prompts."   # the Save button next to Describe Canvas (user 11.11.)
-SET_STYLE_MODES = ("edit", "sketch")   # Styles sets the whole sentence here instead of adding to it (plan B, 10.11.; Edit canvas: its field is not filled on opening)
+STYLES_TIP = "Prompt Templates: pick a style or one of your saved prompts."
+SAVE_PROMPT_TIP = "Save prompt: keeps the text of the prompt under a name; find it under Prompt Templates > Custom prompts."   # the Save button next to Describe Canvas (user 11.11.)
+SET_STYLE_MODES = ("edit", "sketch")   # Styles sets the whole sentence here instead of adding to it (plan B, 10.11.; Edit image: its field is not filled on opening)
 STYLE_KEY = "style_"                # settings.json: the style chosen last per mode ("style_sketch")
 LIVE_TIP = "Shows the picture while it is being made, under PxC. It goes away when the result is in PhotoCraft."
 ERROR, ERROR_TEXT = "#e5484d", "#ffc2c2"
@@ -1052,6 +1202,16 @@ def made_text(layers: int, documents: int = 0) -> str:
     if documents and not layers:
         return f"opened {documents} new document{'s' if documents != 1 else ''}"
     return f"created {layers} layer{'s' if layers != 1 else ''}"
+
+
+def zoom_text(zoomed, total: int = 1) -> str:
+    """Insert reference (T1 N5, user 5.12.): the hint after "Done" when the model zoomed or moved the picture beyond the box
+    (bridge `zoomed`, the variants by number); "" when none did."""
+    zoomed = sorted({int(z) for z in (zoomed or ())})
+    if not zoomed:
+        return ""
+    which = "" if total <= 1 else " in " + ", ".join(f"#{z}" for z in zoomed)
+    return f" · the picture around the box moved{which}: run it again with a new seed"
 
 
 def scale_text(v) -> str:
@@ -1089,7 +1249,13 @@ def sweep_requests(req: Request, res_list: list, ctx_list: list) -> list[Request
 PREVIEW_MAX_H = 210  # the live preview is at most this high before the display scaling, landscape too (a tall picture gets narrower; user 30.10.: 300 was too high, now 70 %)
 CHIP_LINE = "#686868"     # the grey grid lines between the model chips (11.12.: no gaps, adjacent chips share one 1 px line)
 CHIP_PAD_X = 0           # inner side padding of a chip (Chip.Toolbutton; the settings window's tabs since the head has two list chips, 20.11.)
-PICK_ARROW = " ▾"  # (thin space: at 100 % "Fibo 2.0 Edit Turbo" fits half the window, 20.11.) the arrow of the function and model chips in the head, as on the variants piece of Generate
+# macOS (Mac VM 8.12.): the arrow stayed cut off at the chip's right edge even with 8 px more room: no arrow there
+# (user: "notfalls kann man sie auf macos dort ausblenden")
+PICK_ARROW = "" if hostos.IS_MAC else " ▾"  # (thin space: at 100 % "Fibo 2.0 Edit Turbo" fits half the window, 20.11.) the arrow of the function and model chips in the head, as on the variants piece of Generate
+# the strip under a prompt field you drag to resize it: 7 px; 12 on macOS (Mac VM 8.12.: "I can't find the pixels where
+# it works"); the Layout window's upright strip between list and canvas 5 and 9
+GRIP_PX = 12 if hostos.IS_MAC else 7
+VGRIP_PX = 9 if hostos.IS_MAC else 5
 PICK_GAP = 3                # px between the function chip and the model chip (user 20.11.; 6 -> 3 narrower, 20.11.)
 PICK_PAD_X = 4              # inner side padding of the two head chips (20.11.)
 PICK_ICON = 0.9             # the symbols in the function list: 90 % of the chip's, so the rows have a little room between them (user 20.11.)
@@ -1123,26 +1289,31 @@ MIN_W = 333  # the window's fixed width (it cannot be resized; the height follow
 
 
 __all__ = [
-    "PICK_TIP",
+    "RANDOM_SEED_TIP",
     "PICK_MISSING",
     "PICK_NO_NODE",
     "later",
     "idle",
     "focus_back",
     "focus_on_click",
+    "stay_above",
     "focus_owner",
     "holds_focus",
     "cancel_later",
     "NO_NATIVE_MODELS",
     "ADV_TIP",
+    "LORA_FOLD_TIP",
+    "LORA_FOLD_EMPTY_TIP",
     "STEPS_GAP",
     "NATIVE_KEEP_MODES",
+    "T2I_MODES",
     "PROMPT_PADX",
     "PROMPT_PADY",
     "HEADER_PT",
     "HEADER_GAP",
     "sign_font",
     "widen_dropdown",
+    "mark_chosen",
     "VARIANTS_GROW_MAX",
     "PL_GAP_OPEN",
     "PL_GAP_CLOSED",
@@ -1163,9 +1334,11 @@ __all__ = [
     "ADD_QUEUE_TIP",
     "VARIANTS_QUEUED",
     "STOP_RUN_TIP",
+    "STOP_ALL_TIP",
     "QUEUE_WINDOW_MODES",
     "QUEUE_LOCKED",
     "QUEUE_OTHER_FN",
+    "QUEUE_NOTHING",
     "QUEUE_FN_NAMES",
     "FN_NAMES",
     "QUEUE_NO_BBOX",
@@ -1176,12 +1349,24 @@ __all__ = [
     "GEN_MP_TIP",
     "DOWNSIZE_TIP",
     "SAVE_IMAGE_KEY",
+    "SAVE_COMFY_OUTPUT",
+    "SAVE_COMFY_UNKNOWN",
+    "SAVE_AUTO_LABEL",
+    "SAVE_AUTO_TIP",
+    "LOAD_IMAGE_TITLE",
+    "LOAD_IMAGE_FROM",
+    "LOAD_IMAGE_PROMPT",
+    "LOAD_IMAGE_ALL",
+    "LOAD_IMAGE_NONE",
+    "LOAD_IMAGE_TIP",
     "REF_MP",
     "REF_MAX_MP",
     "NATIVE_MP",
     "NATIVE_MP_EDIT",
     "NATIVE_MP_EXPAND",
     "native_mp_default",
+    "native_max_mp",
+    "NATIVE_MAX_BY_VRAM",
     "native_default",
     "NATIVE_OFF_MODES",
     "REF_NATIVE_DEFAULT",
@@ -1189,6 +1374,11 @@ __all__ = [
     "EXPAND_MP",
     "NATIVE_MAX_MP",
     "NATIVE_LABEL",
+    "NATIVE_LABEL_SEL",
+    "NATIVE_SEL_MODES",
+    "NATIVE_TIP_SEL",
+    "NATIVE_TIP_WARN",
+    "NATIVE_TIP_EXPERIMENTAL",
     "NATIVE_TIP",
     "REF_NATIVE_TIP",
     "NATIVE_TIP_CANVAS",
@@ -1224,6 +1414,7 @@ __all__ = [
     "ThinScrollbar",
     "Slider",
     "VALUE_W",
+    "FEATHER_MAX",
     "SLIDER_W",
     "ValueBox",
     "parse_number",
@@ -1235,6 +1426,9 @@ __all__ = [
     "SEED_DIGITS",
     "WRITER_SEED_DEFAULT",
     "REROLL_TIP",
+    "REROLL_EVERY_TIP",
+    "ENHANCE_FIXED_TIP",
+    "REROLL_GAP_PX",
     "workflows_tags",
     "FLUX2_SCHEDULER",
     "GenParams",
@@ -1258,7 +1452,7 @@ __all__ = [
     "EXPAND_HINT",
     "HINT_TEXT",
     "BUILTIN",
-    "PROMPT_LINES",
+    "PROMPT_LINES", "NEG_LINES", "NEG_MIN_LINES",
     "LAYER_MASKS",
     "layer_mask_key",
     "word_left",
@@ -1299,7 +1493,6 @@ __all__ = [
     "EDIT_MODES",
     "CUTOUT_TIP",
     "CUTOUT_MISSING",
-    "CUTOUT_BOTH_LABEL",
     "CUT_NOT_IN_RUN",
     "HISTORY_UNDO_TIP",
     "HISTORY_REDO_TIP",
@@ -1328,6 +1521,7 @@ __all__ = [
     "_dpi_aware",
     "duration_text",
     "made_text",
+    "zoom_text",
     "scale_text",
     "parse_list",
     "sweep_requests",
@@ -1335,7 +1529,11 @@ __all__ = [
     "CHIP_LINE",
     "CHIP_PAD_X",
     "PICK_ARROW",
+    "grip_font",
+    "corner_grip",
     "PICK_GAP",
+    "GRIP_PX",
+    "VGRIP_PX",
     "PICK_PAD_X",
     "PICK_ICON",
     "PICK_ICON_GAP",

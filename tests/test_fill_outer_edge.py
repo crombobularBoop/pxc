@@ -58,7 +58,7 @@ def main():
     bbox = imaging.mask_bbox(sel_mask())
     region = imaging.grow_box(bbox, (W, H), 0.05)
     assert m[400, region.x] <= 1 and m[sel].min() == 255, m[400, region.x]
-    # Remove keeps the feather across the selection's edge (unchanged)
+    # soft_layer_mask keeps the feather across the edge for Remove; the run itself uses flat_layer_mask since kanten-1B (test_remove_edge.py)
     r = layer_mask(sel_mask(), remove=True)
     assert r[sel].min() < 255 and r[400, 299] < 255
     # a selection that is already soft (feathered in PhotoCraft) is used as it is

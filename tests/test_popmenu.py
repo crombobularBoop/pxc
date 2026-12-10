@@ -254,7 +254,13 @@ def main():
     check(m._tip_win is None, "row without tip shows nothing")
     m._pointer(cx, rowy(2))
     settle()
-    check(m._tip_win is None, "disabled row shows nothing")
+    # a grey row shows its tip too: it says why it is grey (window test 2.12., Clean VRAM "Not while a run is on.")
+    check(m._tip_win is not None and m._active is None, "disabled row shows its tip, but is not chosen")
+    m._pointer(cx, rowy(2) + 1)
+    settle()
+    check(m._tip_win is not None, "moving on the same grey row keeps its tip")
+    m._pointer(cx, rowy(1))
+    check(m._tip_win is None, "leaving the grey row hides its tip")
     m._pointer(cx, rowy(0))
     settle()
     check(m._tip_win is not None, "tip back on the row")
@@ -312,6 +318,53 @@ def main():
     root.update()
     check(hits == [1] and m.geometry() is None, "_on_press on the row runs it and closes the menu")
     m.unpost()
+
+    # ---- a slider row (Layout window, sixth round): a click sets the value, the menu stays open, a drag and the keys move it ----
+    got = []
+    sv = tk.IntVar(root, 10)
+    m = PopMenu(root)
+    m.add_radiobutton(label="Grid", variable=tk.StringVar(root, "grid"), value="grid")
+    m.add_slider(label="Grid size (cells)", variable=sv, from_=4, to=32, resolution=1, command=got.append)
+    m.tk_popup(80, 80)
+    root.update()
+    check(m.type(1) == "slider" and m._rows[1][1] - m._rows[1][0] > m._rows[0][1] - m._rows[0][0],
+          "a slider row is taller than a plain row")
+    check(m.geometry()[2] >= m._px(popmenu.SLIDER_W), "a menu with a slider is at least SLIDER_W wide")
+    left, right, ty = m._slider_track(1)
+    x, y, w, h = m.geometry()
+    m._click(x + 1 + right, y + 1 + ty)
+    root.update()
+    check(sv.get() == 32 and got[-1:] == [32] and m.geometry() is not None, "a click at the right end: 32, menu still open")
+    m._sliding = (m, 1)
+    m._on_drag(SimpleNamespace(x_root=x + 1 + left, y_root=y + 1 + ty))
+    root.update()
+    check(sv.get() == 4 and got[-1] == 4, "a drag to the left end: 4")
+    m._set_active(1)
+    m._key("Right")
+    root.update()
+    check(sv.get() == 5 and got[-1] == 5, "Right steps the slider by one")
+    m._key("Return")
+    check(m.geometry() is None, "Return closes a menu on a slider row")
+    n = len(got)
+    m.invoke(1)
+    check(len(got) == n + 1 and got[-1] == 5, "invoke runs the slider's command with its value")
+
+    # ---- a picture after the label (image=…, compound="right": the experimental flask, user 5.12.) ----
+    import tkinter as _tk
+    pic = _tk.PhotoImage(master=root, width=12, height=12)
+    bm = PopMenu(root, checks=False)
+    bm.add_radiobutton(label="Plain", value="a")
+    bm.add_radiobutton(label="Flask", value="b", image=pic, compound="right")
+    check(bm.entrycget(0, "badge") == "" and bm.entrycget(1, "badge") is pic, "image with compound right becomes the badge")
+    bm.post(100, 100)
+    root.update()
+    bcv = bm._cv
+    items = bcv.find_withtag("badge1")
+    check(len(items) == 1 and not bcv.find_withtag("badge0"), "only the entry with a badge draws it")
+    if items:
+        text_right = bcv.bbox("fg1")[2]
+        check(bcv.coords(items[0])[0] >= text_right, "the badge sits right of the label")
+    bm.unpost()
 
     # ---- no dark text on the accent, no hard-coded orange ----
     src = (ROOT / "pccomfy" / "popmenu.py").read_text(encoding="utf-8").lower()

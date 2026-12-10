@@ -74,12 +74,12 @@ def main():
     names = sorted({w for m in models.MODELS for w in m.workflows()})
     app.cb_workflow["values"] = [gui.BUILTIN] + names
     app.v_model.set("flux3")
-    app.v_mode.set("multi_edit")
     app._on_model()
-    app.v_edtab.set("bbox")                    # Insert reference
-    app._edtab_clicked()
+    app._on_fill_fn()                          # Fill Selection with a reference image (Insert reference until FR4, 7.12.)
     app.refslots.add(Image.new("RGB", (40, 30), "red"), "bag.png")
-    assert app._bbox_on()
+    app.t_prompt.delete("1.0", "end")
+    app.t_prompt.insert("1.0", "place the bag from image 2 on the table")
+    assert app._fill_ref_image() and not app._fill_ref_waiting()
 
     def pump(until, timeout=5.0):
         end = time.monotonic() + timeout

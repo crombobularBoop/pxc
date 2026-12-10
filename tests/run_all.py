@@ -4,12 +4,13 @@ Run: python tests/run_all.py            (all files)
      python tests/run_all.py -j 4        (four files at a time; the files use their own temp folders and ports)
      python tests/run_all.py --tag queue,undo   (files with one of these tags on their first line; mixes with name words)
      python tests/run_all.py --tags      (lists the tags and how many files carry each)
-     python tests/run_all.py -j 6 --changed   (the tests of what is not committed yet: importers, tags of the modules)
+     python tests/run_all.py -j 6 --changed   (the tests of what is not committed yet: changed names, importers)
      python tests/run_all.py -j 6 --changed-day   (the same for everything since next)
 PCCOMFY_SLOW_TESTS=1 also runs the slow parts (test_scribble on the real round 6 photos, the full matrix of
 test_fill_mask_variants); without it they are skipped or sampled. Only test_*.py files are collected
 (tests/selfcheck_*.py and tests/live_*.py are run by hand).
 Exit code 0 = all green. The tests use a stubbed Tk and a fake PhotoCraft: the real window and real generations are not covered."""
+import ast
 import json
 import os
 import re
@@ -117,47 +118,92 @@ TAGS = {       # the topic tags of the first line "# tags: a, b" of every test f
     "mask": "selection, layer masks, feather, mask density, BBOX",
     "pick": "Pick object: the SAM 3 click window and its selection",
     "save": "Save image",
-    "t2i": "Text to image", "edit": "Edit canvas", "multiedit": "Multi image edit and reference slots",
+    "t2i": "Text to image", "edit": "Edit image", "multiedit": "Multi image edit and reference slots",
     "fill": "Fill selection", "expand": "Expand", "remove": "Remove", "upscale": "Upscale", "refine": "Refine",
     "sketch": "Sketch to image and the Scribble tabs",
     "qwen": "Qwen Image 2.1", "flux2": "Flux 2", "flux3": "Flux 3", "fibo": "Fibo", "moss": "MOSS", "minimax": "MiniMax H3",
+    "ming": "Ming Image 0.2 Design",
+    "zimage": "Z-Image Turbo",
+    "anima": "Anima (a Custom model family since CM5: its graph and the move of the old model's values)",
+    "ideogram": "Ideogram 4 (Text to image, Layout to Image)",
+    "sdxl": "SDXL: any SDXL checkpoint (Text to image, detection by file header)",
+    "custom": "Custom model: any model file with presets per family (SD 1.5 to Anima), detection by file header",
     "linux": "the Linux side",
+    "mac": "the macOS side (docs/plan/mac.md)",
     "release": "README, setup scripts, install matrix, export, app name, update check",
     "tools": "tools/ scripts, the test runner and the test guards",
 }
 
 
-MODULE_TAGS = {   # every module of pccomfy/ and the tags of the tests that cover it (--changed; test_test_tags checks it, 24.11.)
-    "__init__": ["tools"], "__main__": ["release", "photocraft"], "appinfo": ["release"], "appname": ["release"],
-    "atpick": ["prompt", "multiedit"], "bbox_prompt": ["prompt", "moss"], "bridge": ["workflows", "photocraft", "queue", "mask"], "bridge_tools": ["mask", "multiedit", "prompt", "pick"],
-    "clipboard": ["photocraft"], "comfy": ["comfy", "queue"], "comfyaddr": ["comfy"], "comfydir": ["comfy", "linux"],
-    "config": ["start", "settings"], "custom_prompts": ["prompt"], "downloads": ["models"], "fillmask": ["mask", "fill"],
-    "fonts": ["window"], "gui": ["window", "mask", "prompt"], "gui_batch": ["queue"], "gui_common": ["window", "models"], "gui_lora": ["window", "workflows"],
-    "gui_modes": ["window", "start", "models", "mask"], "gui_pick": ["pick", "window"], "gui_prompt": ["prompt", "styles", "moss"], "gui_queuewin": ["queue"], "gui_run": ["queue", "undo", "mask", "prompt"],
-    "gui_state": ["window", "comfy", "prompt"], "gui_theme": ["window"], "gui_tips": ["window"], "history": ["queue", "undo"],
-    "hostos": ["linux", "save"], "icons": ["window"], "imaging": ["mask", "photocraft"], "inventory": ["models", "settings"],
-    "jobqueue": ["queue"], "launcher": ["release", "photocraft"], "linkpicker": ["settings"], "listpopup": ["settings", "window"],
-    "manifest": ["models"], "models": ["models", "start", "moss"], "namematch": ["settings"], "photocraft": ["photocraft"],
-    "popmenu": ["window"], "portowner": ["photocraft"], "refslots": ["multiedit", "models"], "sampick": ["pick", "mask"], "savefile": ["save"], "scribble": ["sketch"],
-    "selection_masks": ["mask"], "spacing": ["window"], "startlog": ["window"], "sthead": ["settings"], "stylegrid": ["styles"], "styles": ["styles"],
-    "testguard": ["tools"], "tips": ["window"], "ui_downloads": ["settings", "models"], "ui_other_settings": ["settings", "comfy"],
-    "ui_settings": ["settings"], "ui_settings_data": ["settings", "models"], "ui_update": ["release"], "uiscale": ["window", "linux"],
-    "update": ["release"], "variants": ["models"], "winlink": ["photocraft", "window"], "workflows": ["workflows"],
-    "x11clip": ["photocraft", "linux"], "x11link": ["photocraft", "linux"],
-}
-PATH_TAGS = {"workflows/": ["workflows"], ".github/": ["release"], "setup-": ["release"], "README": ["release"],
-             "pccomfy/models.json": ["models"], "pccomfy/styles": ["styles"], "tests/run_all.py": ["tools"]}
+# --changed picks by names (user 3.12., choice A: "das soll zielgerichteter ablaufen"; replaces the module tags of 24.11.,
+# which ran about half of all files for one changed window file): the changed test files, the tests that NAME a changed
+# function, method or constant, and the tests that import a changed module. The topic tags are added only by hand
+# (--tag); the full run in the evening catches the rest (tools/find_breaker.py names the commit).
+BROAD_MODULES = {"gui", "gui_common", "bridge"}     # imported by most tests: their importers are not picked, only names
+SKIP_NAMES = {"main", "__init__", "__main__", "run", "setUp", "tearDown"}   # in every test file, mean nothing here
+DOC_FILES_TESTED = {"README.md", "CHANGELOG.md"}    # the only .md files a test reads; other docs: no test (user 17.11.)
+
+
+def _git(*a: str) -> str:
+    r = subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout if r.returncode == 0 else ""
+
+
+def fork_point(base: str = "HEAD") -> str:
+    """The commit a change is counted from: HEAD (what is not committed yet) or where the day branch left `base`."""
+    return (_git("merge-base", base, "HEAD").split() or ["HEAD"])[0]
 
 
 def changed_files(base: str = "HEAD") -> list[str]:
     """Files changed since `base` (HEAD: what is not committed yet; next: the whole day branch), staged, unstaged and new
     (git-ignored ones and the personal todo*.md left out)."""
-    def git(*a: str) -> list[str]:
-        r = subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        return [line.strip() for line in r.stdout.splitlines() if line.strip()] if r.returncode == 0 else []
-    fork = (git("merge-base", base, "HEAD") or ["HEAD"])[0]
-    names = git("diff", "--name-only", fork) + git("ls-files", "--others", "--exclude-standard")
-    return sorted({n for n in names if not Path(n).name.lower().startswith("todo")})
+    fork = fork_point(base)
+    names = (_git("diff", "--name-only", fork) + "\n" + _git("ls-files", "--others", "--exclude-standard")).split("\n")
+    return sorted({n.strip() for n in names if n.strip() and not Path(n.strip()).name.lower().startswith("todo")})
+
+
+def changed_lines(diff: str) -> set[int]:
+    """The line numbers of the new side that a `git diff -U0` touches (a pure deletion counts the line it sits at)."""
+    lines: set[int] = set()
+    for m in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        first, count = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+        lines |= set(range(first, first + max(count, 1)))
+    return lines
+
+
+def names_at(source: str, lines: set[int] | None) -> set[str]:
+    """The innermost functions/methods around the changed lines and the constants (module or class level) on them;
+    lines None = a new file: every name in it."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    funcs = (ast.FunctionDef, ast.AsyncFunctionDef)
+    span = lambda n: set(range(n.lineno, (n.end_lineno or n.lineno) + 1))        # noqa: E731
+    touched = lambda n: lines is None or bool(lines & span(n))                     # noqa: E731
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, funcs) and touched(node):
+            inner = [c for c in ast.walk(node) if c is not node and isinstance(c, funcs) and touched(c)]
+            if not inner or lines is None:
+                names.add(node.name)
+        elif isinstance(node, (ast.Module, ast.ClassDef)):
+            for st in node.body:
+                if isinstance(st, (ast.Assign, ast.AnnAssign)) and touched(st):
+                    targets = st.targets if isinstance(st, ast.Assign) else [st.target]
+                    names |= {t.id for t in targets if isinstance(t, ast.Name)}
+    return {n for n in names if len(n) > 3 and n not in SKIP_NAMES}
+
+
+def changed_names(name: str, fork: str) -> set[str]:
+    """The names of what changed in one .py file since `fork` (working tree included)."""
+    path = ROOT / name
+    if not path.exists():
+        return set()
+    source = path.read_text(encoding="utf-8", errors="replace")
+    if not _git("ls-files", name).strip():                        # new, not tracked yet
+        return names_at(source, None)
+    return names_at(source, changed_lines(_git("diff", "-U0", fork, "--", name)))
 
 
 def imported_modules(text: str) -> set[str]:
@@ -169,26 +215,34 @@ def imported_modules(text: str) -> set[str]:
     return mods
 
 
-def changed_selection(changed: list[str], files: list[Path]) -> tuple[list[Path], list[str]]:
-    """The tests of a change (choice A, 24.11.): changed test files, tests that import a changed module, tests that name
-    a changed tool or data file, and every test with a tag of the changed modules. Returns (files, tags used)."""
-    tags: set[str] = set()
-    hit: set[Path] = set()
+def changed_selection(changed: list[str], files: list[Path], names_of=None) -> tuple[list[Path], list[str]]:
+    """The tests of a change (user 3.12., choice A): changed test files; for a changed module of pccomfy/ the tests that
+    name a changed function or constant of it (`names_of(file)`) and the tests that import it (except BROAD_MODULES);
+    for another .py file (a tool, a test helper, a live_ probe) the tests that name it; for any other changed file
+    (graph, json, script, README) the tests that name the file. Other .md files pick nothing. Returns (files, names)."""
+    names_of = names_of or (lambda name, _fork=fork_point(): changed_names(name, _fork))
     texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in files}
+    names_seen = lambda word: {p for p, t in texts.items() if re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", t)}  # noqa: E731
+    hit: set[Path] = set()
+    used: set[str] = set()
     for name in changed:
         path = Path(name)
-        for prefix, ts in PATH_TAGS.items():
-            if name.startswith(prefix):
-                tags |= set(ts)
-        if name.startswith("tests/") and path.name.startswith("test_"):
+        if path.parts[0] == "tests" and path.name.startswith("test_") and path.suffix == ".py":
             hit |= {p for p in files if p.name == path.name}
-        elif name.startswith("pccomfy/") and path.suffix == ".py":
-            tags |= set(MODULE_TAGS.get(path.stem, []))
-            hit |= {p for p, t in texts.items() if path.stem in imported_modules(t)}
-        elif name.startswith(("tools/", "tests/", "pccomfy/")):
-            hit |= {p for p, t in texts.items() if re.search(rf"\b{re.escape(path.stem)}\b", t)}
-    hit |= {p for p in files if tags & set(tags_of(p))}
-    return sorted(hit), sorted(tags)
+        elif path.suffix == ".py" and path.parts[0] == "pccomfy":
+            names = names_of(name)
+            used |= names
+            for n in names:
+                hit |= names_seen(n)
+            if path.stem not in BROAD_MODULES:
+                hit |= {p for p, t in texts.items() if path.stem in imported_modules(t)}
+        elif path.suffix == ".py":          # a tool or a helper: its own names (ROOT, main, build_graph) say nothing
+            hit |= names_seen(path.stem)
+        elif path.suffix == ".md" and path.name not in DOC_FILES_TESTED:
+            continue
+        else:
+            hit |= names_seen(path.name) | (names_seen(path.stem) if path.parts[0] == "workflows" else set())
+    return sorted(hit), sorted(used)
 
 
 def tags_of(p: Path) -> list[str]:
@@ -242,7 +296,8 @@ def main(args: list[str]) -> int:
         files, used = changed_selection(changed, all_files)
         if args or tags:                                        # name words and --tag add to the selection
             files = sorted(set(files) | set(pick(all_files, args, tags)))
-        print(f"changed since {since}: {len(changed)} files, tags {', '.join(used) or '-'} -> {len(files)} test files")
+        shown = ", ".join(used[:12]) + (f" (+{len(used) - 12})" if len(used) > 12 else "")
+        print(f"changed since {since}: {len(changed)} files, names {shown or '-'} -> {len(files)} test files")
         if not files:
             print(f"No code changed since {since}: nothing to test.")
             return 0

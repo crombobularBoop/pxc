@@ -178,17 +178,28 @@ def build_prompt(state: dict, width: int | None = None, height: int | None = Non
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
-def parse_prompt(prompt: str, width: int, height: int) -> dict | None:
-    """Recover editor data from an existing native MOSS prompt, or return None."""
+def supports_bbox_editor(model_key: str, mode: str) -> bool:
+    """Whether the visual JSON/BBox editor is offered for this model and mode."""
+    return (model_key == "moss" and mode == "bbox_prompt") or (model_key == "ideogram46" and mode in ("txt2img", "edit"))
+
+
+def is_bbox_prompt(prompt: str) -> bool:
+    """Whether `prompt` is a valid structured BBox JSON payload understood by the editor."""
     try:
         data = json.loads(prompt)
     except (TypeError, ValueError):
+        return False
+    return (isinstance(data, dict) and isinstance(data.get("summary"), dict)
+            and isinstance(data.get("items"), list)
+            and data.get("bbox_coord_space") == "abs_centralized"
+            and data.get("bbox_format") == "yxyx")
+
+
+def parse_prompt(prompt: str, width: int, height: int) -> dict | None:
+    """Recover editor data from an existing native MOSS prompt, or return None."""
+    if not is_bbox_prompt(prompt):
         return None
-    if (not isinstance(data, dict) or not isinstance(data.get("summary"), dict)
-            or not isinstance(data.get("items"), list)
-            or data.get("bbox_coord_space") != "abs_centralized"
-            or data.get("bbox_format") != "yxyx"):
-        return None
+    data = json.loads(prompt)
     return normalise_state(data, width, height)
 
 
@@ -592,7 +603,7 @@ class BBoxPromptEditor:
         self._marquee = None
 
         self.win = tk.Toplevel(parent)
-        self.win.title("MOSS – JSON / Bounding boxes")
+        self.win.title("JSON / Bounding boxes")
         self.win.transient(parent)
         self.win.geometry("1180x790")
         self.win.minsize(860, 600)

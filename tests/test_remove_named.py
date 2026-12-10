@@ -25,6 +25,17 @@ def test_helpers():
     assert bridge.remove_user_name("tree in the background") == "the tree in the background"
     assert bridge.remove_user_name("The red car.") == "The red car"
     assert bridge.remove_user_name("a dog") == "a dog" and bridge.remove_user_name("  ") == ""
+    # T1 5.12.: "remove the plant, preserve the railing" gave "Remove the remove the plant, preserve the railing inside ..."
+    assert bridge.split_remove_text("remove the plant, preserve the railing") == ("the plant", "Preserve the railing.")
+    assert bridge.split_remove_text("Delete the boy and keep the dog.") == ("the boy", "Keep the dog.")
+    assert bridge.split_remove_text("removal truck") == ("removal truck", "")
+    assert bridge.remove_user_name("remove the plant, preserve the railing") == "the plant"
+    m = Image.new("L", (100, 100), 0)
+    m.paste(255, (10, 10, 60, 80))
+    d = bridge.remove_named_prompt(m, "the plant", "Preserve the railing.")
+    assert d.startswith("Remove the plant inside") and d.endswith("Preserve the railing. Also remove the red rectangle itself."), d
+    q = bridge.remove_prompt(m, 0, "remove the plant, preserve the railing")
+    assert q.startswith("Remove the plant that is") and "Preserve the railing. Also remove" in q, q
     assert bridge.clean_remove_name("\"The miniature robot held in the hand.\" It is small.") == "the miniature robot"
     assert bridge.clean_remove_name("brown goat inside the red outline") == "the brown goat"
     assert bridge.clean_remove_name("person in the foreground") == "the person"
@@ -87,7 +98,7 @@ def test_bridge():
 
 def test_models_and_manifest():
     styles = {m.key: m.modes["remove"].remove_style for m in models.MODELS if "remove" in m.modes}
-    assert styles == {"flux3": "E", "flux2": "F", "qwen": "", "fibo": "F"}, styles
+    assert styles == {"flux3": "E", "flux2": "F", "qwen": "", "fibo": "F", "ideogram46": ""}, styles
     # Flux 3: the upsampler is a required file of Remove, so a missing one locks the whole model (user 16.11., choice a)
     assert UPS in manifest.mode_required("flux3", "remove") and not manifest.mode_alone("flux3", "remove")
     assert manifest.describe_writers("flux3")[0] == UPS
@@ -115,6 +126,17 @@ def test_window():
         app.t_prompt.insert("1.0", "the dog")
         assert app._request().remove_target == ("the dog" if style else "") or k == "qwen", k
         app.t_prompt.delete("1.0", "end")
+        # Fill with an empty field (user 7.12.): only Qwen and Flux 3 say so and send it
+        app.v_mode.set("inpaint")
+        app._on_model()
+        app.t_prompt.delete("1.0", "end")
+        app._prompt_placeholder(focused=False)
+        blends = {"qwen": "flat", "flux3": "denoise"}.get(k, "")
+        assert app._ph.cget("text") == (models.FILL_EMPTY_PLACEHOLDER if blends else models.FILL_PLACEHOLDER), k
+        assert app._request().fill_empty == blends, k
+        app.v_mode.set("remove")
+        app._on_model()
+        assert app._request().fill_empty == "", k
     app.v_model.set("flux3")
     app.v_mode.set("edit")
     app._on_model()

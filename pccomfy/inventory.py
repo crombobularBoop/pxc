@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import manifest, models, workflows
+from . import manifest, models, sdxl, workflows
 
 BUNDLED_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "workflows"
 
@@ -65,8 +65,12 @@ class Status:
 
 
 class Inventory:
-    def __init__(self, lists: dict, nodes=None, mapping: dict | None = None):
+    def __init__(self, lists: dict, nodes=None, mapping: dict | None = None, models_dir=None):
         self.lists = {k: list(lists.get(k) or []) for k in LIST_KINDS}
+        # ComfyUI's models folder on this computer (SDXL detection reads checkpoint headers there); None = network mode or not
+        # known yet: every checkpoint counts (SX2). The window sets it once the folder is known (SX4).
+        self.models_dir = models_dir
+        self._sdxl: tuple | None = None
         # None = node classes not read; a comfy.NodeProbe asks ComfyUI one class at a time (no 5 MB /object_info)
         self.nodes = None if nodes is None else (nodes if hasattr(nodes, "_known") else set(nodes))
         self.mapping = dict(mapping or {})
@@ -90,6 +94,48 @@ class Inventory:
             return ()
         return tuple(c for c in classes if c not in self.nodes)
 
+    # ---------- Custom model (CM4, user 4.12.; docs/plan/custom-model.md): the model files the user brings ----------
+    # The model keeps its key "sdxl" (choice A, 4.12.); it takes every file custom_model.detect recognises in ComfyUI's
+    # checkpoints and diffusion_models folders. The gear window lists them all (a file not recognised or missing a part with a
+    # warning sign); the main window offers only the runnable ones (choice A, 4.12.).
+
+    def custom_files(self) -> list[tuple]:
+        """(folder, name, custom_model.Info) of every custom model file, checkpoints first. In network mode (no folder) every
+        checkpoint counts as an SDXL checkpoint with its encoders and VAE (as before CM4: nothing can be read). Read once
+        per inventory and folder."""
+        from . import custom_model as cm
+        if self._sdxl is None or self._sdxl[0] != self.models_dir:
+            lists = {"checkpoints": self.lists.get("checkpoint", []), "diffusion_models": self.lists.get("unet", [])}
+            found = cm.detect(lists, self.models_dir, skip=_own_model_files())
+            if self.models_dir is None:
+                found = [(f, n, cm.Info(cm.SDXL, True, True)) for f, n, _i in found]
+            self._sdxl = (self.models_dir, found)
+        return list(self._sdxl[1])
+
+    def custom_info(self, name: str) -> tuple:
+        """(folder, Info) of a custom model file ("checkpoints", NONE when it is not among them)."""
+        from . import custom_model as cm
+        return next(((f, i) for f, n, i in self.custom_files() if n == name), ("checkpoints", cm.NONE))
+
+    def custom_names(self) -> list[str]:
+        """Every custom model file, as ComfyUI lists it (the choices of the gear window's rows)."""
+        return list(dict.fromkeys(n for _f, n, _i in self.custom_files()))
+
+    def custom_missing(self, name: str) -> list[str]:
+        """What keeps a custom model file from running, as words for the window ([] = it runs)."""
+        from . import custom_model as cm
+        return cm.missing_for(self.custom_info(name)[1], self.lists.get("clip", []), self.lists.get("vae", []))
+
+    def custom_parts(self, name: str) -> dict:
+        """The separate text encoder and VAE files PxC found for a custom model file ({part: file})."""
+        from . import custom_model as cm
+        return cm.find_parts(self.custom_info(name)[1], self.lists.get("clip", []), self.lists.get("vae", []))[0]
+
+    def sdxl_checkpoints(self) -> list[str]:
+        """The custom model files that run (recognised, nothing missing): what the model offers in the main window (the
+        name is the one of SX2, when only SDXL checkpoints counted)."""
+        return [n for n in self.custom_names() if not self.custom_missing(n)]
+
     # ---------- tabs and modes ----------
 
     def mode_status(self, key: str, mode: str) -> Status:
@@ -102,6 +148,9 @@ class Inventory:
         m = models.BY_KEY.get(key)
         if m is None or key not in manifest.TABS:
             return Status("ready")
+        if key in manifest.ANY_CHECKPOINT:      # SDXL (SX3): free once one SDXL checkpoint is found and not hidden
+            opt = self.missing(manifest.TABS[key].optional)
+            return Status("ready", (), opt) if sdxl.visible(self.sdxl_checkpoints()) else Status("missing", (sdxl.ANY_FILE,), opt)
         own = self.missing(manifest.tab_required(key))
         if own:
             return Status("missing", own)
@@ -205,9 +254,11 @@ class Inventory:
 
     def additional_rows(self) -> list[tuple]:
         """The helpers several models share ("Additional models"): (file, found, what it is for, model keys using it)."""
-        return [(f, self.found(f.name), manifest.ADDITIONAL_KINDS[f.kind], manifest.used_by(f.name))
+        # a tool's file of another kind (RMBG-3.0 is a diffusion model, 30.11.) shows its own use line
+        return [(f, self.found(f.name), manifest.ADDITIONAL_KINDS.get(f.kind) or manifest.ADDITIONAL_USE.get(f.name, ""),
+                 manifest.used_by(f.name))
                 for f in manifest.FILES.values()
-                if f.kind in manifest.ADDITIONAL_KINDS and (manifest.used_by(f.name) or f.name in manifest.TOOL_FILES)]
+                if f.name in manifest.TOOL_FILES or (f.kind in manifest.ADDITIONAL_KINDS and manifest.used_by(f.name))]
 
 
 # ---------- reading ComfyUI ----------
@@ -231,12 +282,13 @@ def bundled_classes() -> list:
     return _BUNDLED_CLASSES
 
 
-def fetch(comfy, mapping: dict | None = None) -> Inventory:
-    """Read the lists from a ``comfy.ComfyUI``. Raises ComfyError when the server cannot be reached."""
+def fetch(comfy, mapping: dict | None = None, models_dir=None) -> Inventory:
+    """Read the lists from a ``comfy.ComfyUI``. Raises ComfyError when the server cannot be reached. ``models_dir``: ComfyUI's
+    models folder on this computer, for the SDXL detection (None = every checkpoint counts)."""
     raw = comfy.inventory_raw(bundled_classes())
     if os.environ.get("PCCOMFY_SIMULATE_NO_MODELS"):    # test start of a new user ("test new user.bat"):
         raw = {**raw, **{k: [] for k in LIST_KINDS}}     # ComfyUI answers, but its model folders look empty
-    return Inventory({k: raw.get(k) for k in LIST_KINDS}, raw.get("nodes"), mapping)
+    return Inventory({k: raw.get(k) for k in LIST_KINDS}, raw.get("nodes"), mapping, models_dir)
 
 
 # ---------- messages ----------
@@ -303,11 +355,18 @@ def _loader_files(graph: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _own_model_files() -> tuple:
+    """The diffusion and checkpoint files of PxC's own models (no custom model; SAM 3 and the like are no model either)."""
+    return tuple(x for n, f in manifest.FILES.items() if f.kind in ("unet", "checkpoint") for x in (n, *f.aliases))
+
+
 def preflight(inv: Inventory | None, key: str, mode: str) -> list[str]:
     """What stops a run of this tab and mode, as readable lines (empty = go). A tab that is not in the manifest (a workflow
     of your own) and an inventory that was never read (ComfyUI not reachable) never stop anything."""
     if inv is None or key not in manifest.TABS:
         return []
+    if key in manifest.ANY_CHECKPOINT:          # SDXL (SX3): no fixed files, one SDXL checkpoint that is not hidden
+        return [] if sdxl.visible(inv.sdxl_checkpoints()) else [f"missing: {_one(sdxl.ANY_FILE)}"]
     lines = [f"missing: {_one(f)}" for f in inv.missing(mode_files(key, mode))]
     lines += [f"missing node {c}" + (f": install {p[0]}" + (f" ({p[1]})" if p[1] else "") if (p := manifest.node_pack(c)) else "")
               for c in inv.missing_nodes(manifest.mode_nodes(key, mode))]

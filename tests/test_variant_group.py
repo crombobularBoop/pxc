@@ -40,7 +40,7 @@ def main():
     res = run(b, 3)
     d = pc.docs[0]
     g = d.layers[-1]
-    assert res["group"] == g["id"] and g["name"] == "Fill Selection 3" and g["visible"], g.get("name")
+    assert res["group"] == g["id"] and g["name"] == "Krea 2 Fill Selection #3" and g["visible"], g.get("name")
     assert len(d.layers) == n_before + 1, "the variants are not all in the group"
     assert [m["id"] for m in reversed(g["members"])] == res["layers"], "order changed (#1 must be on top)"
     assert [m["visible"] for m in reversed(g["members"])] == [True, False, False]

@@ -210,6 +210,10 @@ def main():
             assert refslots.retag(conv, sb, sa) == text_in(sa), (a, b, conv)          # there and back: the same text
     assert refslots.retag("<ref_image_0> and <ref_image_2>", "<ref_image_{i}>", "<image{n}>") == "<image1> and <image3>"   # 0 = the picture
     assert refslots.retag("image 2, myimage 2, image 22", "image {n}", "<image{n}>") == "<image2>, myimage 2, image 22"
+    # T1 5.12.: the bridge writes every rule's names in the model's form when it sends ("image 2" reached MiniMax as is)
+    assert refslots.to_style("the gnome from image 2 and <image3>", "<Picture {n}>") == "the gnome from <Picture 2> and <Picture 3>"
+    assert refslots.to_style("<Picture 2> and <ref_image_2>", "<image{n}>") == "<image2> and <image3>"
+    assert refslots.to_style("image 2", "") == "image 2"
 
     # Describe writes a visible line into the prompt field; a second Describe replaces it, an edited line is left alone
     rs = refslots.RefSlots()

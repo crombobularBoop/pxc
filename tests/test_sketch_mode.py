@@ -290,7 +290,7 @@ def test_window():
     pick("fibo", "sketch")
     req = app._request()
     assert not req.enhance and req.workflow.endswith("fibo2-edit.json")
-    # a model without Sketch: back to Edit canvas
+    # a model without Sketch: back to Edit image
     pick("krea2", "txt2img")
     pick("flux3", "sketch")
     pick("moss", "txt2img")

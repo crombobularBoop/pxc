@@ -4,3 +4,4 @@
 *.terms text eol=lf
 *.png binary
 *.jpg binary
+*.command text eol=lf

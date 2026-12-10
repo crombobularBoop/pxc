@@ -59,7 +59,7 @@ def main():
     # the function list (one chip since 20.11.): Refine below Edit, then Upscale, two functions again (user 22.11.; one
     # entry "Upscale / Refine" from 6.11. until then)
     assert app.rb_modes["upscale"].shown and app.rb_modes["refine"].shown and not hasattr(app, "rb_scale_fn")
-    assert app._mode_order == ["txt2img", "outpaint", "inpaint", "remove", "edit", "refine", "upscale"], app._mode_order
+    assert app._mode_order == ["txt2img", "layout", "outpaint", "inpaint", "remove", "edit", "refine", "upscale"], app._mode_order
     assert app.rb_modes["refine"]["text"] == "Refine Image" and app.rb_modes["upscale"]["text"] == "Upscale"
     assert app.v_fn.get() == "inpaint"                                  # Fill lights its own button
     assert not shown(app.f_scale)

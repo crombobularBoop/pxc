@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 from pccomfy import comfy, config as cfgmod, inventory, manifest, models, workflows  # noqa: E402
 
 LOADERS = {cls: (kind, fld) for kind, (cls, fld, _f) in manifest.KINDS.items()}
+LOADERS["LoraLoader"] = ("lora", "lora_name")      # a LoRA on model and text encoder (Ideogram 4.6's Magic Prompt LoRA, 9.12.)
 
 
 def workflow_files(name):
@@ -45,7 +46,12 @@ def full_lists():
     lists = {k: [] for k in manifest.KINDS}
     for f in manifest.FILES.values():
         lists[f.kind].append(f.name)
+    # a model file of the user's own for Custom model (CM4): PxC's own checkpoints (SAM 3) are no custom model
+    lists["checkpoint"].append(USER_CHECKPOINT)
     return lists
+
+
+USER_CHECKPOINT = "my_sdxl_model.safetensors"
 
 
 def test_manifest():
@@ -68,7 +74,7 @@ def test_manifest():
     for m in models.MODELS:
         assert m.key in manifest.TABS, m.key
         assert tuple(m.requires) == manifest.tab_required(m.key), m.key
-        assert m.requires, m.key
+        assert m.requires or m.key in manifest.ANY_CHECKPOINT, m.key      # SDXL: any SDXL checkpoint, no fixed files (3.12.)
 
 
 def test_checksums():
@@ -89,6 +95,8 @@ def test_workflows_covered():
         for mode, mo in m.modes.items():
             known = set(manifest.mode_required(m.key, mode)) | set(manifest.mode_optional(m.key, mode))
             for kind, name in workflow_files(mo.workflow):
+                if kind == "checkpoint" and m.key in manifest.ANY_CHECKPOINT:
+                    continue        # SDXL: the checkpoint the user picks goes in there (3.12.)
                 assert name in manifest.FILES, (m.key, mode, name, "not in the manifest")
                 assert manifest.FILES[name].kind == kind, (name, kind)
                 assert name in known, (m.key, mode, name, "loaded by the workflow but not listed for this tab/mode")
@@ -146,6 +154,20 @@ def test_status():
     assert i2.mode_status("flux3", "edit").state == "ready" and i2.mode_status("flux3", "upscale").state == "missing"
     assert i2.mode_status("flux3", "refine").state == "missing"
     assert [f.name for f in i2.mode_status("flux3", "upscale").missing] == ["Flux 3\\flux-3-image-klein-restore.safetensors"]
+
+    # G47 (user 8.12.): MiniMax Expand without its LoRA (renamed, or the file linked in the settings is gone): only Expand
+    # is locked, MiniMax stays; a renamed copy linked in the settings is enough
+    mm = "MiniMax\\minimax-h3-image-outpaint.safetensors"
+    lists = full_lists()
+    lists["lora"].remove(mm)
+    i2 = inventory.Inventory(lists, nodes=inv.nodes)
+    assert i2.tab_status("minimax").state == "ready" and i2.mode_status("minimax", "outpaint").state == "missing"
+    assert i2.mode_status("minimax", "edit").state == "ready"
+    lists["lora"].append("MiniMax\\my-outpaint.safetensors")
+    i2 = inventory.Inventory(lists, nodes=inv.nodes, mapping={mm: "MiniMax\\my-outpaint.safetensors"})
+    assert i2.mode_status("minimax", "outpaint").state == "ready"
+    i2 = inventory.Inventory(lists, nodes=inv.nodes, mapping={mm: "MiniMax\\gone.safetensors"})
+    assert i2.mode_status("minimax", "outpaint").state == "missing" and i2.tab_status("minimax").state == "ready"
 
     # the Flux 3 diffusion model missing: the whole tab is out
     lists = full_lists()
@@ -236,6 +258,8 @@ def test_graph_names():
         for w in m.workflows():
             graph = json.loads((ROOT / "workflows" / w).read_text(encoding="utf-8"))
             files, _ = full.check_workflow(graph)
+            if m.key in manifest.ANY_CHECKPOINT:      # SDXL: the run puts the checkpoint the user picked in (3.12.)
+                files = [f for f in files if f[0] != "checkpoint"]
             assert not files, (w, files)
 
 

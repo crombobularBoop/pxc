@@ -6,9 +6,228 @@ entry here.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-10
+
+### Updating from 1.2.x
+- **Installed with git:** press **Update now** in gear ▸ Other settings, then restart PxC.
+- **Installed from the ZIP:** download **Source code (zip)** below, *not* the portable ZIP. Open it, go into its folder
+  `pxc-<version>` and copy everything in it over your PxC folder (replace the files), then restart PxC. Unpacking the
+  ZIP into your folder only adds a new folder and keeps the old version. Your settings stay; the setup script need
+  not run again.
+- **The portable ZIP** (`pxc-<version>-windows-portable.zip`) is for new installs on Windows; you don't need to switch. It starts with its own, fresh settings.
+- **macOS (beta):** download `pxc-1.3.0-macos.zip` below; the steps are in the README, "Install on macOS (beta)".
+
+### Added
+- **A lock in Layout to Image, Cut out, Queue and Settings**: locked (the start), the window moves with PxC; unlocked,
+  it stays where you put it, and PxC opens it there next time.
+- **Fill Selection with an empty prompt** (Qwen Image 2.1 and Flux 3): the selection blends into its surroundings, for
+  example to cover a stain. With a prompt nothing changes.
+- **Fill Selection with a reference image** (Qwen Image 2.1, Flux 2, Flux 3): put one image into the slot under the
+  prompt and say what to do with it, e.g. “place the cup from image 2 on the table” (type @ to pick its name); the object
+  lands inside your selection. With an image Generate waits for a prompt. Flux 3 shows a flask (experimental).
+- **Choose a variant** for Fill Selection and Remove Selection: with ×2 or ×3, a small window beside PxC shows every
+  variant when all are done ("Waiting for results…" over PxC while they go into PhotoCraft). A click shows that one in PhotoCraft, Apply keeps it, Keep all keeps every layer, Discard all
+  (or ✕) keeps none (Other settings, Fill & Remove, "Add all as layers" turns the window off). Fill and Remove start at ×3 when you
+  switch to them (your own number: "Variants at start" there), the other functions go back to ×1. While the window
+  is open, PxC starts nothing new and queues nothing: make your choice first.
+  Drag its corner to make the pictures larger or smaller; the button in its header shows them side by side or one
+  below the other (both are remembered).
+- **Your models**, for Text to Image with your own model files from ComfyUI's checkpoints and diffusion_models folders:
+  SD 1.5, SDXL (Pony, Illustrious and NoobAI too), SD 3.5, Flux 1, Chroma and Anima. PxC recognises the family of each file
+  by itself and finds the text encoders and VAE a file does not bring along; a file it does not recognise, or one that
+  misses a part, shows a warning sign and the reason in the settings. You pick a file under the model chip (choose, hide or
+  remove them in the settings). With a negative prompt that opens like the Advanced settings, can be made taller and is
+  kept for each file, Clip skip and Prediction for SD 1.5 and SDXL, and Save settings and custom LoRAs for each file. Each
+  file starts from a value preset of its family you pick in the settings (for example "SDXL · Fast (few steps)"); until
+  then PxC suggests one from the file name. SD 3.5, Flux 1, Chroma and the presets "SDXL · Pony" and "Anima · Standard"
+  are not tested with PxC yet: a flask sign marks them as experimental. "Find models" brings back every file found
+  (your preset picks stay), "Find preset" puts the recognised preset back for one file.
+- **Hires fix** for SDXL files in Your models (Advanced settings): the picture is drawn at the
+  model's own size, made larger with 4x-UltraSharp (or Lanczos) and drawn again 1.5 or 2 times larger with more detail
+  (Denoise 0.5 at the start); the result opens as a new document.
+- **Expand Image for MiniMax H3 Image**, with ausboss' outpaint LoRA (155 MB, in the MiniMax download list): the new
+  margin is filled at about 4 MP and the picture stays in place. Describe only the surroundings in the prompt. Without
+  the LoRA (or the file picked for it in the settings) only Expand is locked, the rest of MiniMax works.
+- **A die beside the seed** sets it back to random (-1); it shows whenever the seed is not -1.
+- **Z-Image Base** as a variant of Z-Image Turbo (pick its file in Model Links): 30 steps at CFG 4, with a negative
+  prompt field; Turbo stays as it was.
+- **Clean VRAM** in the ⋯ menu: unloads every model from the GPU memory in ComfyUI (grey while a run is on).
+- **Save every image automatically** (Other settings, Save image): every picture of Text to Image and Layout to Image
+  goes into the save folder as soon as it is ready, named with model and function and ending in "-pxc"; "Set to ComfyUI
+  output folder" points the folder at ComfyUI's output. Saved pictures keep their settings: drop one on PxC (or "Load
+  from image…" in the ⋯ menu) and choose in the small window "Load settings" beside PxC: only its prompt or all its
+  settings, Layout to Image with its boxes (its window opens with them). The file name
+  pattern has a new placeholder {model}.
+- **Cut out** is one window now (the scissors, bottom right): the tabs SAM 3 (what was Pick object), BiRefNet, RMBG-2.0
+  and the new **RMBG-3.0**, which draws a soft mask also for glass, hair and smoke, optionally with a note what the object
+  is made of, and a Hard edge box (needs ComfyUI 0.46). You see the mask before you use it; with a selection only its
+  area is used. The window minimises to its header (the button in it, or a double-click on the header). A round arrow
+  beside its title reads the picture (or your selection) from PhotoCraft again.
+- **Create layer with mask** in that window puts the object on a new layer with an editable layer mask; your selection
+  stays as it is. **Use as selection** now works for every tab.
+- **Trigger words of your LoRAs:** with the optional ComfyUI-Lora-Manager installed in ComfyUI, a tag icon in a custom
+  LoRA's row opens its trigger words (a word, several, or a whole sentence); a click adds one to the prompt, "Add all"
+  takes them all (also a short one like "cyborg" beside "cyborg style"). Other settings has a section LoRA Manager: whether it was found, "Add trigger words when a LoRA is
+  picked" and "Open LoRA Manager".
+- **Custom LoRAs fold out on their own:** their own row above the Advanced settings, opened and closed by itself;
+  closed, it says how many LoRAs are on.
+- **Z-Image Turbo**, a fast photo-real model for Text to Image (8 steps): the canvas size up to 4 MP at the start, "Enhance my Prompt
+  with LLM" with its own text encoder (off at the start). About 12 GB of files.
+- **Anima**, an anime and illustration model for Text to Image (Turbo, about 10 steps): up to 1 MP, with a negative prompt
+  under the prompt that is kept as you type it, and custom LoRAs. About 5.6 GB of files.
+- **Layout to Image** (MOSS Image): draw boxes on a black canvas where objects, people and texts go, say what each one is
+  (double-click a box to type it there; the exact words of a text box), then Generate. Boxes are drawn, moved and
+  copied as in the box editor of ComfyUI-KJNodes (Ctrl+drag draws over a box). The prompt is written in the Layout
+  window or in the main field, and the Text to Image styles work here too. Each box shows its number and type and keeps
+  its colour; the list sorts by drag and drop. Like KJNodes: Output, Grid (guides, snap to grid) and Text options on
+  top (grid and font size as sliders), Templates, Show JSON and Copy JSON. Each box has one colour (Box colour): a colour you pick
+  goes onto the object with MOSS Image and Ideogram 4; Flux 3 ignores it (the swatch is grey there). The
+  canvas follows the shape of the picture in front in PhotoCraft. The window can be minimised; Ctrl+Enter generates
+  from it, and while a Layout to Image run is on, Generate puts the next one in the queue. Needs a current
+  ComfyUI-KJNodes.
+- **Layout to Image with Flux 3 Klein:** the same boxes for Flux 3, without the prompt writer (as fast as Text to
+  Image). Boxes are objects or texts; say colours in the description and put a text box's words in its Text field.
+- **A new colour picker** for the box colour: a colour field, a hue bar, Hex and the colours you used last, in the
+  look of PxC instead of the Windows dialog.
+- **Ideogram 4**, a ninth model that places objects and text precisely: Text to Image and Layout to Image, with the
+  presets Quality, Default and Turbo in the Advanced settings. In Text to Image its own text encoder always rewrites
+  your prompt into the JSON that Ideogram needs (↻ for a new text). About 19 GB of new files (it uses the Qwen Image text
+  encoder); needs ComfyUI 0.46 or newer and a current ComfyUI-KJNodes.
+- **Ideogram 4.6**, its own model next to Ideogram 4: Text to Image, Edit Image, Multi image edit, Fill Selection (also with an empty
+  prompt or a reference image), Remove Selection, Expand Image and Layout to Image (about 2.5 times faster than Ideogram 4). With "Enhance my Prompt with LLM" its Magic Prompt rewrites your prompt into a detailed
+  caption; off, your words go in as they are. Edit keeps the unchanged parts of the picture pixel for pixel. About 10.4 GB of new files (non-commercial licence, Hugging
+  Face login); needs ComfyUI 0.48 or newer.
+- **Reroll every run:** beside the new ↻ icon (it replaces the "Reroll prompt" button), a checkbox lets the text model
+  write a new prompt on every Generate click.
+- **Right-click in a text field** (prompt and every other field): Cut, Copy, Paste, Select all.
+- **Keys C and L:** C opens and closes the Cut out window, L the Layout window (in Layout to Image). Q, A, C and L
+  work in every PxC window, not only in the main one.
+- The **Queue** window can be minimised to its header, like the Layout and Cut out windows.
+- The **Queue** can show the newest runs on top: the button "Oldest first" / "Newest first" above the list (with Newest
+  first the finished runs move below), and a scroll bar when the list is longer than the window.
+- **Cut out** says under the picture what each tab's model is good at.
+- The **Layout window** shows Stop run and Stop all beside Generate while a run is on.
+
+### Changed
+- Ideogram 4 Text to Image shows "Enhance my Prompt with LLM" ticked and greyed out (it always writes its prompt),
+  with Reroll prompt and "Reroll every run" always beside it.
+- Krea 2 Text to Image starts with the sampler euler_ancestral and the scheduler beta.
+- Flux 3 Fill Selection has "Send selection in original size" again, to test it on large pictures (off at the start).
+- The size row in the Advanced settings goes up to **8 MP** (more than 4 MP is experimental); in Fill and Remove
+  Selection it says "Send selection in original size"; its tooltip starts with a VRAM warning. Qwen Image 2.1
+  stops at 4 MP on GPUs with less than 20 GB VRAM and at 6 MP above (Text to Image excepted).
+- The model list is alphabetical; Your models comes last, behind a thin line.
+- **Edge feather** goes up to 20 % (was 10 %) for a wider soft seam.
+- **Style prompts is now called Prompt Templates**, with that title in its window, and the window opens beside PxC like
+  the Settings, its top level with the top of PxC, with an ✕ at the top right.
+- **Qwen Image 2.1's Turbo LoRA** is back in the main window, right under "Enhance my Prompt" (it was in the Advanced
+  settings); Qwen Image 2.1 Turbo, which has it built in, shows no LoRA row.
+- The slider **Mask density** is gone from the Advanced settings: every result comes with its layer mask at full
+  density (Flux 3 Fill Selection started at 0 % before). Context, Edge feather and Layer mask stay.
+- **Remove Selection blends in better:** the result covers the whole selection with a soft edge of 8 % outside it, and
+  the small shift and the brightness change the model drew around it are taken back, so no
+  bright seam or jump in the picture shows at the edge.
+- The tab **Insert reference** (Flux 3, under Fill) is gone: Fill Selection with a reference image does the same, also
+  with Qwen and Flux 2, and works with any selection, not only a rectangle.
+- **Fill Selection says that it adds something new:** the tip and the README name Edit image for changing what is there
+  and Remove Selection for taking it away.
+- Fill Selection and Remove Selection have no tip line under the prompt any more: the grey hint in the empty prompt field
+  says what to type, the same way in both.
+- The flask sign (experimental) only marks **Your models** now, in the model list and in the settings list, no longer
+  the single files. The message under a file that is not offered says that a file it needs is missing.
+- **Cut out:** Find and the RMBG-3.0 note are hints inside their fields (no labels); Compute is a blue button at the
+  bottom left (SAM 3: Undo point and Clear points there, RMBG-3.0: Hard edge after Compute); Use as selection turns
+  blue once there is a result; BiRefNet and RMBG-2.0 lost their empty row on top.
+- **Draw layout** closes the Layout window on a second click; the box colour note says that the neon frame colour does
+  not reach the picture.
+- Other settings: Fill & Remove, Appearance & Maintenance, Save image, LoRA Manager in this order; the line
+  "Save every image from these modes automatically" breaks after the colon; "Find preset" looks like a button.
+- After you pick a LoRA, the name field has the focus and its text is selected: the next key press starts a search.
+- **Custom LoRAs:** Add opens the list of your LoRAs at once, typing narrows it and Enter takes the first one; a word that
+  is no LoRA does not stay in the field.
+- Your models: the row "Use canvas size up to" is gone for SD 1.5 and SDXL files, which always draw at their own sizes.
+- Your models: the Denoise row of Text to Image stands above the negative prompt.
+- Remove Selection starts with a narrower soft edge (Edge feather 4 % instead of 10 %).
+- The warning that small selections do not work well with Qwen is gone: in a test they did.
+- **Edit canvas** is called **Edit image** now.
+- The tip under the prompt of Edit is shorter and points to Style prompts.
+- **Multi image edit** is marked experimental (a flask in the Edit list; its tooltip advises one reference image per
+  edit), and Fibo no longer offers it: in a test it repainted the whole picture.
+- Five Edit and Sketch styles hit their look better: Film look (cool blue night), Etching (cross-hatched), 1930s
+  rubber-hose cartoon, 90s anime (VHS grain) and Synthwave (neon retro) have new texts.
+- The layer group of a run with several pictures is named like its layers, with the model: "Qwen Image 2.1 Fill
+  Selection #3" instead of "Fill Selection 3".
+- **Generate** with nothing changed since the last run (same settings, prompt, seed and picture) says “Same as the last run” and makes no picture; a second click runs it anyway.
+- The Queue, Layout and Cut out windows stay on screen when PhotoCraft is minimised; each has its own minimise button.
+- In the **Layout window** the colour swatch alone opens the colour picker (a second click closes it); the picker shows the last colours in two rows of five.
+- The **Layout window** can be made narrower: the hint line at the bottom is gone, its tips are behind the "?" top left beside Output, and Ctrl held over a box shows a crosshair.
+- **Stop batch** is called **Stop all** now. It shows as soon as something of the window waits in the queue,
+  and it stops the run and everything of the window that waits (batches of the ⋯ menu that wait go on).
+- **Two icons became one:** the Pick object button is gone, and the scissors open the Cut out window with everything
+  in it (the "Both" entry is gone too).
+- The settings page "Additional" is called **Cut out & Preview** now: it holds the files of the Cut out window and the
+  live preview, as before.
+- **The settings window fits its content:** Model Links is as high as the open model's page (at most 85 % of the
+  screen, a longer page scrolls), Other settings as high as its content; you can only change the width by hand now.
+  The mouse wheel over an SDXL checkpoint list scrolls the page instead of changing the checkpoint.
+- MiniMax Text to image no longer suggests ticking "Enhance my Prompt with LLM": a blind test showed no better pictures
+  with it, only longer runs.
+
 ### Fixed
+- Qwen Image 2.1 on 8 GB cards could freeze ComfyUI in the middle of a run; PxC no longer asks ComfyUI for its status
+  while a picture is being made (ComfyUI issue #17435).
+- With PxC on a monitor left of the main one, the Sampler list opened on the other screen.
+- Fill and Remove Selection on large pictures are faster: the soft edge of a large selection took up to 9 s per
+  variant and is now ready in under a second, and with ×2 or ×3 PxC talks less to PhotoCraft.
+- Layer mask **hard (from selection)** uses the selection the run started with: a selection changed while the run is on no longer leaves the result without a mask.
+- The question "Are you sure you want to close PxC?" stays in front when you click into the queue, Cut out or the settings.
+- PhotoCraft 0.24.2 no longer shows “unknown command "updates.status"” when you click the circular arrow next to
+  ComfyUI; PxC reads PhotoCraft's version where 0.24 names it.
+- **Edit image** keeps real transparency: when Qwen Image 2.1 removes a background, the result arrives see-through in
+  PhotoCraft; before, it had a solid fill and a glow around the subject.
+- **Scribble on photo:** a scribble of two parts close together (two figures) is redrawn in one go on large pictures too;
+  before, at 8 MP only the larger part changed and the other showed through faintly.
+- **Multi image edit:** a typed “image 2” now reaches Qwen (“<image2>”) and MiniMax (“<Picture 2>”) in the name they understand.
+- **Remove Selection** with a typed text like “remove the plant, preserve the railing” no longer sends “Remove the remove the plant …”;
+  the part after the comma becomes its own sentence.
+- **Denoise** in Text to image: 0.9 no longer makes a whole new picture on fast models (Z-Image, Qwen, MOSS, Krea 2, Fibo,
+  MiniMax); every value below 1.0 starts from the picture and changes it step by step. Qwen changes the picture more,
+  as much as the other models.
+- **Custom LoRAs** stays closed (arrow dimmed) while a model has no LoRA; only Add opens it, and it closes again when the last LoRA is removed.
+- The PxC window opened last (queue, settings, Cut out, Layout …) is in front of the others, and the close question
+  always stands in front of them all.
+- When PhotoCraft closes, PxC and its small windows go at once, not about 3 seconds later.
+- Grey entries in PxC's menus show their tooltip too; it says why they are grey.
+- **Ctrl+V, Ctrl+C, Ctrl+A and the other Ctrl shortcuts** now work with any keyboard layout (Russian, Greek …), not only
+  with a Latin one.
+- The queue, settings, Layout, Cut out and batch windows open on the left of PxC when there is no room on its right.
+- Windows: the queue and PxC's other small windows no longer stay behind PhotoCraft when you click into it;
+  like the gear window, they stay above the PxC window, and they step aside with PxC while a PhotoCraft menu is open.
+- Closing or minimising PhotoCraft left PxC's small windows (the close question, the queue, the Layout window …) on
+  screen after PxC was gone; they now go and come back together with PxC.
+- Windows: after a run, typing could do nothing in PxC and its small windows (keys and fields) until you clicked into
+  another program and back; a click into a PxC window now always takes the keyboard.
+- The Generate button could stay "Add to queue" after the runs were over, for example when PhotoCraft did
+  not hand over the picture of a queued run; it comes back now.
+- "The job finished without output images" on every run on some systems (for example with ComfyUI's
+  `--disable-smart-memory`): ComfyUI reports a run as done a moment before its result can be read, and PxC now waits
+  for it (issue #9).
+- With the Qwen Image 2.1 Turbo file, a blue dot beside Steps marked it as changed when ComfyUI's file list came
+  after the window had started; the values the Turbo file sets count as startup values now (issue #9).
+- Linux: PhotoCraft as an AppImage can be chosen during setup (the file dialog showed only a file called
+  `photocraft`); PxC also looks in your home folder and `~/AppImages`, says when an AppImage is not executable, and
+  remembers the path you chose (issue #8).
 - Windows setup: a Python under a user folder with umlauts (for example `C:\Users\Jörg`) was reported as not
   found; the setup finds it now.
+- Windows portable ZIP: the unused helper programs of pip and venv (`f2py.exe`, `wsdump.exe` and similar), which two
+  virus scanners flagged as a false alarm, are no longer in the ZIP.
+- When PhotoCraft does not save the picture of a run, PxC says so clearly instead of showing a temp file path, and a
+  picture that is still being written is read again (issue #7).
+- When the connection to PhotoCraft breaks off in the middle of a step that changes the document, PxC no longer sends
+  it a second time (which could add a layer twice); it says so instead (issue #7). A connection PhotoCraft closed
+  while a long run was computing is renewed before PxC sends the result, so that case still just works.
+- A model folder in ComfyUI's `extra_model_paths.yaml` whose path holds a `#` (for example `D:\AI#2\loras`) is found
+  again; only a `#` after a space starts a comment (issue #7).
 
 ## [1.2.0] - 2026-11-29
 
@@ -297,7 +516,10 @@ in your document.
 - Windows 10/11 and Linux, an NVIDIA graphics card, PhotoCraft 0.20.2 or newer.
 - One custom node pack: ComfyUI-KJNodes.
 
-[Unreleased]: ../../compare/v1.0.8...HEAD
+[Unreleased]: ../../compare/v1.2.0...HEAD
+[1.2.0]: ../../compare/v1.1.1...v1.2.0
+[1.1.1]: ../../compare/v1.1.0...v1.1.1
+[1.1.0]: ../../compare/v1.0.8...v1.1.0
 [1.0.8]: ../../compare/v1.0.7...v1.0.8
 [1.0.7]: ../../compare/v1.0.6...v1.0.7
 [1.0.6]: ../../compare/v1.0.5...v1.0.6

@@ -62,7 +62,7 @@ def main():
 
     # the model, its files, its start values
     m = models.BY_KEY["minimax"]
-    assert m.label == "MiniMax H3 Image" and models.SHORT["minimax"] == "MiniMax" and models.MODELS[-1] is m
+    assert m.label == "MiniMax H3 Image" and models.SHORT["minimax"] == "MiniMax" and models.ALL_MODELS[-6] is m   # Ming and Ideogram behind it since 30.11., SDXL and Z-Image since 3.12., Ideogram 4.6 since 9.12. (Anima in Your models, CM5)
     assert list(m.modes)[:3] == ["txt2img", "edit", "multi_edit"] and m.modes["txt2img"].workflow == WF.name    # Edit and Multi image edit: test_minimax_edit.py
     s = m.modes["txt2img"].settings
     assert s["gen_mp"] == 4 and s["downsize"] is False and s["enhance"] is False and s["layer_mask"] == "none"

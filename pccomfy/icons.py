@@ -85,17 +85,29 @@ _SAVE = [[(5, 3), (15.2, 3), (21, 8.8), (21, 19)] + _arc(19, 19, 2, 0, 90) + [(5
 SHAPES.update({
     "placeholder": [_rrect(4, 4, 16, 16, 3)],      # a function without a symbol of its own (img2img)
     "plus": [[(5, 12), (19, 12)], [(12, 5), (12, 19)]],
+    "flask": [[(9, 3), (15, 3)], [(10, 3), (10, 9), (4.5, 18.5)] + _arc(6.5, 19.5, 2, 210, 90, 4) + [(17.5, 21.5)]
+              + _arc(17.5, 19.5, 2, 90, -30, 4) + [(14, 9), (14, 3)], [(7.5, 15), (16.5, 15)]],   # experimental (CM, user 4.12.)
+    "tag": [[(3, 3), (12, 3), (21, 12), (12, 21), (3, 12), (3, 3)], _circle(7.5, 7.5, 1.5)],     # trigger words of a LoRA (user 3.12.)
     "gear": _gear(),
     "undo": _UNDO,
     "redo": _mirror(_UNDO),
     "info": [_circle(12, 12, 10), [(12, 16), (12, 11.5)], [(12, 8), (12.01, 8)]],    # a circled i (the tip under the prompt)
     "clock": [_circle(12, 12, 10), [(12, 6), (12, 12), (16, 14)]],     # the last runs (header, history.py)
     "eye":[_arc(12, 15.64, 10.64, 200, 340, 14) + _arc(12, 8.36, 10.64, 20, 160, 14) + [(2, 12)], _circle(12, 12, 3)],
+    # a die (five dots): the seed back to random, -1 (user 9.12.: "würfel symbol passt")
+    "dice": [_rrect(3, 3, 18, 18, 4)] + [[(x, y), (x + 0.01, y)] for x, y in ((8, 8), (16, 8), (12, 12), (8, 16), (16, 16))],
     "seed-last": _mirror([_arc(12, 12, 9, 0, 315, 28) + [(21, 8)], [(21, 3), (21, 8), (16, 8)]]),   # a counter-clockwise circle arrow: use the last seed again
     "refresh":[_arc(12, 12, 9, 0, 315, 28) + [(21, 8)], [(21, 3), (21, 8), (16, 8)]],    # a circle arrow, clockwise
     "menu": [[(4, 6), (20, 6)], [(4, 12), (20, 12)], [(4, 18), (20, 18)]],     # the hamburger in the footer (save, copy canvas)
     "dots": [_circle(5, 12, 1), _circle(12, 12, 1), _circle(19, 12, 1)],   # the ⋯ menu in the footer (user 24.11. evening)
+    # a chip with pins on four sides: Clean VRAM in the ⋯ menu (user 2.12.)
+    "chip": [_rrect(6, 6, 12, 12, 2), _rrect(9.5, 9.5, 5, 5, 1),
+             [(10, 2), (10, 6)], [(14, 2), (14, 6)], [(10, 18), (10, 22)], [(14, 18), (14, 22)],
+             [(2, 10), (6, 10)], [(2, 14), (6, 14)], [(18, 10), (22, 10)], [(18, 14), (22, 14)]],
     "minimize": [[(5, 12), (19, 12)]],              # the minimise button in the header
+    # Lucide lock / lock-open: the lock in the header of Layout, Cut out, Queue and Settings (user 9.12.)
+    "lock": [_rrect(3, 11, 18, 11, 2), [(7, 11), (7, 7)] + _arc(12, 7, 5, 180, 360) + [(17, 11)]],
+    "lock-open": [_rrect(3, 11, 18, 11, 2), [(7, 11), (7, 7)] + _arc(12, 7, 5, 180, 330)],
     "close": [[(6, 6), (18, 18)], [(18, 6), (6, 18)]],     # the close button in the header (no title bar)
     "chevron-up": [[(6, 15), (12, 9), (18, 15)]],
     "chevron-down": [[(6, 9), (12, 15), (18, 9)]],
@@ -117,6 +129,9 @@ SHAPES.update({
                + _arc(20, 8, 2, 270, 360) + [(22, 18)] + _arc(20, 18, 2, 0, 90) + [(4, 20)]],
     "list": [[(9, 6), (21, 6)], [(9, 12), (21, 12)], [(9, 18), (21, 18)], [(3, 6), (3.01, 6)], [(3, 12), (3.01, 12)],
              [(3, 18), (3.01, 18)]],
+    # the view switch of the variant window (user 10.12.): side by side / one below the other
+    "view-columns": [_rrect(3, 3, 18, 18, 2), [(9, 3), (9, 21)], [(15, 3), (15, 21)]],
+    "view-rows": [_rrect(3, 3, 18, 18, 2), [(3, 9), (21, 9)], [(3, 15), (21, 15)]],
 })
 
 
@@ -156,6 +171,9 @@ SHAPES.update({
     "fn-bbox_prompt": [_rrect(3, 3, 18, 18, 1.5), [(8, 8), (16, 8)], [(8, 12), (14, 12)],
                        [(3, 7), (3, 3), (7, 3)], [(17, 3), (21, 3), (21, 7)],
                        [(3, 17), (3, 21), (7, 21)], [(17, 21), (21, 21), (21, 17)]],
+    # Layout to Image: two boxes that overlap (window test 1.12.: "2 kästen die überlappen, ohne ein T"; was a frame
+    # with two boxes and a T, LB1 30.11.)
+    "fn-layout": [_rrect(3, 3, 13, 11, 2), _rrect(8, 10, 13, 11, 2)],
     "fn-outpaint": [_rrect(8, 8, 8, 8, 1.5)] + _dashed(2, 2, 22, 22),
     "fn-inpaint": _dashed(3, 3, 21, 21) + [_star(12, 12, 5)],
     "fn-remove": _dashed(3, 3, 21, 21) + [[(9, 9), (15, 15)], [(15, 9), (9, 15)]],

@@ -36,15 +36,15 @@ KINDS = {
 # helpers several models share, listed apart in the settings window as "Additional models" (user 30.10.), with their use
 # Own use line of a file under "Additional" with no model list behind it (the scissors work with every model, so no "...: Flux 3, Flux 2 ..."; user 6.11.)
 ADDITIONAL_USE = {
-    "birefnet.safetensors": "Remove background, Cut out in Multi image edit",      # shown as "(for: ...)", one pair of brackets (user 29.11.)
-    "rmbg-2.0.safetensors": "Remove background, second model",
-    "sam3.1_multiplex_fp16.safetensors": "Pick object",
+    "birefnet.safetensors": "Cut out window, and Cut out in the reference slots of Multi image edit",      # shown as "(for: ...)", one pair of brackets (user 29.11.)
+    "rmbg-2.0.safetensors": "Cut out window",
+    "sam3.1_multiplex_fp16.safetensors": "Cut out window, select by click",
+    "rmbg3_int8_convrot.safetensors": "Cut out window, glass, hair and smoke; needs ComfyUI 0.46",
 }
-ADDITIONAL_KINDS = {"bg_removal": "Remove background, Cut out in Multi image edit", "preview": "Live preview",
-                    "checkpoint": "Pick object"}
+ADDITIONAL_KINDS = {"bg_removal": "Cut out", "preview": "Live preview", "checkpoint": "Cut out"}
 # files of a tool that works with every model and belongs to no model's list (Pick object, 25.11.): the "Additional" page
 # lists them although no model names them
-TOOL_FILES = ("sam3.1_multiplex_fp16.safetensors",)
+TOOL_FILES = ("sam3.1_multiplex_fp16.safetensors", "rmbg3_int8_convrot.safetensors")    # + RMBG-3.0 of the Cut out window (30.11.)
 KIND_LABEL = {"unet": "Diffusion model", "clip": "Text encoder", "vae": "VAE", "lora": "LoRA", "preview": "Preview decoder",
               "bg_removal": "Background removal", "upscale_model": "Upscale model", "checkpoint": "Segmentation model"}   # only SAM 3 is a checkpoint (user 29.11.)
 
@@ -129,9 +129,11 @@ class TabSpec:
 
 
 _UPS = "flux2-vae.safetensors"
+_IDEO46_LORA = "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"
 _ULTRA = ("Flux 2\\ultra_real_v4.safetensors",)
 _UPSAMPLER = "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
 _TAEF2 = "taef2_decoder.pth"           # live preview of the Flux 2 latent: Flux 2, Flux 3, Fibo, MOSS
+_TAESDXL = "taesdxl_decoder.pth"       # live preview of the SDXL latent (user 3.12.)
 DESCRIBE_FALLBACK = "qwen3.5_9b_int8_convrot.safetensors"     # the LLM button and "Describe" in the reference slots (user 30.10.)
 # Sketch runs never without a writer (sketch round 2: 45 of 72 without, 64 of 71 with); missing, it locks only the tab
 # Sketch (user 9.11.). Flux 3 writes with BFL's upsampler, Qwen with its own qwen3.5 9B w4a8 (16.11. evening), Flux 2 with qwen3vl 4B and an instruction prompt (writer
@@ -144,6 +146,9 @@ TABS: dict[str, TabSpec] = {
         required=("flux3-image-klein-int8-convrot.safetensors", "qwen3vl_4b_int8_convrot.safetensors", _UPS),
         modes={
             "txt2img": ModeSpec(optional=(_UPSAMPLER,)),
+            # Layout to Image (LB2b, 3.12.): the KJNodes FLUX.3 builder, no writer; an older KJNodes greys out only this function
+            # (the upsampler: the shared Text to image graph names it, the writer never runs here)
+            "layout": ModeSpec(optional=(_UPSAMPLER,), nodes=("Flux3PromptBuilderKJ",), alone=True),
             # Remove (user 16.11., choice a): the upsampler writes the instruction for the typed object (E) and names the object of
             # an empty field. A required file of a mode that is not "alone": missing, the whole model is locked. The describe
             # graph loads it, not the edit workflow (tests/test_detection.py knows the writer files of Remove)
@@ -188,8 +193,7 @@ TABS: dict[str, TabSpec] = {
         optional=("qwen\\qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors", "taeqi2_1_decoder.pth")),      # no 9B int8 fallback in the list (user 6.11.): Describe uses the w4a8 writer of Qwen Text to image
     "fibo": TabSpec(
         required=("fibo2_edit_turbo_int8_convrot.safetensors", "qwen3vl_4b_int8_convrot.safetensors", _UPS),
-        modes={"multi_edit": _CUT_OWN_LLM,
-               "upscale": ModeSpec(requires=("4x-UltraSharpV2.safetensors",))},      # "4x UltraSharp first" starts on (user 7.11.): a required file. Fibo describes with its own 4B writer (user 6.11.): the 9B file is not listed
+        modes={"upscale": ModeSpec(requires=("4x-UltraSharpV2.safetensors",))},    # no Multi image edit since 5.12.      # "4x UltraSharp first" starts on (user 7.11.): a required file. Fibo describes with its own 4B writer (user 6.11.): the 9B file is not listed
         optional=(_TAEF2,)),
     "krea2": TabSpec(
         required=("krea2_turbo_int8_convrot.safetensors", "qwen3vl_4b_int8_convrot.safetensors", "qwen_image_vae.safetensors"),
@@ -197,7 +201,10 @@ TABS: dict[str, TabSpec] = {
     "moss": TabSpec(
         required=("moss_image_sft_int8_convrot.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors", "flux2-vae_small.safetensors"),
         # Text to image starts with the UltraReal LoRA on: a file the start values use is required (user 30.10.)
-        modes={"txt2img": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",))},
+        modes={"txt2img": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",)),
+               "bbox_prompt": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",)),
+               # Layout to Image (LB1, 30.11.): the KJNodes builder; an older KJNodes greys out only this function (9A)
+               "layout": ModeSpec(requires=("Moss\\lenovo_moss.safetensors",), nodes=("MossImagePromptBuilderKJ",), alone=True)},
         optional=("Moss\\lora_dmd2.safetensors", _TAEF2)),      # its own required 9B writer describes (6.11.)
     # MiniMax H3 Image (PLAN 2.0b, user 10.11.): UNet int8 ConvRot, text encoder nvfp4 (user 14.11.: probe on a 4070 Ti SUPER; nvfp4 runs on Ada too), VAE. The prompt writer (Qwen 3.5 9B w4a8)
     # starts off in every function since the Edit blind test (user 17.11.; on in Edit from 11.11.), so it is optional: the
@@ -206,8 +213,51 @@ TABS: dict[str, TabSpec] = {
         required=("minimax_h3_image_pruned_int8_convrot.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
                   "minimax_h3_image_vae_fp16.safetensors"),
         optional=("qwen3.5_9b_w4a8_gptq.safetensors",),
-        modes={"multi_edit": ModeSpec(optional=_CUT_OWN_LLM.optional)}),
+        modes={"multi_edit": ModeSpec(optional=_CUT_OWN_LLM.optional),
+               # Expand (user 4.12.): ausboss' outpaint LoRA, needed by this function only; missing (also when the file
+               # linked in the settings is not found), only Expand is locked, MiniMax stays (G47, user 8.12.)
+               "outpaint": ModeSpec(requires=("MiniMax\\minimax-h3-image-outpaint.safetensors",), alone=True)}),
+    # Ming Image 0.2 Design (MI2, user 30.11.; docs/plan/ming-image.md): DiT int8 ConvRot, text encoder Ling mini 2.0 w4a8
+    # (user 30.11.: w4a8, not int8), VAE; core nodes of ComfyUI 0.45; no prompt writer yet (user 30.11.: "erst ohne")
+    "ming": TabSpec(
+        required=("ming_image_0.2_design_int8_convrot.safetensors", "ming_image_0.2_ling_mini_2.0_w4a8.safetensors",
+                  "ming_image_vae_bf16.safetensors"),
+        # Text to image only since 5.12.; its graph has no Ming node, so the Edit node (core since ComfyUI 0.45, as Ming
+        # itself) stays the check: an older ComfyUI locks Ming and says to update
+        modes={"txt2img": ModeSpec(nodes=("TextEncodeMingImageEdit",))}),
+    # Z-Image Turbo (ZI2, user 3.12.; docs/plan/z-image.md): DiT int8 ConvRot, text encoder Qwen 3 4B fp8_mixed (user 3.12.:
+    # "fp8"), the Flux 1 VAE ae; core nodes only. Its prompt writer is the same encoder file (TextGenerate): nothing optional
+    "zimage": TabSpec(
+        required=("z_image_turbo_int8_convrot.safetensors", "qwen_3_4b_fp8_mixed.safetensors", "ae.safetensors")),
+    # Anima (IA2, 3.12.) runs in Custom model since CM5 (user 4.12.): no tab, no download; the user brings its files
+    # Ideogram 4 (LB3, user 30.11.): two int8 ConvRot models, the Qwen3-VL 8B int8 encoder of Qwen Image, the Flux 2 VAE; the
+    # JSON prompt comes from its own encoder as the writer in Text to image (user 1.12.) and from the KJNodes builder in
+    # Layout to Image; an older KJNodes or ComfyUI locks the model (as before)
+    "ideogram": TabSpec(
+        required=("ideogram4_int8_convrot.safetensors", "ideogram4_unconditional_int8_convrot.safetensors",
+                  "qwen3vl_8b_int8_convrot.safetensors", _UPS),
+        modes={"txt2img": ModeSpec(nodes=("Ideogram4Scheduler", "DualModelGuider", "TextGenerate")),
+               "layout": ModeSpec(nodes=("Ideogram4PromptBuilderKJ", "Ideogram4Scheduler", "DualModelGuider"))}),
+    # Ideogram 4.6 (user 9.12.): one int8 ConvRot model, its Magic Prompt LoRA on the Qwen3-VL 8B int8 encoder, the Flux 2
+    # VAE; the Magic Prompt and Snapback nodes are core since ComfyUI 0.48 (an older ComfyUI locks the model and says to update)
+    "ideogram46": TabSpec(
+        required=("ideogram_4.6_int8_convrot.safetensors", "qwen3vl_8b_int8_convrot.safetensors", _UPS),
+        # the Magic Prompt LoRA: every function with the writer; Layout to Image sends the builder's JSON without it
+        modes={"txt2img": ModeSpec(requires=(_IDEO46_LORA,), nodes=("Ideogram46MagicPrompt", "Ideogram4Scheduler")),
+               "edit": ModeSpec(requires=(_IDEO46_LORA,), nodes=("Ideogram46MagicPrompt", "Ideogram46Snapback", "ReferenceMultiLatent")),
+               "inpaint": ModeSpec(requires=(_IDEO46_LORA,), nodes=("Ideogram46MagicPrompt", "Ideogram46Snapback", "ReferenceMultiLatent")),
+               "multi_edit": ModeSpec(requires=(_IDEO46_LORA,), optional=_CUT_OWN_LLM.optional,
+                                      nodes=("Ideogram46MagicPrompt", "Ideogram46Snapback", "ReferenceMultiLatent")),
+               **{k: ModeSpec(requires=(_IDEO46_LORA,), nodes=("Ideogram46MagicPrompt", "Ideogram46Snapback", "ReferenceMultiLatent"))
+                  for k in ("remove", "outpaint")},     # the Edit graph too (user 10.12.)
+               "layout": ModeSpec(nodes=("Ideogram4PromptBuilderKJ", "Ideogram4Scheduler"))}),
+    # SDXL (SX3, user 30.11.): no fixed files, any SDXL checkpoint counts (ANY_CHECKPOINT, inventory.tab_status); only the
+    # live preview decoder of the SDXL latent is optional (user 3.12.: "taesdxl ... in preview modellliste geben")
+    "sdxl": TabSpec(required=(), optional=(_TAESDXL,)),
 }
+# models with no fixed files that are free once a checkpoint of their kind is found and not hidden (an exception to the
+# standard-files rule, user 29.11.; SDXL: pccomfy/sdxl.py)
+ANY_CHECKPOINT = ("sdxl",)
 
 
 def used_by(name: str) -> list[str]:
@@ -308,17 +358,20 @@ FEATURE_USE_BY_MODEL = {
         "qwen\\qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors": "Turbo LoRA",
     },
     "moss": {"Moss\\lora_dmd2.safetensors": "Turbo LoRA"},
-    "minimax": {"qwen3.5_9b_w4a8_gptq.safetensors": _ENHANCE_DESCRIBE},     # optional since 17.11. (the writer starts off everywhere)
+    "minimax": {"qwen3.5_9b_w4a8_gptq.safetensors": _ENHANCE_DESCRIBE,     # optional since 17.11. (the writer starts off everywhere)
+                "MiniMax\\minimax-h3-image-outpaint.safetensors": "Expand Image"},      # only Expand needs it (G47, 8.12.)
 }
 # files shared by several models (the "Additional models" page and the README's Remove background table)
 FEATURE_USE = {
     "taef2_decoder.pth": "live preview",
     "taeqi2_1_decoder.pth": "live preview",
+    "taesdxl_decoder.pth": "live preview",
     "lighttaew2_1.safetensors": "live preview",
     DESCRIBE_FALLBACK: _DESCRIBES,
-    "birefnet.safetensors": "Cut out, remove background",
-    "rmbg-2.0.safetensors": "Remove background (second model)",
-    "sam3.1_multiplex_fp16.safetensors": "Pick object (select by click)",
+    "birefnet.safetensors": "Cut out (BiRefNet)",
+    "rmbg-2.0.safetensors": "Cut out (RMBG-2.0)",
+    "sam3.1_multiplex_fp16.safetensors": "Cut out (SAM 3, select by click)",
+    "rmbg3_int8_convrot.safetensors": "Cut out (RMBG-3.0)",
 }
 
 
@@ -339,6 +392,12 @@ GGUF_PAGES = {
 # node class prefix -> (pack, where to get it). Only what the shipped workflows use.
 NODE_PACKS = (
     ("SeedVR2", "ComfyUI itself (SeedVR2 nodes): update ComfyUI", "https://github.com/comfyanonymous/ComfyUI"),
+    ("TextEncodeMingImageEdit", "ComfyUI itself (Ming nodes, 0.45 or newer): update ComfyUI", "https://github.com/comfyanonymous/ComfyUI"),
+    ("Ideogram4Scheduler", "ComfyUI itself (Ideogram 4 nodes, 0.46 or newer): update ComfyUI", "https://github.com/comfyanonymous/ComfyUI"),
+    ("DualModelGuider", "ComfyUI itself (Ideogram 4 nodes, 0.46 or newer): update ComfyUI", "https://github.com/comfyanonymous/ComfyUI"),
+    ("Ideogram4PromptBuilderKJ", "ComfyUI-KJNodes (a newer version)", "https://github.com/kijai/ComfyUI-KJNodes"),   # Ideogram 4 (LB3)
+    ("MossImagePromptBuilderKJ", "ComfyUI-KJNodes (a newer version)", "https://github.com/kijai/ComfyUI-KJNodes"),   # Layout to Image (LB1)
+    ("Flux3PromptBuilderKJ", "ComfyUI-KJNodes (a newer version)", "https://github.com/kijai/ComfyUI-KJNodes"),   # Layout to Image with Flux 3 (LB2b)
     ("ColorMatch", "ComfyUI-KJNodes", "https://github.com/kijai/ComfyUI-KJNodes"),      # Flux 3 Upscale, Flux 2 Upscale (always tiles; locks Flux 2 without the pack) and Fibo Upscale tiles: colours back to your picture
 )
 # GrowMaskWithBlur (KJNodes) and MaskBoundingBox+ (ComfyUI_essentials) were listed here but no workflow uses them (11.11.,

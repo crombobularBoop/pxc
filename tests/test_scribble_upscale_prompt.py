@@ -1,7 +1,7 @@
 # tags: sketch, upscale, prompt
 """P6 (user 10.11.): from Sketch to image / Scribble on photo to Upscale / Refine the scribble text (edited or not) does not
 count as own text: the Upscale / Refine prompt goes into the field, the scribble text waits aside and comes back with its
-tab. Other own texts (Edit canvas) wait aside too since 11.11. Real Tk window (hidden); skipped when Tk cannot open a window.
+tab. Other own texts (Edit image) wait aside too since 11.11. Real Tk window (hidden); skipped when Tk cannot open a window.
 
     python tests/test_scribble_upscale_prompt.py
 """
@@ -83,7 +83,7 @@ def main():
     first = models.FIBO.modes["refine"].prompt_hint
     assert text(app) == first, text(app)
 
-    # own text of Edit canvas: the Upscale text wins, the own text comes back with Edit canvas (user 11.11.)
+    # own text of Edit image: the Upscale text wins, the own text comes back with Edit image (user 11.11.)
     go(app, "edit")
     put(app, "my own edit text")
     go(app, "upscale")

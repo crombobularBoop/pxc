@@ -64,6 +64,7 @@ def main():
     m.unpost()
     assert m.geometry() is None
 
+    app.v_mode.set("edit")       # (Fill and Remove offer 1 to 3)
     # Variants: under the split button, the chosen number has the tick
     app.v_variants.set(3)
     app._variants_menu()

@@ -91,7 +91,7 @@ def main():
 
     # the model
     m = models.BY_KEY["minimax"]
-    assert list(m.modes) == ["txt2img", "edit", "multi_edit", "sketch", "scribble", "refine"]   # Sketch, Scribble 21.11. (step 8), Refine 22.11.
+    assert list(m.modes) == ["txt2img", "edit", "multi_edit", "sketch", "scribble", "refine", "outpaint"]   # Sketch, Scribble 21.11. (step 8), Refine 22.11., Expand 4.12.
     # Refine (user 22.11. "Ja, mit Default"): the Edit graph and start values with the Flux 2 Default text, one button, like Fibo
     r = m.modes["refine"]
     assert r.workflow == m.modes["edit"].workflow and r.settings == m.modes["edit"].settings and r.run_as == "edit"
@@ -109,9 +109,10 @@ def main():
         spec = m.modes[k]
         assert spec.workflow == WF.name and spec.settings["gen_mp"] == 4 and spec.settings["downsize"] is True, k
         assert spec.settings["enhance"] is False and spec.settings["layer_mask"] == "none", k
-    assert m.modes["edit"].prompt_tip == models.EDIT_TIP and m.modes["multi_edit"].prompt_tip == models.MULTI_EDIT_TIP   # the @ tip under the prompt (user 28.11.)
+    assert m.modes["edit"].prompt_tip == models.MINIMAX_EDIT_TIP == models.EDIT_TIP + " Describe how the picture should look afterwards."    # tip A added (user 5.12. evening)
+    assert m.modes["multi_edit"].prompt_tip == models.MULTI_EDIT_TIP   # the @ tip under the prompt (user 28.11.)
     assert m.modes["multi_edit"].run_as == "edit" and m.modes["txt2img"].settings["downsize"] is False
-    assert set(m.workflows()) == {"minimax-h3-image-t2i.json", WF.name}
+    assert set(m.workflows()) == {"minimax-h3-image-t2i.json", WF.name, "minimax-h3-image-outpaint.json"}   # + Expand (4.12.)
 
     # the files: the writer starts off everywhere (user 17.11.), so it is optional for the whole model; nothing else extra
     assert WRITER not in m.requires and WRITER not in manifest.tab_required("minimax")

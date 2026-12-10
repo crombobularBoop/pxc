@@ -45,7 +45,10 @@ def main():
         pick(app, key, "txt2img")
         assert app.f_i2i.winfo_manager() == "pack", key
         slaves = app.f_i2i.master.pack_slaves()
-        assert slaves.index(app.f_adv) == slaves.index(app.f_i2i) + 1, key        # directly above the Advanced settings
+        # directly above Custom LoRAs and the Advanced settings (3.12.); Your models: above its negative prompt (user 9.12.)
+        below = app.f_neg if key == "sdxl" else app.f_lora
+        assert slaves.index(below) == slaves.index(app.f_i2i) + 1, key
+        assert slaves.index(app.f_adv) == slaves.index(app.f_lora) + 1, key
     assert app.v_start_denoise.get() == 1.0 and app.lbl_i2i_val.get().strip().startswith("1.0")
 
     # never grey (user 27.11.), and the run gets the value; PxC no longer asks PhotoCraft whether a picture is open

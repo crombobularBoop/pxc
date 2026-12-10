@@ -189,25 +189,29 @@ def main():
     menu = shown[0]
     # "History" took the place of "Open queue", the queue has its own symbol in the footer (user 24.11. evening); the two
     # resets of the page went to the Advanced settings as "Save settings" / "Load defaults" (user 25.11.)
-    assert [e["label"] for e in menu.entries] == ["Save image", "Copy canvas", "Batch: open images", "Batch: folder…",
-                                                  "History"]
+    assert [e["label"] for e in menu.entries] == ["Save image", "Copy canvas", "History", "Load from image…",
+                                                  "Batch: open images", "Batch: folder…", "Clean VRAM"]   # order: G37, user 7.12.
     cmds = [e for e in menu.entries if e["type"] != "separator"]
     # white on the blue hover; since 28.11. the normal icon is white too (FG), then both are one picture
     assert all(e["icon"] is not None and e["icon_hot"] is not None
                and (e["icon_hot"] is not e["icon"]) == (gui.FG != gui.ON_ACCENT) for e in cmds)
-    assert len({str(e["icon"]) for e in cmds}) == 5
+    assert len({str(e["icon"]) for e in cmds}) == 7
     assert all(e["state"] == "normal" for e in cmds)
     # the batch tooltips name the functions a batch can run (user 27.11.)
     tips = {e["label"]: e["tip"] for e in cmds}
     for label in ("Batch: open images", "Batch: folder…"):
-        assert all(w in tips[label] for w in ("Refine Image", "Upscale", "Edit canvas")) and "Multi image edit" not in tips[label], tips[label]   # no Multi image edit since 28.11.
+        assert all(w in tips[label] for w in ("Refine Image", "Upscale", "Edit image")) and "Multi image edit" not in tips[label], tips[label]   # no Multi image edit since 28.11.
     assert "need not be open" in tips["Batch: folder…"]
     app.reset_settings = lambda factory=False: calls.append(("reset", factory))
     real_hist, app._history_menu = app._history_menu, lambda: calls.append("history")
+    real_load, app.load_from_image_dialog = app.load_from_image_dialog, lambda: calls.append("load")   # a file window otherwise
     for e in cmds[2:]:
+        if e["label"] == "Load from image…":
+            app.load_from_image_dialog()      # the row's command was bound before the stub: call the stub as the row would
+            continue
         e["command"]()
-    app._history_menu = real_hist
-    assert calls == [("batch", "open"), ("batch", "folder"), "history"], calls
+    app._history_menu, app.load_from_image_dialog = real_hist, real_load
+    assert calls[:4] == ["history", "load", ("batch", "open"), ("batch", "folder")], calls
     # the queue symbol in the footer opens the queue window, a second click closes it
     calls.clear()
     app.b_queue.invoke()
@@ -379,6 +383,25 @@ def main():
     tv = app.tv_queue
     accent = lambda w: [c for c in w.winfo_children() if c.winfo_class() == "Frame" and str(c.cget("bg")).lower() == gui.ACCENT.lower()]   # noqa: E731
     assert not accent(win), "the queue window has no blue line on top (user 22.11.)"
+    # a minimise button like Layout and Cut out (G11, user 2.12.): only the header stays, the width too; again, the list
+    assert app.b_q_min is not None and app.b_q_min.cget("command")
+    app.root.update()
+    w0 = win.winfo_width()
+    app._queue_toggle_min()
+    app.root.update()
+    assert app._q_minimised and not win._pcc_body.winfo_manager() and abs(win.winfo_width() - w0) <= 1
+    app.open_queue()                   # opening it again shows the list
+    app.root.update()
+    assert not app._q_minimised and win._pcc_body.winfo_manager()
+    # the order button above the list and a thin scroll bar beside it (user 3.12., choice A)
+    from pccomfy import gui_queuewin
+    assert app.b_q_order.cget("text") == gui_queuewin.Q_ORDER_TEXT[False] and app.sb_queue.canvas is tv
+    order0 = tv.get_children()
+    app._queue_toggle_order()
+    assert app.state["queue_newest_first"] and app.b_q_order.cget("text") == gui_queuewin.Q_ORDER_TEXT[True]
+    assert tv.get_children() != order0 or len(order0) < 2
+    app._queue_toggle_order()
+    assert not app.state["queue_newest_first"] and tv.get_children() == order0
     # flat (user 19.11.): "#" first, "Sent by" second, no folding; what is through stands on top
     # what a run is on the left, how far it is on the right, Status last before the symbols (user 23.11., choice A);
     # "Document" instead of "Picture" (user 23.11.)
@@ -503,6 +526,16 @@ def main():
     t0_was, seen_was = getattr(app, "_run_t0", None), getattr(app, "_q_seen", {})
     app._run_t0, app._q_seen = 100.0, {"z": 200.0}
     assert [r[1] for r in app._queue_order(rows9, [], "me")] == ["o:7", "c:p1", "j:v2", "j:v3", "c:z"]
+    # Newest first (user 3.12.): the last queued on top, the finished rows below, the newest of them first; the variant
+    # rows s:1 ... s:3 of the window's run stay one block
+    app.state["queue_newest_first"] = True
+    assert [r[1] for r in app._queue_order(rows9, [], "me")] == ["c:z", "j:v3", "c:p1", "j:v2", "o:7"]
+    rows_s = [[1, "c:a", (), (), (), ("entry", {"prompt_id": "a", "client_id": "other"})],
+              [2.001, "s:1", (), (), (), ("seq", {"no": 1})], [2.002, "s:2", (), (), (), ("seq", {"no": 2})],
+              [3, "c:b", (), (), (), ("entry", {"prompt_id": "b", "client_id": "other"})]]
+    assert [r[1] for r in app._queue_order(rows_s, [], "me")] == ["c:b", "s:1", "s:2", "c:a"]
+    app.state["queue_newest_first"] = False
+    assert [r[1] for r in app._queue_order(rows_s, [], "me")] == ["c:a", "s:1", "s:2", "c:b"]
     app._run_t0, app._q_seen = t0_was, seen_was
     # ×3 of a direct run: the run is 1/3, its queued pictures 2/3 and 3/3 (window test 23.11. late: they read 1/2, 2/2);
     # a queued Generate ×2 of its own counts 1/2, 2/2
@@ -1159,9 +1192,12 @@ def main():
     assert seq == ['self._other_head(parent, "PxC version", first=True)', "self._versions_row(parent)",
                    "self._update_check_row(parent)", "self._update_note_row(parent)", "self._other_sep(parent)",
                    'self._other_head(parent, "Connection")', "self._comfy_address_row(parent)",
-                   "self._owner_name_row(parent)", "self._other_sep(parent)", "self._save_image_row(parent)",
-                   "self._other_sep(parent)", 'self._other_head(parent, "Appearance & Maintenance")', "self._ui_scale_row(parent)",
-                   "self._tips_setting_row(parent, pady=(10, 0))", "self._maintenance_row(parent)"], seq     # one section (user 28.11.)
+                   "self._owner_name_row(parent)", "self._other_sep(parent)",
+                   "self._fill_variants_row(parent)", "self._other_sep(parent)",     # G44 (user 7.12.): Fill & Remove, Appearance, Save image, LoRA Manager last
+                   'self._other_head(parent, "Appearance & Maintenance")', "self._ui_scale_row(parent)",
+                   "self._tips_setting_row(parent, pady=(10, 0))", "self._maintenance_row(parent)", "self._other_sep(parent)",
+                   "self._save_image_row(parent)", "self._other_sep(parent)",
+                   'self._other_head(parent, "LoRA Manager")', "self._lora_manager_rows(parent)"], seq     # one section (user 28.11.)
     assert [m[0] for m in ui_settings.SettingsMixin.MAINTENANCE][-1] == "Copy report"
 
     # ---- closing the window stops the runner; a batch job at ComfyUI is not cancelled ----

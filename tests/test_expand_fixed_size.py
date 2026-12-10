@@ -60,7 +60,7 @@ def main():
         assert not hidden, (key, mode, "row must stay")
         app.v_native_mp.set(3.0)
         assert app._request().native_mp == 3.0, (key, mode)
-    for mode in ("edit", "inpaint", "remove"):    # Flux 3: no row and "Original size" never sent (user 13.11., 1a)
+    for mode in ("edit", "remove"):    # Flux 3: no row and "Original size" never sent (user 13.11., 1a); Fill has it again (8.12., to test)
         hidden.clear()
         pick("flux3", mode)
         app.v_native.set(True)

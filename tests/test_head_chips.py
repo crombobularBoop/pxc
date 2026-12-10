@@ -92,7 +92,7 @@ def main():
     app._pick_mode("inpaint")
     app._mode_menu()
     labels = [e["label"] for e in app.m_mode.entries]
-    assert labels == ["Text to Image", "Expand Image", "Fill Selection", "Remove Selection", "Edit", "Refine Image", "Upscale"], labels
+    assert labels == ["Text to Image", "Layout to Image", "Expand Image", "Fill Selection", "Remove Selection", "Edit", "Refine Image", "Upscale"], labels
     assert all(e["icon"] is not None for e in app.m_mode.entries)
     assert app.v_pick_mode.get() == "inpaint"
     app.m_mode.unpost()
@@ -112,8 +112,14 @@ def main():
     # the model list: every model in the order of the chips, greyed out when it cannot do the function, the chosen one dotted
     app._pick_mode("inpaint")
     app._model_menu()
-    ent = app.m_model.entries
-    assert [e["label"] for e in ent] == [m.label for m in models.PICK_ORDER] and ent[0]["value"] == "minimax"   # MiniMax first (21.11.)
+    assert [e["type"] for e in app.m_model.entries][-2:] == ["separator", "radiobutton"]      # a thin line before Your models
+    ent = [e for e in app.m_model.entries if e["type"] != "separator"]
+    names = [e["label"] for e in ent]
+    # alphabetical, Your models at the very end (user 8.12.)
+    assert names[:-1] == sorted(names[:-1], key=str.casefold) and names[-1] == "Your models", names
+    # a model with a word for its weights says which ones run, like the chip ("Z-Image Turbo", user 9.12.)
+    assert names == [f"{m.label} {m.chip_word}" if m.chip_word else m.label for m in models.PICK_ORDER], names
+    assert ent[0]["value"] == "fibo"
     # grey but clickable (user 20.11., A): every entry can be clicked, the ones that cannot fill are drawn grey
     assert all(e["state"] == "normal" for e in ent)
     assert [e["label"] for e in ent if e["fg"] != gui.DISABLED] == [m.label for m in models.PICK_ORDER if "inpaint" in m.modes]

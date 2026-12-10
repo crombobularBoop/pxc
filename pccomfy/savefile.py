@@ -12,14 +12,17 @@ from pathlib import Path
 
 from . import config, hostos
 
-PATTERNS = ("{name}-{function}-{date}-{seed}", "{name}_{date}_{time}", "{name}_{counter}", "{date}_{time}_{seed}")
+PATTERNS = ("{name}-{model}-{function}-{date}-{seed}", "{name}_{date}_{time}", "{name}_{counter}", "{date}_{time}_{seed}")
 DEFAULT_PATTERN = PATTERNS[0]
-PLACEHOLDERS = ("name", "function", "date", "time", "counter", "seed")
+PLACEHOLDERS = ("name", "model", "function", "date", "time", "counter", "seed")   # {model}: user 4.12.
 FORMATS = ("png", "jpg", "webp")
 DEFAULT_FORMAT = "png"
 SAVE_FOLDER_KEY = "save_folder"
 SAVE_FORMAT_KEY = "save_format"
 SAVE_PATTERN_KEY = "save_pattern"
+SAVE_AUTO_KEY = "save_auto"          # "Save every image from these modes automatically" (user 4.12.)
+AUTO_MODES = ("txt2img", "layout")   # the modes it covers (user 4.12.: "Nur für Text2image und Layout to image")
+AUTO_SUFFIX = "-pxc"                 # the end of an automatically saved file's name (user 4.12.)
 MAX_STEM = 150
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
@@ -80,12 +83,26 @@ def _pick(run: str) -> str:
     return " "
 
 
-def render_name(pattern, *, name="", function="", seed=None, now=None, counter=1) -> str:
+def model_label(label) -> str:
+    """A model's short name as it goes into a file name ("Flux 3" -> "Flux3")."""
+    return _clean(str(label or "").replace(" ", ""))
+
+
+def auto_on() -> bool:
+    return bool(config.get_setting(SAVE_AUTO_KEY, False))
+
+
+def set_auto(on: bool) -> None:
+    config.set_setting(SAVE_AUTO_KEY, bool(on) or None)
+
+
+def render_name(pattern, *, name="", function="", seed=None, now=None, counter=1, model="") -> str:
     now = now or _dt.datetime.now()
     pattern = pattern if isinstance(pattern, str) else ""
     values = {
         "name": _clean(_strip_ext(name or "")),
         "function": _clean(str(function or "")),
+        "model": model_label(model),
         "date": now.strftime("%Y-%m-%d"),
         "time": now.strftime("%H%M"),
         "counter": f"{int(counter):03d}",
@@ -123,7 +140,7 @@ def validate_pattern(pattern) -> str | None:
 
 def example_name(pattern, fmt) -> str:
     fmt = fmt if fmt in FORMATS else DEFAULT_FORMAT
-    return render_name(pattern, name="beach", function="upscale", seed=83421, now=EXAMPLE_NOW, counter=1) + "." + fmt
+    return render_name(pattern, name="beach", function="upscale", seed=83421, now=EXAMPLE_NOW, counter=1, model="Flux 3") + "." + fmt
 
 
 def unique_path(folder, stem, ext) -> Path:
@@ -151,8 +168,17 @@ def next_counter(folder, pattern, **kw) -> int:
         n += 1
 
 
-def _encode(img, fmt: str):
-    """(image ready for Pillow's save, save keyword arguments, Pillow format name)."""
+def _encode(img, fmt: str, meta: dict | None = None):
+    """(image ready for Pillow's save, save keyword arguments, Pillow format name); ``meta``: PxC's settings for the file
+    (imagemeta.py)."""
+    data, kw, pil_fmt = _encode_plain(img, fmt)
+    if meta:
+        from . import imagemeta
+        kw = dict(kw, **imagemeta.save_kwargs(meta, pil_fmt, data))
+    return data, kw, pil_fmt
+
+
+def _encode_plain(img, fmt: str):
     from PIL import Image
     if fmt == "jpg":
         rgba = img.convert("RGBA")
@@ -165,18 +191,20 @@ def _encode(img, fmt: str):
     return img, {}, "PNG"
 
 
-def save_image(img, *, settings=None, name="", function="", seed=None, now=None) -> Path:
-    """Write img into the save folder and return the path. Never overwrites an existing file."""
+def save_image(img, *, settings=None, name="", function="", seed=None, now=None, model="", meta: dict | None = None,
+               suffix: str = "") -> Path:
+    """Write img into the save folder and return the path. Never overwrites an existing file. ``meta``: PxC's settings
+    that go into the file (imagemeta.py); ``suffix``: added to the name (AUTO_SUFFIX for an automatic save)."""
     st = settings or load_settings()
     fmt = st.fmt if st.fmt in FORMATS else DEFAULT_FORMAT
     pattern = st.pattern if validate_pattern(st.pattern) is None else DEFAULT_PATTERN
     folder = Path(st.folder)
     folder.mkdir(parents=True, exist_ok=True)
-    data, kw, pil_fmt = _encode(img, fmt)
-    base = dict(name=name, function=function, seed=seed, now=now or _dt.datetime.now())
+    data, kw, pil_fmt = _encode(img, fmt, meta)
+    base = dict(name=name, function=function, seed=seed, now=now or _dt.datetime.now(), model=model)
     counter = next_counter(folder, pattern, **base)
     for _ in range(1000):
-        path = unique_path(folder, render_name(pattern, counter=counter, **base), fmt)
+        path = unique_path(folder, (render_name(pattern, counter=counter, **base) + suffix)[:MAX_STEM + len(suffix)], fmt)
         try:
             f = open(path, "xb")
         except FileExistsError:
@@ -197,7 +225,7 @@ def save_image(img, *, settings=None, name="", function="", seed=None, now=None)
 
 _FUNCTION_LABELS = {"txt2img": "text2img", "outpaint": "expand", "inpaint": "fill", "remove": "remove", "edit": "edit",
                     "multi_edit": "multi-edit", "sketch": "sketch", "scribble": "scribble", "upscale": "upscale",
-                    "refine": "refine", "img2img": "img2img"}
+                    "refine": "refine", "img2img": "img2img", "layout": "layout"}
 
 
 def function_label(mode) -> str:

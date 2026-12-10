@@ -42,7 +42,8 @@ def main():
         assert len(whites) >= px // 2, ("a white tick", len(whites))
         assert not [p for p in pixels(off) if min(p[:3]) > 200], "no tick when empty"
     src = Path(gui_theme.__file__).read_text(encoding="utf-8")
-    assert '"PC.Checkbutton.indicator"' in src and 's.layout("TCheckbutton"' in src
+    assert 'f"PC.{prefix}Checkbutton.indicator"' in src and 's.layout(f"{prefix}TCheckbutton"' in src
+    assert '("", CHECK_GAP), ("Tight.", CHECK_GAP_TIGHT)' in src, "the normal look and the 4 px tighter one (9.12.)"
     print("test_checkbox_look: ok")
 
 

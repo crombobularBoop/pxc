@@ -91,6 +91,13 @@ def main():
     assert "Used: none" in uiscale.report({}, {}, down, 96)
 
     assert abs(uiscale.tk_scaling(1.5) - 2.0) < 1e-9 and abs(uiscale.tk_scaling(1.0) - 96 / 72) < 1e-9
+    # fonts after `tk scaling`: Windows untouched, Linux only when it changed, macOS times the scale (Aqua divides again)
+    base = 96 / 72
+    assert uiscale.font_px_per_pt(base, base, 1.0, False, False) == 0.0
+    assert uiscale.font_px_per_pt(base, base, 1.0, True, False) == 0.0 and uiscale.font_px_per_pt(2.0, base, 1.5, True, False) == 2.0
+    assert abs(uiscale.font_px_per_pt(base, base, 1.0, False, True) - base) < 1e-9              # macOS 100 %: as before
+    mac80 = uiscale.font_px_per_pt(base * 0.8, base, 0.8, False, True)
+    assert abs(mac80 / (base * 0.8) - 0.8) < 1e-9, mac80                                        # 80 %: the text 80 % as wide
     print("uiscale ok")
 
 

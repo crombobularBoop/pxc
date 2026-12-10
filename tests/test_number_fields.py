@@ -75,11 +75,6 @@ def main():
     app._on_feather()
     app.lbl_feather._step(1)
     assert app.v_feather.get() == 5                     # Edge feather: 1 % (user 28.10.)
-    app.v_density.set(100)
-    app._on_density()
-    app.lbl_density._step(1)
-    app.lbl_density._step(-1)
-    assert app.v_density.get() == 99
     app.w_detail.configure(state="disabled")            # a greyed-out slider does not step
     app.v_detail.set(0.5)
     box._step(1)

@@ -70,9 +70,64 @@ def popup_test():
     assert winlink.yield_to_popups(object(), f) is True and f.placed == [(ours, 9)]
 
 
+def activate_test():
+    """The Layout window becomes the active window of Windows on a click (window test 1.12.: after a run no window was in
+    front and every key went nowhere)."""
+    class A:
+        def __init__(self, fg, allow=True):
+            self.fg, self.allow, self.asked = fg, allow, []
+
+        def wrapper_of(self, win):
+            return 55
+
+        def foreground(self):
+            return self.fg
+
+        def set_foreground(self, h):
+            self.asked.append(h)
+            if self.allow:
+                self.fg = h
+            return self.allow
+    a = A(0)
+    assert winlink.activate(object(), api=a) == "ok" and a.asked == [55] and a.fg == 55
+    assert winlink.activate(object(), api=a) == "already" and a.asked == [55]
+    assert winlink.activate(object(), api=A(0, allow=False)) == "refused"
+
+
+
+def real_window_test():
+    """On Windows a real frameless window above the plugin can become the active window (style WS_POPUP, not WS_CHILD)."""
+    if not winlink.available():
+        return
+    import ctypes
+    import tkinter as tk
+    from pccomfy.gui_common import stay_above
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        return
+    try:
+        root.overrideredirect(True)
+        root.attributes("-alpha", 0.0)
+        t = tk.Toplevel(root)
+        t.overrideredirect(True)
+        t.attributes("-alpha", 0.0)
+        stay_above(t, root)
+        root.update()
+        api = winlink.Win32Api()
+        h = api.wrapper_of(t)
+        style = ctypes.windll.user32.GetWindowLongW(h, -16) & 0xFFFFFFFF
+        assert not style & 0x40000000, hex(style)                            # no WS_CHILD
+        assert api.owner_of(h) == api.wrapper_of(root)
+    finally:
+        root.destroy()
+
+
 def main():
     winlink.exe_name = lambda: "photocraft.exe"     # the fakes are Windows windows; on Linux the name is "photocraft" (15.11.)
     popup_test()
+    activate_test()
+    real_window_test()
     pick = winlink.pick_window
     pc = r"C:\Program Files\PhotoCraft\PhotoCraft.exe"
     assert pick([w(1, pc), w(2, r"C:\x\other.exe", area=999)], "photocraft.exe") == 1
@@ -142,6 +197,12 @@ assert st["hidden"]
 up = (60, 0, 500, 650)                                                      # the bridge window lies over the menu bar:
 assert not winlink.menu_step({}, (300, 20), True, False, owner, up)["hidden"]   # a click on its own title bar is no menu click
 assert winlink.menu_step({}, (700, 20), True, False, owner, up)["hidden"]       # a click in the menu bar beside it still is
+# the small windows count too (window test 2.12.: "queue, cut out, und layout bleiben noch vor PhotoCraftmenüs"): the
+# plugin far down, the queue over the menu area: a menu click hides them all; a click on the queue's title is no menu click
+queue = (900, 0, 1200, 400)
+assert winlink.menu_step({}, (300, 20), True, False, owner, [far, queue])["hidden"]
+assert not winlink.menu_step({}, (300, 20), True, False, owner, [far, (900, 820, 1200, 880)])["hidden"]
+assert not winlink.menu_step({}, (1000, 20), True, False, owner, [far, queue])["hidden"]
 
 # start position: first start top right inside PhotoCraft under the menu bar; a saved place in the menu bar moves down
 assert winlink.first_position((0, 0, 1600, 900), 380) == (16, winlink.MENU_BAND + 16)
@@ -197,14 +258,38 @@ g = GuardFake()
 st = winlink.guard_menus(object(), {}, 1.0, api=g)
 g.button = True                                                     # click on PhotoCraft's minimise button (top right)
 st = winlink.guard_menus(object(), st, 1.0, api=g)
-assert st["hidden"] and g.shown == [False]
+assert st["hidden"] and g.shown == [False] and st["min"] is False
 g.button, g.minimised, g.cur = False, True, (2000, 1300)            # PhotoCraft minimised, pointer over the taskbar
 for _ in range(3):
     st = winlink.guard_menus(object(), st, 1.0, api=g)
 assert st["hidden"] and g.shown == [False], f"PxC shown while PhotoCraft is minimised: {g.shown}"
+assert st["min"] is True          # the window takes its small windows away now (2.12.), not on the guard's own hiding
 g.minimised = False                                                 # restored from the taskbar: the rule runs on
 st = winlink.guard_menus(object(), st, 1.0, api=g)
-assert not st["hidden"] and g.shown == [False, True]
+assert not st["hidden"] and g.shown == [False, True] and st["min"] is False
+# guard_menus reads the rectangles of the open small windows (visible ones only)
+g2 = GuardFake()
+g2.cur = (300, 10)
+g2.toplevel = lambda w: {"root": 7, "q": 9}.get(w if isinstance(w, str) else "root", 0)
+g2.rect = lambda h: {1: (0, 0, 2200, 1200), 7: (100, 900, 440, 1100), 9: (1500, 100, 1800, 500)}[h]
+st = winlink.guard_menus("root", {}, 1.0, api=g2, small=["q"])
+g2.button = True
+st = winlink.guard_menus("root", st, 1.0, api=g2, small=["q"])
+assert st["hidden"] and g2.shown == [False], "a menu click with only the queue over the menu kept PxC"
+# G8 (2.12.): PhotoCraft's window turns invisible while it closes: PxC hides at once ("gone"), not after the watchdog's
+# second miss (about 3 s); it comes back if the window shows again
+g3 = GuardFake()
+g3.vis = True
+g3.state_of = lambda h: (g3.vis if h == 1 else True, False)
+st = winlink.guard_menus(object(), {}, 1.0, api=g3)
+assert not st.get("gone") and g3.shown == []
+g3.vis = False
+st = winlink.guard_menus(object(), st, 1.0, api=g3)
+st = winlink.guard_menus(object(), st, 1.0, api=g3)
+assert st["gone"] and g3.shown == [False], g3.shown
+g3.vis = True
+st = winlink.guard_menus(object(), st, 1.0, api=g3)
+assert not st.get("gone") and g3.shown == [False, True], g3.shown
 print("winlink ok")
 
 

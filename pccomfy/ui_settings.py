@@ -15,7 +15,7 @@ from __future__ import annotations
 import tkinter.font as tkfont
 import webbrowser
 
-from . import hostos, icons, inventory, linkpicker, manifest, namematch, spacing
+from . import comfyaddr, custom_model, hostos, icons, inventory, linkpicker, manifest, namematch, sdxl, spacing
 from .gui_common import *  # noqa: F401,F403
 from .gui_common import __all__ as _ALL  # noqa: F401
 from .gui_theme import HEADER_H, ICON_PX
@@ -44,12 +44,22 @@ HINT_EXPECTED = "the expected file"      # in the chain list, when another file 
 HINT_SIMILAR = "similar name"
 DOT_RED = "#e5484d"                   # the dot in front of a model that is not available (nothing in front of a ready one)
 DOT_PAD = 4                            # px of room to the left of the dot (user 1.11.)
-SETTINGS_W, SETTINGS_H = 520, 700      # the settings window (before the display scaling; 640 wide until 19.11.); the width it was closed at comes back, the height is always 700 (user 20.11.)
+SETTINGS_W = 520                       # the settings window's width (before the display scaling; 640 until 19.11.); the width it was closed at comes back
+SET_MAX_SHARE = 0.85                   # its height follows the content of the open page, at most this share of the work area (user 3.12., form A;
+                                       # before always 700 px, 20.11.); a longer page scrolls
+GRIP_W_CURSOR = "sb_h_double_arrow"     # the grip of the settings window: left-right arrows (a Tk cursor on every system)
+SET_WIDTH_KEY = "settings_width"       # the width you gave it (3.12.: only the width; "settings_size3" held width and height, its width is read once)
 SET_ICON_PX = 16                       # the download symbol next to a file
 SET_STYLES = {"head": "SetHead.TLabel", "ok": "SetOk.TLabel", "bad": "SetBad.TLabel", "note": "SetNote.TLabel",
               "muted": "SetMuted.TLabel", "green": "SetGreen.TLabel", "red": "SetRed.TLabel",
               "head9": "SetHead9.TLabel", "warn": "SetWarn.TLabel", "hint": "SetHint.TLabel", "section": "SetSection.TLabel"}
 SET_MIN_W, SET_MIN_H = 440, 300        # the smallest the settings window can be dragged to (480 until 19.11.)
+
+
+def content_height(content: int, area_h: int, min_h: int = 0, share: float = SET_MAX_SHARE) -> int:
+    """The height of the settings window for a page whose window needs ``content`` px (user 3.12.): that much, but at most
+    ``share`` of the work area's height ``area_h`` (the page scrolls then) and never below ``min_h``."""
+    return max(int(min_h), min(int(content), int(int(area_h) * share)))
 
 
 def fit_height(y: int, h: int, top: int, bottom: int, min_h: int = 0) -> tuple[int, int]:
@@ -66,7 +76,7 @@ MODEL_GAP = 24                         # between the model chips and the name of
 
 class ModelPicker(ttk.Frame):
     """The model pages of the settings window behind one field like the link fields of the files (user 19.11., choice C;
-    before a grid of chips that took three rows): "● Qwen Image 2.1 ▾". A click opens a list of every model and "Additional",
+    before a grid of chips that took three rows): "● Qwen Image 2.1 ▾". A click opens a list of every model and "Cut out & Preview",
     a red dot in front of a model whose files are missing. Used like the part of ttk.Notebook the window needs: add, select,
     index, tab; ``on_select`` is called with a page after it is shown (the window draws a page then)."""
 
@@ -147,7 +157,8 @@ class ModelPicker(ttk.Frame):
         menu = PopMenu(self.app._settings_win or self.app.root, scale=getattr(self.app, "ui", 1.0))
         for p in self.pages:
             t = self.titles.get(str(p), {"text": "", "image": ""})
-            menu.add_command(label=t["text"], icon=t["image"] or None, command=lambda pg=p: self.select(pg))      # no tick: the field names it
+            flask = self.app._flask_photo() if p is getattr(self.app, "_set_pages", {}).get("sdxl", {}).get("page") else None   # G36
+            menu.add_command(label=t["text"], icon=t["image"] or None, badge=flask, command=lambda pg=p: self.select(pg))      # no tick: the field names it
         menu.tk_popup(self.bar.winfo_rootx(), self.bar.winfo_rooty() + self.bar.winfo_height())
         self.menu = menu
         return "break"
@@ -156,7 +167,35 @@ MODES_HEAD = "Supported Modes"                    # before the mode tiles of a m
 ALL_FILES_BUTTON = "Download missing files"      # one model's missing files, the optional ones too (user 3.11.; name 19.11.)
 REQUIRED_HEAD = "Required"                        # the files of the standard settings (user 19.11.; before "Standard settings need these weights:")
 OPTIONAL_HEAD = "Optional"                        # the files of extra features; what for stands small after each file (user 19.11.)
-ADDITIONAL_HEAD = "Used by several models"        # the page "Additional"
+CHECKPOINTS_HEAD = "Model files"                  # Custom model (CM4, user 4.12.; SX4 "Checkpoints"): one row per file
+SDXL_HIDE = "Hide in PxC"                         # the tick of a file's row: not offered in the main window
+SDXL_NONE = ("No model file found. Put one in ComfyUI's models/checkpoints or models/diffusion_models folder, restart "
+             "ComfyUI, then click refresh (⟳) at the bottom of PxC.")                       # proposal (CM4)
+CUSTOM_WARN = "⚠"                                 # a file not recognised or missing a part (user 4.12.: "mit einem warnsymbol")
+CUSTOM_NOT_RUNNABLE = "Not offered in the main window because a file it needs is missing: "      # user 7.12. (G36): before what keeps the file from running
+SDXL_NOT_FOUND = " (not found)"                   # after a row's checkpoint that ComfyUI does not list (any more)
+# SX8 (user 3.12.): under each checkpoint row its value preset; without a pick PxC's suggestion, in brackets in the dropdown
+# (G21, user 4.12.: the hint beside it is gone, its warning is in the tooltip; the values of each preset too, G22)
+SDXL_PRESET = "Preset"
+SDXL_PRESET_TIP = ("The start values of this model file: sampler, steps, CFG (and clip skip and prediction for SD 1.5 and "
+                   "SDXL). Change them in the Advanced settings; Save settings keeps your own. Custom: the standard values, "
+                   "for your own.")                     # proposal (CM4)
+# CM6 (user 5.12. evening): "Find models" over the file list, "Find preset" at each file, a short sentence that this is
+# experimental; the wording of the sentence and the tooltips is a proposal
+CUSTOM_EXPERIMENTAL_NOTE = "Experimental: PxC recognises each file and picks its preset by itself, which can be wrong."
+CUSTOM_FIND = "Find models"
+CUSTOM_FIND_TIP = ("Reads ComfyUI's model lists again and adds a row for every model file found, also for rows you removed. "
+                   "The presets you picked stay.")
+CUSTOM_FIND_PRESET = "Find preset"
+CUSTOM_FIND_PRESET_TIP = "Sets the preset PxC recognises for this file again, in place of the one you picked."
+SDXL_SUGGESTED = " (suggested)"       # after the preset PxC suggests, in the dropdown
+SDXL_SUGGESTED_TIP = ("(suggested): from the file name. It may not be the right setting: check the model's page, then "
+                      "pick a preset.")
+ADDITIONAL_HEAD = "Cut out"        # the first heading of the page ADDITIONAL_PAGE (it starts the page; "Used by several models" before)
+PREVIEW_HEAD = "Live preview"      # its second heading (user 30.11.: Cut out and preview files apart)
+# the page of the shared helpers: only Cut out (BiRefNet, RMBG-2.0, SAM 3, RMBG-3.0) and the live preview decoders, so it is named
+# after them (user 30.11.: "Eigenen Reiter für Cut out und Preview models"; "Additional" before); the key stays "additional"
+ADDITIONAL_PAGE = "Cut out & Preview"
 NOT_ALL_WEIGHTS = "Files for the standard settings of {name} are missing."      # the tooltip of a locked "Show in PxC"
 
 
@@ -247,8 +286,16 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             return
         self._set_inventory(info["_inv"], info.get("_inv_error", ""))
 
-    def _set_inventory(self, inv, err: str = ""):
+    def _set_inventory(self, inv, err: str = "", before=...):
+        """``before``: the model variant the page ran with until now (for the blue dots below); not given = read now, which
+        is too late when the caller already changed the links of this same inventory (Model Links)."""
+        if before is ...:
+            try:
+                before = self._variant()
+            except (AttributeError, tk.TclError):
+                before = None
         self.inv, self._inv_error = inv, err
+        self._sdxl_inventory(inv)          # SDXL (SX4): only the SDXL checkpoints of ComfyUI's folder, new ones entered as rows
         self._let_go_unavailable_model()
         self.comfy.name_fixer = inv.apply_names if inv is not None else None    # a linked or differently written file name is renamed when a graph is queued
         self._update_tabs()
@@ -264,6 +311,11 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             pass
         try:
             self._on_workflow()           # a model variant came or went (Model Links): its values and switches (user 20.11.)
+            self._variant_baseline(before)
+        except (AttributeError, tk.TclError):
+            pass
+        try:
+            self._sdxl_pick_update()      # SDXL (SX5): the checkpoint list under the chips, its settings once it is known
         except (AttributeError, tk.TclError):
             pass
         if self._settings_win is not None:
@@ -310,7 +362,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
                 self._live_off_missing = True
                 self.v_live.set(False)
             cb.configure(state="disabled")
-            self.tt_live.text = LIVE_TIP + f"\n\nNeeds {dec}: download it in the settings (gear), under Additional models."
+            self.tt_live.text = LIVE_TIP + f"\n\nNeeds {dec}: download it in the settings (gear), under Cut out & Preview."
         else:
             if self._live_off_missing:
                 self._live_off_missing = False
@@ -531,21 +583,24 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         self._settings_focus = focus
         if self._settings_win is not None:
             try:
-                self._settings_win.lift()
+                self._raise_small(self._settings_win)      # in front of the other small windows (G17, user 3.12.)
                 self._settings_fill()
                 return
             except tk.TclError:
                 self._settings_win = None
         win = tk.Toplevel(self.root, **hostos.TOP_KW)
         win.title("Settings")
-        win.wm_overrideredirect(True)                  # no Windows title bar, only an X (user 1.11.); a thin frame keeps it visible
-        win.configure(bg=BG, highlightthickness=1, highlightbackground="#5c5c5c")
+        hostos.frameless(win)                  # (macOS: -stylemask, 8.12.) no Windows title bar, only an X (user 1.11.); a thin frame keeps it visible
+        win.configure(bg=BG, highlightthickness=1, highlightbackground=WINDOW_BORDER, highlightcolor=WINDOW_BORDER)     # no black frame while active (G56)
         try:
-            win.transient(self.root)
+            stay_above(win, self.root, on_map=getattr(self, "_small_mapped", None))      # owned; sorted with the small windows (G17)
             win.minsize(self._px(SET_MIN_W), self._px(SET_MIN_H))      # narrower than this the model tabs would be cut off
-            x = self.root.winfo_rootx() + self.root.winfo_width() + 8
-            w, h = self._settings_size()[0], self._px(SETTINGS_H)      # always 700 px high, no longer as high as the plugin (user 20.11.)
+            # the height follows the open page (_settings_fit, user 3.12.); until it is measured the smallest one
+            w, h = self._settings_width(), self._px(SET_MIN_H)
+            # right of the plugin, or left of it when the right has no room (F6 28.11.)
+            x = self._side_x(w) if hasattr(self, "_side_x") else self.root.winfo_rootx() + self.root.winfo_width() + 8
             y = self.root.winfo_rooty()
+            self._set_place = [int(x), int(y), int(w)]      # where it wants to stand: top edge level with the plugin's
             area = self._monitor_at(x, y, work=True) if hasattr(self, "_monitor_at") else None
             if area:      # never below the taskbar or off the screen (150 % on Full HD: 1050 px, review 21.11.)
                 y, h = fit_height(y, h, area[1], area[3], self._px(SET_MIN_H))
@@ -555,6 +610,10 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         win.protocol("WM_DELETE_WINDOW", self._settings_close)
         win.bind("<Escape>", lambda e: self._settings_close())
         focus_on_click(win)           # Escape works after a click into the plugin and back (user 25.11.)
+        if hasattr(self, "_small_click_front"):
+            self._small_click_front(win)
+        if hasattr(self, "_bind_letter_keys"):
+            self._bind_letter_keys(win)       # Q, A, C, L here too (G19, user 3.12.)
         self._settings_win = win
         self._set_anchor = self._root_xy()
         self._own_settings(win)
@@ -589,6 +648,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         nb = ttk.Notebook(win, style="Plain.TNotebook")      # tab 1: the models; tab 2: other settings (no credits tab since 16.11.)
         nb.pack(fill="both", expand=True, padx=4, pady=(0, 8))      # 4 + 2 + 12 inside the page: the line of _set_left
         tab_models, tab_other = ttk.Frame(nb), ttk.Frame(nb)
+        self._set_tabs = (tab_models, tab_other)
         self._set_tab = tk.IntVar(value=0)
         self.set_tab_chips = []
         for i, (page, text) in enumerate(((tab_models, "Model Links"), (tab_other, "Other settings"))):
@@ -603,7 +663,8 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             except (tk.TclError, AttributeError, TypeError):
                 pass
             self.set_tab_chips.append(c)
-        self._other_settings(tab_other)
+        self._other_page = self._scroll_box(tab_other, "other", pad=False)      # scrolls only if it is ever higher than the cap
+        self._other_settings(self._other_page["rows"])
         self.nb_settings = nb
         # "⋯" at the right end of the chip row, only on Model Links (user 19.11., choice K2): Undo, Reset, Check files
         self.b_set_more = tk.Label(row, text="⋯", bg=BG, fg=FG, font=font(14), padx=self._px(4), pady=0, cursor="hand2", takefocus=1)
@@ -621,8 +682,10 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
                     self.b_set_more.pack(side="right")
                 else:           # Check for updates and Check now sit in the section PxC version since 29.11. (user)
                     self.b_set_more.pack_forget()
+                self._settings_grip(i == 0)       # Other settings cannot be resized at all (user 3.12.)
             except tk.TclError:
                 pass
+            self._settings_fit_soon()          # each page as high as its content (user 3.12.)
         nb.bind("<<NotebookTabChanged>>", tab_changed, add="+")
         tab_changed()
 
@@ -635,16 +698,19 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         # it runs or has something to say, then the field with the model and the page of the model
         self.f_set_top = ttk.Frame(tab_models)
         self.f_set_top.pack(fill="x", side="top", padx=12)
-        self.f_set_top.bind("<Configure>", lambda e: self._settings_wrap("top", e.width), add="+")
+        self.f_set_top.bind("<Configure>", lambda e: (self._settings_wrap("top", e.width), self._settings_fit_soon()), add="+")
         self._check_row(tab_models)        # "Check files" (user 17.11.): the checksums of the files on the disk
+        for w in tab_models.pack_slaves() or ():        # the check's lines change the height too
+            if w is not self.f_set_top:
+                w.bind("<Configure>", self._settings_fit_soon, add="+")
         self.nb_models = ModelPicker(tab_models, self)
         self.nb_models.pack(fill="both", expand=True, padx=(12, 0), pady=(12, 0))      # the field 12 px in; the page's scroll bar at the right edge
         self.nb_models.bar.pack_configure(padx=(0, 12))      # the field ends 12 px before the right edge too
         self.nb_models.body.pack_configure(pady=(MODEL_GAP, 0))      # room between the field and the model's name
         self._set_pages = {m.key: self._scroll_page(m.key, m.label) for m in models.PICK_ORDER}      # order of the model chip (22.11.)
-        self._set_pages["additional"] = self._scroll_page("additional", "Additional")
+        self._set_pages["additional"] = self._scroll_page("additional", ADDITIONAL_PAGE)
         keys = {str(p["page"]): k for k, p in self._set_pages.items()}
-        self.nb_models.on_select = lambda page: self._draw_page(keys.get(str(page), ""))
+        self.nb_models.on_select = lambda page: (self._draw_page(keys.get(str(page), "")), self._settings_fit_soon())
         bind_wheel(win, self._settings_wheel)      # only this window: the plugin's body has its own
         self._set_widgets = []
         self._page_rows = {}               # nothing to draw yet: the page of the focus is chosen first, then only it is drawn
@@ -658,7 +724,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
 
     def _settings_frame(self, win):
         """What the missing title bar leaves to us: a thin strip on top with the X (dragging it moves the window) and a grip
-        in the lower right corner (dragging it resizes the window)."""
+        in the lower right corner (dragging it makes the window wider or narrower; the height follows the page, user 3.12.)."""
         # the header as the plugin's header (user 6.11.): the same height (as a function button), the same top margin, the title
         # in the same size (H1: 12 pt, white, thin) and at the same distance from the left edge
         bar = ttk.Frame(win, height=self._px(HEADER_H))
@@ -670,6 +736,16 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         x = ttk.Button(bar, text="✕", style="Link.TButton", width=2, command=self._settings_close)
         x.pack(side="right", padx=(0, 6))
         Tooltip(x, "Close the settings.")
+        if hasattr(self, "_small_lock_button"):       # the lock (user 9.12.): unlocked it stays where you put it
+            self._small_lock_button(win, "settings", bar=bar)
+            spot = self._lock_spot("settings") if getattr(win, "_pcc_unlocked", False) else None
+            place = getattr(self, "_set_place", None)
+            if spot and place:         # its height is fitted from there (_settings_fit)
+                place[0], place[1] = spot
+                try:
+                    win.geometry(f"+{spot[0]}+{spot[1]}")
+                except tk.TclError:
+                    pass
         drag = {}
 
         def start(e):
@@ -677,23 +753,33 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
 
         def move(e):
             if "pos" in drag:
-                win.geometry(f"+{e.x_root - drag['pos'][0]}+{e.y_root - drag['pos'][1]}")
+                x, y = e.x_root - drag["pos"][0], e.y_root - drag["pos"][1]
+                win.geometry(f"+{x}+{y}")
+                place = getattr(self, "_set_place", None)
+                if place:              # the height fits from where you put it
+                    place[0], place[1] = int(x), int(y)
+                if hasattr(self, "_small_lock_remember"):
+                    self._small_lock_remember(win)
 
         for w in (bar, title):
             w.bind("<ButtonPress-1>", start)
             w.bind("<B1-Motion>", move)
-        grip = tk.Frame(win, width=self._px(14), height=self._px(14), bg=BG, cursor=hostos.GRIP_CURSOR)
+        # only the width (user 3.12.): the cursor says so; the height stays the page's
+        grip = tk.Frame(win, width=self._px(14), height=self._px(14), bg=BG, cursor=GRIP_W_CURSOR)
         grip.place(relx=1.0, rely=1.0, anchor="se")
         size = {}
 
         def grip_start(e):
-            size["from"] = (e.x_root, e.y_root, win.winfo_width(), win.winfo_height())
+            size["from"] = (e.x_root, win.winfo_width())
 
         def grip_move(e):
             if "from" in size:
-                x0, y0, w0, h0 = size["from"]
-                w, h = max(self._px(SET_MIN_W), w0 + e.x_root - x0), max(self._px(SET_MIN_H), h0 + e.y_root - y0)
-                win.geometry(f"{w}x{h}")
+                x0, w0 = size["from"]
+                w = max(self._px(SET_MIN_W), w0 + e.x_root - x0)
+                win.geometry(f"{w}x{win.winfo_height()}")
+                place = getattr(self, "_set_place", None)
+                if place:
+                    place[2] = int(w)
 
         grip.bind("<ButtonPress-1>", grip_start)
         grip.bind("<B1-Motion>", grip_move)
@@ -730,22 +816,115 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         """One tab of the model notebook: a canvas that scrolls, its rows in a frame (the rows: one per file, in a frame each)."""
         box = ttk.Frame(self.nb_models)
         self.nb_models.add(box, text=title)
-        cv = tk.Canvas(box, bg=BG, highlightthickness=0, bd=0)
+        return self._scroll_box(box, key)
+
+    def _scroll_box(self, box, key: str, pad: bool = True) -> dict:
+        """A canvas that scrolls in ``box`` (its bar shown only when the content is higher than the window lets it be), the
+        content in the frame "rows". A change of the content's height fits the window's height again (user 3.12.)."""
+        cv = tk.Canvas(box, bg=BG, highlightthickness=0, bd=0, height=1)      # its height: the content's (_settings_fit)
         cv.pack(side="left", fill="both", expand=True)
         sb = ThinScrollbar(box, cv, self._px(6), BG, auto=True)
         rows = ttk.Frame(cv)
         win_id = cv.create_window(0, 0, window=rows, anchor="nw")      # the notebook is 12 px in already (user 19.11.)
-        cv.bind("<Configure>", lambda e: (cv.itemconfigure(win_id, width=max(1, e.width - self._px(12))), self._settings_wrap(key, e.width - self._px(12))), add="+")
-        rows.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")), add="+")
+        inset = self._px(12) if pad else 0
+        cv.bind("<Configure>", lambda e: (cv.itemconfigure(win_id, width=max(1, e.width - inset)),
+                                          pad and self._settings_wrap(key, e.width - inset)), add="+")      # Other settings wraps by itself
+        rows.bind("<Configure>", lambda e: (cv.configure(scrollregion=cv.bbox("all")), self._settings_fit_soon()), add="+")
         return {"page": box, "cv": cv, "sb": sb, "rows": rows}
 
-    def _settings_wheel(self, e):
-        """The mouse wheel scrolls the model tab that is open."""
+    def _settings_open_page(self) -> dict | None:
+        """The scrolled page on screen: the open model page on Model Links, the whole page on Other settings."""
         try:
-            key = list(self._set_pages)[self.nb_models.index(self.nb_models.select())]
-        except (tk.TclError, TypeError, IndexError, AttributeError):
+            if self.nb_settings.index(self.nb_settings.select()) == 1:
+                return self._other_page
+            return self._set_pages[list(self._set_pages)[self.nb_models.index(self.nb_models.select())]]
+        except (tk.TclError, TypeError, IndexError, AttributeError, KeyError, ValueError):
+            return None
+
+    def _settings_wheel(self, e):
+        """The mouse wheel scrolls the page that is open."""
+        page = self._settings_open_page()
+        if page is not None:
+            page["sb"].wheel(e)
+
+    def _settings_scroll(self, e):
+        """The wheel over a checkpoint dropdown of SDXL scrolls the page, it does not change the checkpoint (user 3.12.): a
+        readonly ttk.Combobox steps through its values on the wheel; "break" keeps that binding from running."""
+        page = self._settings_open_page()
+        try:
+            if page is not None and page["sb"].shown:
+                page["cv"].yview_scroll(-1 if wheel_up(e) else 1, "units")
+        except (tk.TclError, AttributeError, TypeError):
+            pass
+        return "break"
+
+    def _settings_grip(self, on: bool):
+        """The grip in the lower right corner: on Model Links only (the width), none on Other settings (user 3.12.)."""
+        grip = getattr(self, "_set_grip", None)
+        try:
+            if on:
+                grip.place(relx=1.0, rely=1.0, anchor="se")
+                grip.lift()
+            else:
+                grip.place_forget()
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _settings_fit_soon(self, e=None):
+        """_settings_fit once the drawing is done (many changes in a row fit only once)."""
+        win = getattr(self, "_settings_win", None)
+        if win is None or getattr(self, "_set_fit_job", None):
             return
-        self._set_pages[key]["sb"].wheel(e)
+        try:
+            self._set_fit_job = idle(win, self._settings_fit_run)
+        except (tk.TclError, AttributeError):
+            self._set_fit_job = None
+
+    def _settings_fit_run(self):
+        self._set_fit_job = None
+        self._settings_fit()
+
+    def settings_content_height(self) -> int | None:
+        """The height the window needs to show the open page whole: the window's own request with the open page's canvas as
+        high as its content (the notebook asks for its highest page, so that one is taken out and the open one put in)."""
+        win, page = getattr(self, "_settings_win", None), self._settings_open_page()
+        tabs = getattr(self, "_set_tabs", None)
+        if win is None or page is None or not tabs:
+            return None
+        cv, rows = page["cv"], page["rows"]
+        win.update_idletasks()
+        want = max(1, int(rows.winfo_reqheight()))
+        if int(cv.winfo_reqheight()) != want:
+            cv.configure(height=want)
+            win.update_idletasks()
+        cur = tabs[1] if page is getattr(self, "_other_page", None) else tabs[0]
+        return int(win.winfo_reqheight()) - max(int(t.winfo_reqheight()) for t in tabs) + int(cur.winfo_reqheight())
+
+    def _settings_fit(self):
+        """The window as high as the open page's content (user 3.12., form A), at most SET_MAX_SHARE of the work area (the
+        page scrolls then), at least SET_MIN_H; its top edge where it stands (level with the plugin's), moved up or made
+        lower only when it would not fit above the taskbar. The width and the left edge stay."""
+        win = getattr(self, "_settings_win", None)
+        try:
+            need = self.settings_content_height()
+            place = getattr(self, "_set_place", None)
+            if need is None or not place:
+                return
+            x, y, w = place
+            area = self._monitor_at(x + w // 2, y, work=True) if hasattr(self, "_monitor_at") else None
+            if not area:
+                return
+            min_h = self._px(SET_MIN_H)
+            h = content_height(need, area[3] - area[1], min_h)
+            y, h = fit_height(y, h, area[1], area[3], min_h)
+            if win.winfo_ismapped():
+                w, x = int(win.winfo_width()), int(win.winfo_x())
+            geo = (w, h, x, y)
+            if geo != getattr(self, "_set_geo", None) or int(win.winfo_height()) != h:
+                self._set_geo = geo
+                win.geometry(f"{w}x{h}+{x}+{y}")
+        except (tk.TclError, AttributeError, TypeError, ValueError):
+            pass
 
     def _select_model_tab(self, key: str):
         try:
@@ -753,12 +932,14 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         except (tk.TclError, KeyError, AttributeError):
             pass
 
-    def _settings_size(self) -> tuple[int, int]:
-        """The window's size: the one it had when it was last closed, else about 640 x 700 (user 2.11.: 16 % narrower than before, remembered)."""
-        saved = cfgmod.get_setting("settings_size3")      # a new key with the narrower window (19.11.): the old size is not used
-        if isinstance(saved, list) and len(saved) == 2 and all(isinstance(v, int) and v >= 300 for v in saved):
-            return saved[0], saved[1]
-        return self._px(SETTINGS_W), self._px(SETTINGS_H)
+    def _settings_width(self) -> int:
+        """The window's width: the one it had when it was last closed, else SETTINGS_W (remembered since 2.11.). Only the
+        width (user 3.12.): the height follows the page; of the old key "settings_size3" (width, height) the width is read."""
+        saved = cfgmod.get_setting(SET_WIDTH_KEY)
+        if not (isinstance(saved, int) and saved >= 300):
+            old = cfgmod.get_setting("settings_size3")
+            saved = old[0] if isinstance(old, list) and len(old) == 2 and isinstance(old[0], int) and old[0] >= 300 else None
+        return max(saved, self._px(SET_MIN_W)) if saved else self._px(SETTINGS_W)
 
     def _own_settings(self, win):
         """The settings window behaves like the bridge window: an owned window of it (and so, through it, of PhotoCraft). It lies
@@ -791,6 +972,14 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         if now is None or was is None or now == was or min(now) < -10000:      # a minimised window reports -32000
             return
         self._set_anchor = now
+        if getattr(win, "_pcc_unlocked", False):      # unlocked: it stays where you put it (user 9.12.)
+            return
+        place = getattr(self, "_set_place", None)
+        if place:                  # the height fits from the new place
+            place[0] += now[0] - was[0]
+            place[1] += now[1] - was[1]
+        if hostos.IS_MAC:          # a child window of PxC there: macOS has moved it already (G53)
+            return
         try:
             win.geometry(f"+{win.winfo_x() + now[0] - was[0]}+{win.winfo_y() + now[1] - was[1]}")
         except tk.TclError:
@@ -798,10 +987,11 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
 
     def _settings_close(self):
         win, self._settings_win = self._settings_win, None
+        self._set_fit_job = None
         try:
-            w, h = win.winfo_width(), win.winfo_height()
-            if isinstance(w, int) and isinstance(h, int) and w >= 300 and h >= 300 and [w, h] != cfgmod.get_setting("settings_size3"):
-                cfgmod.set_setting("settings_size3", [w, h])      # the size you gave it comes back next time (user 30.10.)
+            w = win.winfo_width()
+            if isinstance(w, int) and w >= 300 and w != cfgmod.get_setting(SET_WIDTH_KEY):
+                cfgmod.set_setting(SET_WIDTH_KEY, w)      # the width you gave it comes back next time (user 30.10.; only the width since 3.12.)
         except (tk.TclError, AttributeError):
             pass
         # the settings take the keys when they open (25.11.): closed while they had them, the plugin gets them back, or
@@ -828,6 +1018,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
         else:
             self._settings_draw(rows)
             self._drawn = (top, key)
+        self._settings_fit_soon()
 
     def _settings_sections(self, rows):
         """The flat rows split for the tabs: (the rows above the models, {model key: its rows}, the rows of "Additional")."""
@@ -956,7 +1147,7 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             if copy:
                 b.copy_text = copy                      # right-click: Copy link (gui_theme._copy_menu)
             if menu is not None:
-                b.bind("<Button-3>", menu, add="+")
+                hostos.bind_right_click(b, menu, add="+")
 
         def note(text, style, button="", command=None):
             """A line under a file's field: a hint, with a small button after it (Use) when one click settles it."""
@@ -1062,6 +1253,8 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
                     icon(box, "link", f"Get {pack or 'the node pack'}: opens its page.", lambda u=url: webbrowser.open(u), copy=url)
                 label(box, "✗", "bad", padx=(0, 6), anchor="n")
                 label(box, f"node {cls}" + (f"   → {pack}" if pack else ""), "", wrap=px(120), anchor="n")
+            elif kind == "sdxl":
+                self._draw_sdxl_rows(row[1], line, label, fit_to_row)
             elif kind == "head":
                 label(line(SET_SECTION), row[1], "section")
             elif kind == "stop":         # bottom right of every page: stops every running download of this page's files (user 2.11.)
@@ -1088,6 +1281,213 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
             prev[0] = kind
         if page != "top":          # room under the last row, so the end of a page does not stick to the window's edge
             ttk.Frame(line(SET_SECTION), height=1).pack()
+
+    def _draw_sdxl_rows(self, data: dict, line, label, fit_to_row):
+        """The SDXL entry (SX4, user 30.11.): one row per checkpoint, its dropdown (the SDXL checkpoints ComfyUI lists, shown
+        without .safetensors), "Hide in PxC" and x to delete the row; "+ Add" below adds an empty row."""
+        choices = list(data["choices"])
+        shown = [sdxl.display_name(n) for n in choices]
+        self._sdxl_boxes = []           # for the tests: (combobox, checkbutton, x button) per row
+        self._sdxl_presets = []         # for the tests: (preset combobox, hint label or None) per row (SX8)
+        self._sdxl_find_presets = []    # for the tests: the "Find preset" button per preset line (CM6)
+        box = line(8)                   # CM6: the sentence and "Find models" over the file list
+        find = ttk.Button(box, text=CUSTOM_FIND, command=self._sdxl_find_models, style="SetSmall.TButton")
+        find.pack(side="right", padx=(8, 0))
+        Tooltip(find, CUSTOM_FIND_TIP)
+        self._sdxl_find = find          # for the tests
+        fit_to_row(box, label(box, CUSTOM_EXPERIMENTAL_NOTE, "muted", anchor="w"))
+        if not data["rows"]:
+            box = line(8)
+            fit_to_row(box, label(box, SDXL_NONE, "muted", anchor="w"))
+        for i, name, found, hid in data["rows"]:
+            box = line(8 if i == 0 else SET_ITEM)
+            x = ttk.Button(box, text="✕", style="Link.TButton", width=2, command=lambda k=i: self._sdxl_row_delete(k))
+            x.pack(side="right", padx=(4, 0))
+            Tooltip(x, "Removes this row. A model file found later is entered by itself; this one only with Add.")
+            var = tk.BooleanVar(value=hid)
+            cb = ttk.Checkbutton(box, text=SDXL_HIDE, variable=var, style="SetText.TCheckbutton",
+                                 command=lambda n=name, v=var: self._sdxl_row_hide(n, v.get()))
+            cb.pack(side="right", padx=(8, 0))
+            if not name:
+                cb.configure(state="disabled")
+            Tooltip(cb, "Tick to leave this model file out of the list in the main window.")
+            # the tick as at the files of the other models (G21, user 3.12.): found ✓, not found ✗, an empty row none; a
+            # file found that does not run (not recognised, a part missing) ⚠ (CM4, user 4.12.)
+            misses = data.get("missing") or ()
+            miss = tuple(misses[i]) if i < len(misses) else ()
+            mark = (CUSTOM_WARN if miss else "✓") if found else "✗"
+            label(box, mark if name else "", "ok" if found and not miss else "bad", padx=(0, 6), width=2)
+            exps = data.get("experimental") or ()
+            text = sdxl.display_name(name) + ("" if found or not name else SDXL_NOT_FOUND)
+            combo = ttk.Combobox(box, values=shown, state="readonly", font=font(9))
+            mark_chosen(combo, PICK_CHOSEN)
+            combo.set(text)
+            combo.pack(side="left", fill="x", expand=True)
+            bind_wheel(combo, self._settings_scroll)      # the wheel scrolls the page, not the checkpoint (user 3.12.)
+            cb.var = var                # the tick keeps its variable as long as the row lives
+            combo.bind("<<ComboboxSelected>>",
+                       lambda e, k=i, c=combo: self._sdxl_row_pick(k, choices[c.current()] if c.current() >= 0 else ""))
+            fams = data.get("families") or ()
+            fam = fams[i] if i < len(fams) else ""
+            about = (((f"{fam} model file. " if fam else "") +
+                      "The model file of this row (from ComfyUI's checkpoints or diffusion_models folder).") if choices
+                     else SDXL_NONE)        # proposal (CM4)
+            if name and found and miss:
+                about += "\n\n" + CUSTOM_NOT_RUNNABLE + "; ".join(miss)
+            # the whole name first: a long one does not fit into the box (user 3.12.)
+            Tooltip(combo, f"{text}\n\n{about}" if name else about)
+            self._sdxl_boxes.append((combo, cb, x))
+            presets = data.get("presets") or ()
+            if name and found and miss:      # what keeps it from running, in place of the preset line (CM4)
+                why = line(SET_IN)
+                label(why, "", "ok", padx=(0, 6), width=2)
+                fit_to_row(why, label(why, CUSTOM_NOT_RUNNABLE + "; ".join(miss), "bad", anchor="w"))
+                self._sdxl_presets.append((None, False))
+                self._sdxl_find_presets.append(None)
+                continue
+            self._draw_sdxl_preset(line, label, name, *(presets[i] if i < len(presets) else ("", False)))
+        box = line(SET_ITEM)
+        add = ttk.Button(box, text="Add", image=self._icon("plus", MUTED, px=round(ICON_PX * 0.85 * 0.85)), compound="left",
+                         style="Link.TButton", command=self._sdxl_row_add)
+        add.pack(side="left")
+        Tooltip(add, "Adds a row for another model file.")
+        self._sdxl_add = add            # for the tests
+
+    def _draw_sdxl_preset(self, line, label, name: str, key: str, suggested: bool):
+        """The preset line under a checkpoint row (SX8, user 3.12.): the dropdown of the presets and Custom, the one PxC
+        suggests with "(suggested)" (G21); it starts under the checkpoint dropdown (an empty column where the tick is)."""
+        box = line(SET_IN)
+        label(box, "", "ok", padx=(0, 6), width=2)        # as wide as the tick of the row above
+        label(box, SDXL_PRESET, "muted", padx=(0, 6))
+        from . import custom_model
+        hint = sdxl.suggest(name, self._sdxl_folder()) if name else ""
+        fam = (key or hint).partition(":")[0] or custom_model.SDXL
+        order = custom_model.presets_of(fam)       # the presets of the file's family, each named with it (CM2)
+        texts = [custom_model.preset_label(k) + (SDXL_SUGGESTED if k == hint else "") for k in order]
+        combo = ttk.Combobox(box, values=texts, state="readonly", font=font(9), width=30)
+        combo.set(texts[order.index(key)] if key in order else "")
+        combo.pack(side="left")
+        mark_chosen(combo, PICK_CHOSEN)
+        if not name:
+            combo.configure(state="disabled")
+        bind_wheel(combo, self._settings_scroll)      # the wheel scrolls the page (as the checkpoint dropdown)
+        combo.bind("<<ComboboxSelected>>",
+                   lambda e, n=name, c=combo: self._sdxl_row_preset(n, order[c.current()] if c.current() >= 0 else ""))
+        values = "\n".join(f"{custom_model.preset_label(k)}: {sdxl.preset_values_text(k)}" for k in order
+                           if not k.endswith(":custom"))
+        combo.tip = Tooltip(combo, f"{SDXL_PRESET_TIP}\n\n{values}" + (f"\n\n{SDXL_SUGGESTED_TIP}" if name and suggested else ""))
+        self._sdxl_presets.append((combo, suggested and bool(name)))
+        # CM6: back to the recognised preset; grey while the file follows it already (no pick, or no file)
+        fp = ttk.Button(box, text=CUSTOM_FIND_PRESET, style="SetSmall.TButton",      # a dark button (G33, user 7.12.)
+                        command=lambda n=name: self._sdxl_row_preset_find(n))
+        fp.pack(side="left", padx=(8, 0))
+        if not name or suggested:
+            fp.configure(state="disabled")
+        Tooltip(fp, CUSTOM_FIND_PRESET_TIP)
+        self._sdxl_find_presets.append(fp)
+
+    def _sdxl_folder(self):
+        """The folder the inventory reads checkpoint headers in, as the page data uses it (None: not known)."""
+        inv = getattr(self, "inv", None)
+        return getattr(inv, "models_dir", None) if inv is not None else None
+
+    def _sdxl_row_preset(self, name: str, key: str):
+        """A preset picked for a checkpoint: it gives the checkpoint's start values; the main window loads them at once when
+        it shows this checkpoint (its saved settings still go on top)."""
+        from . import custom_model
+        if not name or key not in custom_model.PRESETS:
+            return
+        sdxl.set_preset(name, key, self._sdxl_folder())      # the suggestion picked = no pick (G21)
+        if getattr(self, "_sdxl_loaded", None) == name:
+            self._sdxl_loaded = None
+        self._sdxl_changed()
+
+    def _sdxl_row_preset_find(self, name: str):
+        """ "Find preset" (CM6): the file's pick goes, it follows the preset PxC recognises again."""
+        if not name:
+            return
+        sdxl.set_preset(name, None, self._sdxl_folder())
+        if getattr(self, "_sdxl_loaded", None) == name:
+            self._sdxl_loaded = None
+        self._sdxl_changed()
+
+    def _sdxl_find_models(self):
+        """ "Find models" (CM6): every file found gets its row back at once, and ComfyUI's lists are read again (a file
+        that is new there is entered by itself when they come, sdxl.sync)."""
+        sdxl.find_all(self._sdxl_found())
+        self._sdxl_changed()
+        try:
+            self.refresh()
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _sdxl_found(self) -> list[str]:
+        """Every model file found (the rows' choices, CM4)."""
+        return self.inv.custom_names() if getattr(self, "inv", None) is not None else []
+
+    def _sdxl_row_pick(self, index: int, name: str):
+        if name:
+            sdxl.set_entry(index, name, self._sdxl_found())
+            self._sdxl_changed()
+
+    def _sdxl_row_hide(self, name: str, hide: bool):
+        sdxl.set_hidden(name, hide)
+        self._sdxl_changed()
+
+    def _sdxl_row_delete(self, index: int):
+        sdxl.delete_entry(index, self._sdxl_found())
+        self._sdxl_changed()
+
+    def _sdxl_row_add(self):
+        sdxl.add_entry(self._sdxl_found())
+        self._sdxl_changed()
+
+    def _sdxl_changed(self):
+        """A row of the SDXL entry changed: the page, the model's state (free once one row is found and not hidden) and the
+        checkpoint list of the main window follow (the drawing waits for the click to end: it destroys the clicked widget)."""
+        def later():
+            try:
+                self._update_mode_radios()
+                if hasattr(self, "_sdxl_pick_update"):
+                    self._sdxl_pick_update()
+                if self._settings_win is not None:
+                    self._settings_fill()
+            except (AttributeError, tk.TclError):
+                pass
+        self.root.after_idle(later)
+
+    def _sdxl_models_dir(self):
+        """The folder the SDXL detection reads checkpoint headers in (SX2/SX4): ComfyUI's models folder when ComfyUI runs on
+        this computer and the folder is known; None in network mode (every checkpoint counts, choice 1A) or while unknown."""
+        if not comfyaddr.is_local(self.comfy.url):
+            return None
+        try:
+            return self.models_dir(ask=False)
+        except (OSError, AttributeError, tk.TclError):
+            return None
+
+    def _sdxl_inventory(self, inv):
+        """Gives the inventory the models folder (so only SDXL checkpoints count) and enters newly found SDXL checkpoints as
+        rows, once the list is final: filtered by the folder, or in network mode, or when no folder was found."""
+        if inv is None:
+            return
+        inv.models_dir = self._sdxl_models_dir()
+        if inv.models_dir is not None or not comfyaddr.is_local(self.comfy.url):
+            sdxl.sync(inv.custom_names())      # every file found is a row (CM4), the runnable ones are offered
+            sdxl.take_over_anima(inv.custom_names())     # what was kept for the old model Anima goes to its file (CM5)
+            getattr(self, "_anima_loras_to", lambda _n: None)(sdxl.anima_file(inv.custom_names()))
+
+    def _comfy_root_done(self, data):
+        super()._comfy_root_done(data)
+        inv = getattr(self, "inv", None)
+        if inv is not None and inv.models_dir != self._sdxl_models_dir():      # the folder came: only SDXL checkpoints count now
+            self._sdxl_inventory(inv)
+            try:
+                self._update_mode_radios()
+                if hasattr(self, "_sdxl_pick_update"):
+                    self._sdxl_pick_update()
+            except (AttributeError, tk.TclError):
+                pass
 
     def _mode_tiles(self, box, cover):
         """The modes of a model as small tiles that wrap with the window (user 19.11.; before one line of text): "Modes", then
@@ -1375,5 +1775,9 @@ class SettingsMixin(DownloadMixin, UpdateMixin, SettingsDataMixin, OtherSettings
     def _after_link_change(self, msg: str = "Link saved."):
         self._link_msg = msg                 # shown in the settings window with Undo (user 19.11.), no time limit (21.11.)
         if self.inv is not None:             # only there, not in the status line (user 21.11.)
+            try:
+                before = self._variant()     # before the links change: a switch Turbo <-> Base sets new startup values,
+            except (AttributeError, tk.TclError):      # no blue dots for them (user 9.12.)
+                before = None
             self.inv.mapping = cfgmod.model_map()
-            self._set_inventory(self.inv, self._inv_error)      # statuses, tabs and the overlay follow at once
+            self._set_inventory(self.inv, self._inv_error, before)      # statuses, tabs and the overlay follow at once

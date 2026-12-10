@@ -21,12 +21,13 @@ R = sf.render_name
 def main():
     # every pattern
     kw = dict(name="beach.png", function="upscale", seed=83421, now=NOW, counter=1)
-    assert R(sf.PATTERNS[0], **kw) == "beach-upscale-2026-11-12-83421"
+    assert R(sf.PATTERNS[0], **kw) == "beach-upscale-2026-11-12-83421"   # no model given: {model} drops out (user 4.12.)
+    assert R(sf.PATTERNS[0], model="Flux 3", **kw) == "beach-Flux3-upscale-2026-11-12-83421"
     assert R(sf.PATTERNS[1], **kw) == "beach_2026-11-12_1152"
     assert R(sf.PATTERNS[2], **kw) == "beach_001"
     assert R(sf.PATTERNS[3], **kw) == "2026-11-12_1152_83421"
     assert sf.DEFAULT_PATTERN == sf.PATTERNS[0] and all(sf.validate_pattern(p) is None for p in sf.PATTERNS)
-    assert sf.example_name(sf.PATTERNS[0], "jpg") == "beach-upscale-2026-11-12-83421.jpg"
+    assert sf.example_name(sf.PATTERNS[0], "jpg") == "beach-Flux3-upscale-2026-11-12-83421.jpg"
     assert sf.example_name(sf.PATTERNS[2], "png") == "beach_001.png"
 
     # empty placeholders are dropped, separators collapse

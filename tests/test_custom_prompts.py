@@ -28,7 +28,7 @@ def main():
     assert e == [{"name": "Meadow", "text": "Summer meadow", "model": "Flux 3 Klein", "function": "Text to image",
                   "model_key": "", "mode": "", "tab": ""}]
     assert cp.add(e, "MEADOW", "x") == "exists" and len(e) == 1                 # case-insensitive
-    assert cp.add(e, "meadow", "Winter meadow", "Qwen", "Edit canvas", replace=True) == "" and len(e) == 1
+    assert cp.add(e, "meadow", "Winter meadow", "Qwen", "Edit image", replace=True) == "" and len(e) == 1
     assert e[0]["text"] == "Winter meadow" and e[0]["model"] == "Qwen"
     assert cp.add(e, "", "x") == "name" and cp.add(e, "A", "   ") == "text"
     assert cp.add(e, "n" * 60, "t") == "" and len(e[1]["name"]) == cp.MAX_NAME
@@ -46,12 +46,12 @@ def main():
     assert {k: e[0][k] for k in cp.CONTEXT_KEYS} == ctx
     assert cp.edit(e, 0, "Bag 2", "other") == "" and {k: e[0][k] for k in cp.CONTEXT_KEYS} == ctx
     assert cp.context(e[0], {}, {}) == ctx
-    old = {"name": "Old", "text": "t", "model": "Qwen Image 2.1", "function": "Edit canvas"}
-    assert cp.context(old, {"Qwen Image 2.1": "qwen"}, {"Edit canvas": "edit"}) == {"model_key": "qwen", "mode": "edit", "tab": ""}
+    old = {"name": "Old", "text": "t", "model": "Qwen Image 2.1", "function": "Edit image"}
+    assert cp.context(old, {"Qwen Image 2.1": "qwen"}, {"Edit image": "edit"}) == {"model_key": "qwen", "mode": "edit", "tab": ""}
     assert cp.context(old, {}, {}) == {"model_key": "", "mode": "", "tab": ""}
     e.clear()
 
-    assert cp.label({"name": "Summer meadow", "model": "Flux 3 Klein", "function": "Edit canvas"}) == "Edit canvas · Flux 3 Klein – Summer meadow"   # no square brackets (user 21.11.)
+    assert cp.label({"name": "Summer meadow", "model": "Flux 3 Klein", "function": "Edit image"}) == "Edit image · Flux 3 Klein – Summer meadow"   # no square brackets (user 21.11.)
     assert cp.label({"name": "Plain", "model": "", "function": ""}) == "Plain"
 
     full = []

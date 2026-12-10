@@ -1,7 +1,7 @@
 # tags: pick, mask, workflows
 """Pick object (SAM 3 click window, user 25.11.): the click logic of pccomfy.sampick (word ∪ left clicks − right clicks,
 only new detections are computed), the job graph of workflows/sam3-pick.json and Bridge.pick_open / pick_masks / pick_use
-against the fake PhotoCraft and ComfyUI.
+/ pick_layer ("Create layer with mask", user 30.11.) against the fake PhotoCraft and ComfyUI.
 
     python tests/test_sam3_pick.py
 """
@@ -112,14 +112,14 @@ class PickComfy(T.FakeComfy):
 
 
 def bridge_checks():
-    # with a selection: the picture is the selection's box grown by 40 %, the mask comes back there as the new selection
+    # with a selection: the picture is exactly the selection's box (no margin since 30.11.), the mask comes back there as the new selection
     tmp = tempfile.mkdtemp()
     pc, _, b = T.make(tmp, with_sel=True)
     b.comfy = PickComfy()
     got = b.pick_open()
     reg = got["region"]
     sx0, sy0, sx1, sy1 = T.SEL
-    assert got["selection"] and reg.x < sx0 and reg.y < sy0 and reg.x + reg.w >= sx1 and reg.y + reg.h >= sy1
+    assert got["selection"] and (reg.x, reg.y) == (sx0, sy0) and abs(reg.x + reg.w - sx1) <= 1 and abs(reg.y + reg.h - sy1) <= 1, (reg, T.SEL)
     assert got["image"].size == (reg.w, reg.h) and len(pc.docs) == 1 and pc.active == 0     # the duplicate is closed again
     s = sampick.PickState(got["image"].size)
     s.add(30, 30)
@@ -160,7 +160,7 @@ def bridge_checks():
             call()
             raise SystemExit("no pick open must fail")
         except BridgeError as e:
-            assert "open Pick object again" in str(e)
+            assert "open Cut out again" in str(e)
     # no document
     pc3, _, b3 = T.make(tempfile.mkdtemp())
     pc3.active = None
@@ -172,8 +172,46 @@ def bridge_checks():
         assert "Open a document" in str(e)
 
 
+def layer_checks():
+    """"Create layer with mask" (user 30.11.): a copy of the visible picture on top, the pick as its layer mask at the
+    region's place, the user's selection unchanged, no helper layer or channel left, one snapshot."""
+    pc, _, b = T.make(tempfile.mkdtemp(), with_sel=True)
+    b.comfy = PickComfy()
+    sel = pc.docs[0].sel.copy()
+    before = pc.composite(pc.docs[0]).convert("RGB")
+    n = len(pc.docs[0].layers)
+    got = b.pick_open()
+    reg = got["region"]
+    s = sampick.PickState(got["image"].size)
+    s.add(30, 30)
+    s.store(b.pick_masks(s.needed()))
+    msg = b.pick_layer(s.combined())
+    assert "layer" in msg
+    d = pc.docs[0]
+    top = d.layers[-1]
+    assert len(d.layers) == n + 1 and top["name"] == "Picked object", [l.get("name") for l in d.layers]
+    assert top["img"].convert("RGB").tobytes() == before.tobytes()
+    assert top["mask"].getbbox() == (reg.x + 20, reg.y + 20, reg.x + 41, reg.y + 41), (top["mask"].getbbox(), reg)
+    assert d.sel is not None and d.sel.tobytes() == sel.tobytes() and not d.channels
+    assert sum(c == "history.newSnapshot" for c, _ in pc.log) == 1
+    # nothing picked: a clear error, no layer
+    try:
+        b.pick_layer(Image.new("L", got["image"].size, 0))
+        raise SystemExit("an empty pick must not become a layer")
+    except BridgeError as e:
+        assert "click on the object" in str(e)
+    assert len(d.layers) == n + 1
+    b.pick_close()
+    try:
+        b.pick_layer(s.combined())
+        raise SystemExit("no pick open must fail")
+    except BridgeError as e:
+        assert "open Cut out again" in str(e)
+
+
 if __name__ == "__main__":
     state_checks()
     graph_checks()
     bridge_checks()
+    layer_checks()
     print("ALL OK (sam3 pick: clicks, graph, bridge)")

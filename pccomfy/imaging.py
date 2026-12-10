@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 
 @dataclass
@@ -201,6 +201,81 @@ def auto_feather(mask: Image.Image, radius: int) -> Image.Image:
     return m.filter(ImageFilter.GaussianBlur(radius / 2.0))
 
 
+# ---------- Fill Selection with an empty field (7.12., docs/plan/fill-leer-neutral.md; the recipes of tests/live_lp6.py) ----------
+
+BLEND_EDGE_PCT = 10.0      # the soft edge: % of the selection's longer side (user 7.12.: 10 % best in 4 of 7, 20 % in 2)
+
+
+def hard(mask: Image.Image) -> Image.Image:
+    return mask.convert("L").point(lambda v: 255 if v > 127 else 0)
+
+
+def dilate(m: Image.Image, r: int) -> Image.Image:
+    """A hard mask grown by r px (a square), fast at any r."""
+    return m.filter(ImageFilter.BoxBlur(r)).point(lambda v: 255 if v > 0 else 0)
+
+
+def erode(m: Image.Image, r: int) -> Image.Image:
+    return dilate(m.point(lambda v: 255 - v), r).point(lambda v: 255 - v)
+
+
+def empty_area(img: Image.Image, mask: Image.Image) -> Image.Image:
+    """RGB copy with the selection (grown a little, so a flaw on its edge goes too) in the mean colour of a ring around it:
+    nothing left there for an edit model to copy (E0)."""
+    out = to_rgb(img).copy()
+    b = mask_bbox(mask, 127)
+    if b is None:
+        return out
+    side = max(b.w, b.h)
+    near = grow_box(b, out.size, 0.15)          # the ring lies inside this part: no blur over the whole document
+    part = out.crop(near.pil())
+    area = dilate(hard(mask.crop(near.pil())), max(1, side // 80))
+    gone = np.asarray(area) > 127
+    ring = (np.asarray(dilate(area, max(4, side // 16))) > 127) & ~gone
+    a = np.asarray(part)
+    if not ring.any():
+        ring = ~gone if not gone.all() else np.ones_like(gone)
+    part.paste(tuple(int(v) for v in a[ring].mean(axis=0)), mask=area)
+    out.paste(part, (near.x, near.y))
+    return out
+
+
+def blend_noise_mask(mask: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """The noise mask for Differential Diffusion at the size the model draws: full on the selection grown a little, then a
+    soft ramp outward of about 16 px per 1024 (InvokeAI's coherence edge)."""
+    m = hard(mask).resize(size, Image.NEAREST)
+    ramp = max(4, round(16 * max(size) / 1024))
+    core = dilate(m, max(2, ramp // 4))
+    return ImageChops.lighter(core, dilate(core, ramp).filter(ImageFilter.GaussianBlur(ramp / 2)))
+
+
+def blend_mask(mask: Image.Image, region: Box, pct: float = BLEND_EDGE_PCT) -> Image.Image:
+    """The layer mask, the size of `region`: the edge ends about 1 % of the longer side outside the selection and starts
+    `pct` % inside it. A thin selection (a cable) gets a narrower edge, else nothing of it would be left; a selection
+    feathered in PhotoCraft is kept as it is."""
+    b = mask_bbox(mask, 127)
+    if b is None or is_soft(mask):
+        return mask.convert("L").crop(region.pil())
+    near = grow_box(b, mask.size, 0.25)         # wider than the crop may be: the edge never depends on Context
+    m = hard(mask.crop(near.pil()))
+    side = max(b.w, b.h)
+    r = max(2, round(side * 0.01))
+    w = max(r + 2, round(side * pct / 100))
+    e0 = max(1, (w - r) // 2)
+    e = e0
+    if erode(m, int(e0 / 0.4) + 1).getbbox() is None:      # thin: at most 40 % of the way to its middle
+        lo, hi = 0, int(e0 / 0.4) + 1                      # erode(lo) leaves something, erode(hi) nothing
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if erode(m, mid).getbbox() is not None else (lo, mid)
+        e = min(e0, int(0.4 * lo))
+    core = erode(m, e) if e else m
+    soft = core.filter(ImageFilter.GaussianBlur((w + r) / 4 * e / e0 if e else 0.8))
+    full = Image.new("L", mask.size, 0)
+    full.paste(soft, (near.x, near.y))
+    return full.crop(region.pil())
+
+
 def _outside_distance(inside: np.ndarray, limit: int) -> np.ndarray:
     """Euclidean distance in px from each pixel to the nearest `inside` pixel (0 inside), capped at `limit` + 1.
     Two passes: the distance along each column, then the nearest column within `limit` px (numpy only, no SciPy)."""
@@ -219,6 +294,25 @@ def _outside_distance(inside: np.ndarray, limit: int) -> np.ndarray:
     return np.sqrt(d2)
 
 
+FEATHER_EXACT_WORK = 2e8    # pixels × fade width above which the fade's distance is measured at a lower resolution
+FEATHER_STEPS = 96          # ... with at least this many steps across the fade (at most 3 of 255 off, user 8.12.)
+
+
+def _feather_distance(inside: np.ndarray, limit: int) -> np.ndarray:
+    """_outside_distance for the fade of outer_feather. Its cost grows with the crop's pixels times the fade's width: a
+    2560 x 3840 crop with a 250 px edge took 8 s per variant (user 8.12.: Fill x3 on a 12 MP picture). For such big
+    ones the distance is measured on a smaller copy (the fade still gets FEATHER_STEPS steps) and scaled back; the
+    selection itself stays exact (the caller keeps every inside pixel opaque). 8 s → 0.6 s, at most 3 of 255 off."""
+    h, w = inside.shape
+    s = max(1, limit // FEATHER_STEPS) if h * w * limit > FEATHER_EXACT_WORK else 1
+    if s == 1:
+        return _outside_distance(inside, limit)
+    small = np.asarray(Image.fromarray(inside.astype(np.uint8) * 255).resize((math.ceil(w / s), math.ceil(h / s)), Image.BOX)) > 0
+    sd = _outside_distance(small, math.ceil(limit / s) + 1) * s
+    d = np.asarray(Image.fromarray(sd.astype(np.float32), "F").resize((w, h), Image.BILINEAR))
+    return np.where(inside, 0.0, np.maximum(d, 0.5))
+
+
 def outer_feather(mask: Image.Image, radius: int) -> Image.Image:
     """Soften a hard selection mask OUTSIDE its edge: inside it stays fully opaque, around it the mask fades out over
     about `radius` px (1 at the edge, ~0.05 at `radius`: the profile twice a Gaussian blur of half the radius gives a
@@ -231,7 +325,7 @@ def outer_feather(mask: Image.Image, radius: int) -> Image.Image:
         return m
     a = np.asarray(m, dtype=np.float32)
     limit = int(radius * 1.3)                  # cut off beyond 1.3 × radius (below 1 %), where the blur ended too
-    d = _outside_distance(a > 127, limit)
+    d = _feather_distance(a > 127, limit)
     sigma = radius / 2.0
     xs = np.arange(0, limit + 2, 0.25)
     table = np.array([1.0 - math.erf(x / (sigma * math.sqrt(2.0))) for x in xs])   # = 2 × (1 - Phi(x / sigma))
@@ -299,6 +393,152 @@ def match_outside(gen: Image.Image, ref: Image.Image, outside: Image.Image, max_
         k = min(max_ratio, max(1.0 / max_ratio, rs / gs)) if gs > 1.0 else 1.0
         out[..., c] = (g[..., c] - gm) * k + rm
     return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGB")
+
+
+ZOOM_LEVEL = 20          # levels: a pixel further off than this from the original counts as changed
+ZOOM_LIMIT = 0.30        # Insert reference: more of the part beyond the box changed = the model zoomed or moved the picture
+
+
+def outside_changed(gen: Image.Image, ref: Image.Image, outside: Image.Image, level: int = ZOOM_LEVEL) -> float:
+    """The share (0..1) of the part beyond the box (`outside`, white) where `gen` is more than `level` off `ref` in any
+    channel, at the size of `gen`. T1 and its re-run N5 (5.12.): a zoomed Flux 3 Insert changed 62–80 % there, a good one
+    0–4 %; 0.0 when that part is too small (< 5 % of the picture)."""
+    size = gen.size
+    o = np.asarray(outside.convert("L").resize(size, Image.NEAREST)) > 127
+    if o.mean() < 0.05:
+        return 0.0
+    g = np.asarray(gen.convert("RGB"), dtype=np.int16)
+    r = np.asarray(ref.convert("RGB").resize(size, Image.BILINEAR), dtype=np.int16)
+    off = np.abs(g - r).max(axis=2) > level
+    return float(off[o].mean())
+
+
+DRIFT_MAX = 0.015       # a larger move (share of the shorter side) is no drift but another picture: left as it is
+DRIFT_MIN = 0.3         # px: a smaller one is not worth a second resampling
+DRIFT_FIT = 0.6         # px: how well the fit must explain the measured moves (median)
+
+
+def _tile_shift(a: np.ndarray, b: np.ndarray, win: np.ndarray) -> tuple[float, float, float]:
+    """By how many pixels (x, y) the content of `b` lies right of and below the same content in `a` (phase correlation,
+    below one pixel too), and how sure that is (0..1)."""
+    fa, fb = np.fft.fft2((a - a.mean()) * win), np.fft.fft2((b - b.mean()) * win)
+    c = fa * np.conj(fb)
+    r = np.real(np.fft.ifft2(c / (np.abs(c) + 1e-9)))
+    h, w = r.shape
+    y, x = np.unravel_index(int(r.argmax()), r.shape)
+
+    def peak(lo, mid, hi):
+        d = lo - 2 * mid + hi
+        return 0.0 if abs(d) < 1e-12 else 0.5 * (lo - hi) / d
+    sx, sy = peak(r[y, x - 1], r[y, x], r[y, (x + 1) % w]), peak(r[y - 1, x], r[y, x], r[(y + 1) % h, x])
+    return -float((x - w if x > w / 2 else x) + sx), -float((y - h if y > h / 2 else y) + sy), float(r.max())
+
+
+def outside_drift(gen: Image.Image, ref: Image.Image, mask: Image.Image) -> "tuple[np.ndarray, np.ndarray] | None":
+    """How an editing model moved or stretched the picture around the selection (`mask`, white): (cx, cy), the move in px of
+    `gen` at (x, y) = c[0] + c[1] (x - w/2) + c[2] (y - h/2). None when there is none, or when it cannot be measured safely
+    (little texture around the selection, a changed picture). Qwen Fill 7.12.: up to 3 px of 1056, measured to about 0.1."""
+    fit = drift_fit(gen, ref, mask)
+    return (fit["cx"], fit["cy"]) if fit["state"] == "moved" else None
+
+
+def grow_square(a: np.ndarray, size: int) -> np.ndarray:
+    """`a` (bool) grown by a size x size square: the same as PIL's MaxFilter(size), but in two passes of shifted maxima
+    (MaxFilter(31) took 12 s on a 9 MP crop and 30 s on a 20 MP canvas; the plugin seemed to hang, user 15.11.; in
+    tone_offset and outside_drift 2.5 s each per Qwen Fill result, user 8.12.)."""
+    r = size // 2
+    out = a.copy()
+    for axis in (1, 0):
+        src, out = out, out.copy()
+        n = src.shape[axis]
+        for d in range(1, min(r, n - 1) + 1):
+            if axis == 1:
+                out[:, d:] |= src[:, :-d]
+                out[:, :-d] |= src[:, d:]
+            else:
+                out[d:, :] |= src[:-d, :]
+                out[:-d, :] |= src[d:, :]
+    return out
+
+
+def drift_fit(gen: Image.Image, ref: Image.Image, mask: Image.Image) -> dict:
+    """The measurement of outside_drift: "state" is "moved", "still", "unclear" (the moves do not fit together), "large" (more
+    than DRIFT_MAX) or "few" (not enough to measure); "tiles", and where it was measured "px" (the largest move, at a
+    corner), "left" (the median move the fit does not explain), "cx" and "cy"."""
+    w, h = gen.size
+    a = np.asarray(ref.convert("L").resize((w, h), Image.LANCZOS), dtype=np.float64)
+    b = np.asarray(gen.convert("L"), dtype=np.float64)
+    side = min(w, h)
+    grow = max(3, side // 50) * 2 + 1
+    new = grow_square(np.asarray(mask.convert("L").resize((w, h), Image.BILINEAR)) > 8, grow)     # = MaxFilter(grow), > 8
+    s = max(32, side // 8)
+    win = np.outer(np.hanning(s), np.hanning(s))
+    limit = DRIFT_MAX * side
+    pts = []
+    for y in range(0, h - s + 1, s // 2):
+        for x in range(0, w - s + 1, s // 2):
+            if new[y:y + s, x:x + s].any() or a[y:y + s, x:x + s].std() < 4:
+                continue
+            dx, dy, sure = _tile_shift(a[y:y + s, x:x + s], b[y:y + s, x:x + s], win)
+            if sure > 0.12 and max(abs(dx), abs(dy)) < limit:
+                pts.append((x + s / 2 - w / 2, y + s / 2 - h / 2, dx, dy))
+    if len(pts) < 12:
+        return {"state": "few", "tiles": len(pts)}
+    q = np.array(pts)
+    if np.ptp(q[:, 0]) < w * 0.4 or np.ptp(q[:, 1]) < h * 0.4:      # all on one side: the other side would be a guess
+        return {"state": "few", "tiles": len(pts)}
+    m = np.c_[np.ones(len(q)), q[:, 0], q[:, 1]]
+    weight = np.ones(len(q))
+    for _ in range(10):             # outliers (a changed cloud) lose their weight
+        k = np.sqrt(weight)
+        cx, cy = (np.linalg.lstsq(m * k[:, None], q[:, i] * k, rcond=None)[0] for i in (2, 3))
+        off = np.hypot(q[:, 2] - m @ cx, q[:, 3] - m @ cy)
+        weight = 1 / (1 + (off / 0.5) ** 2)
+    corners = np.array([(1, sx * w / 2, sy * h / 2) for sx in (-1, 1) for sy in (-1, 1)])
+    far = float(np.hypot(corners @ cx, corners @ cy).max())
+    left = float(np.median(off))
+    state = "unclear" if left > DRIFT_FIT else "still" if far < DRIFT_MIN else "large" if far > limit else "moved"
+    return {"state": state, "tiles": len(pts), "px": far, "left": left, "cx": cx, "cy": cy}
+
+
+def undo_drift(im: Image.Image, drift: "tuple[np.ndarray, np.ndarray]", measured: tuple[int, int]) -> Image.Image:
+    """`im` (the result in any size) with the move of outside_drift, measured at the size `measured`, taken back."""
+    (w, h), (mw, mh) = im.size, measured
+    cx, cy = drift
+    kx, ky = w / mw, h / mh
+    ax = (1 + cx[1], cx[2] * kx / ky, 0.0)
+    ay = (cy[1] * ky / kx, 1 + cy[2], 0.0)
+    data = (ax[0], ax[1], cx[0] * kx - cx[1] * w / 2 - ax[1] * h / 2, ay[0], ay[1], cy[0] * ky - ay[0] * w / 2 - cy[2] * h / 2)
+    moved = im.transform((w, h), Image.AFFINE, data, Image.BICUBIC)
+    inside = Image.new("L", (w, h), 255).transform((w, h), Image.AFFINE, data, Image.NEAREST)
+    return Image.composite(moved, im, inside)      # (a sliver at the border has nothing to move in: as it was)
+
+
+TONE_BLOCK = 16         # px: the tone is compared in blocks of this size, so a rough texture (asphalt, grass) evens out
+TONE_MAX = 25.0         # levels: a block further off than this is a changed thing, not the model's tone
+
+
+def tone_offset(gen: Image.Image, ref: Image.Image, mask: Image.Image) -> "np.ndarray | None":
+    """By how many levels (R, G, B) an editing model drew the picture around the selection (`mask`, white) darker than it is
+    (below 0: lighter), at the size of `gen`. Qwen Fill 7.12.: 2 to 8 levels too dark everywhere. None when too little of
+    the picture is left to compare."""
+    w, h = gen.size
+    n = (max(1, w // TONE_BLOCK), max(1, h // TONE_BLOCK))
+    grow = max(3, min(w, h) // 50) * 2 + 1
+    new = Image.fromarray(grow_square(np.asarray(mask.convert("L").resize((w, h), Image.BILINEAR)) > 8, grow).astype(np.uint8) * 255)
+    keep = np.asarray(new.resize(n, Image.BOX)) == 0
+    g = np.asarray(gen.convert("RGB").resize(n, Image.BOX), dtype=np.float32)
+    r = np.asarray(ref.convert("RGB").resize((w, h), Image.LANCZOS).resize(n, Image.BOX), dtype=np.float32)
+    diff = (r - g)[keep & (np.abs(r - g).max(axis=2) <= TONE_MAX)]
+    if len(diff) < max(40, 0.05 * keep.size):
+        return None
+    return np.median(diff, axis=0)
+
+
+def add_tone(im: Image.Image, offset: np.ndarray) -> Image.Image:
+    """`im` with `offset` levels added to R, G, B."""
+    a = np.asarray(im.convert("RGB"), dtype=np.float32) + np.asarray(offset, dtype=np.float32)
+    return Image.fromarray(np.clip(a, 0, 255).round().astype(np.uint8), "RGB")
 
 
 SEAM_OUTLIER = 40.0    # levels: a difference this large is a changed object (a shadow, a new edge), not a tone shift
@@ -438,6 +678,23 @@ REMOVAL_MIN = 0.13   # between the failed (<= 0.11) and the successful (>= 0.16)
 def removal_done(before: Image.Image, after: Image.Image, mask: Image.Image, width: int, min_changed: float = REMOVAL_MIN) -> bool:
     """True when `removal_score` says the selection was replaced."""
     return removal_score(before, after, mask, width) >= min_changed
+
+
+CLEAR_SHARE = 0.02   # an Edit result counts as transparent from this share of pixels that are more than half see-through
+
+
+def edit_result(im: Image.Image) -> Image.Image:
+    """An Edit result as it goes into PhotoCraft: RGBA when the model cut something away (Qwen Image 2.1 draws real
+    transparency, issue pxc #10), else RGB as always (choice A, 7.12.: a normal edit never gets see-through pixels from a
+    slightly uneven alpha). Nearly opaque pixels become opaque."""
+    if im.mode != "RGBA" and not (im.mode in ("LA", "PA") or "transparency" in im.info):
+        return im.convert("RGB")
+    rgba = im.convert("RGBA")
+    alpha = rgba.getchannel("A")
+    if sum(alpha.histogram()[:128]) < CLEAR_SHARE * im.width * im.height:
+        return rgba.convert("RGB")
+    rgba.putalpha(alpha.point(lambda v: 255 if v >= 250 else 0 if v <= 5 else v))
+    return rgba
 
 
 def crop_to_alpha(im: Image.Image, threshold: int = 4) -> Image.Image:

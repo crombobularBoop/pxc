@@ -1,4 +1,4 @@
-r"""Manual check (not part of run_all.py): the model variants in the functions besides Text to image and Edit canvas
+r"""Manual check (not part of run_all.py): the model variants in the functions besides Text to image and Edit image
 (user 20.11.: "die übrigen Funktionen testen wir kurz und bündig"; docs/plan/testrunden.md, "Modellvarianten in den übrigen
 Funktionen"; values: pccomfy/variants.py).
 
