@@ -9,7 +9,7 @@
 **A companion app that brings Photoshop-style generative AI to PhotoCraft, running on your own PC.**
 Pick a function, type a prompt, press Generate: the result arrives as a new layer in your document.
 
-Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.3 and 0.23.1 · ComfyUI 0.48.0
+Tested: Windows 11 · macOS (VM) · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.3 and 0.23.1 · ComfyUI 0.48.0
 
 <img src="readme-images/plugin-window.webp" alt="The PxC window on PhotoCraft: Text to Image with MOSS Image, two sparrows in Christmas hats on a fir branch" width="900">
 
@@ -31,7 +31,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 - **Your models:** your own SD 1.5, SDXL and other model files from ComfyUI; PxC recognises them and assigns a fitting preset, each with its own settings and LoRAs.
 - **LoRA trigger words:** with the LoRA Manager (by willmiao), one click puts a LoRA's trigger words into the prompt.
 - **Higher resolution:** pictures can be generated at up to 8 MP (more than 4 MP is experimental and depends on your GPU/VRAM).
-- **Saved pictures keep their settings:** every picture can be saved automatically; drop one on PxC to load its prompt or all its settings again.
+- **Settings saved with the picture:** Saved T2I and Layout to Image generations save their settings as metadata. Drop one on PxC to load its prompt or all its settings again.
 - **Faster and more reliable:** many optimisations and bug fixes.
 
 ## New in 1.2.0
