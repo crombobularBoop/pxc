@@ -3,13 +3,13 @@
 <h1><img src="readme-images/logo.png" alt="PxC" width="418"></h1>
 
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-blue)](#license)
-[![Platform: Windows and Linux Mint](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20Mint-lightgrey)](#install-on-windows)
+[![Platform: Windows, Linux Mint and macOS (beta)](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20Mint%20%7C%20macOS%20%28beta%29-lightgrey)](#install-on-windows)
 [![Python 3.10 or newer](https://img.shields.io/badge/python-3.10%2B-blue)](#install-on-windows)
 
 **A companion app that brings Photoshop-style generative AI to PhotoCraft, running on your own PC.**
 Pick a function, type a prompt, press Generate: the result arrives as a new layer in your document.
 
-Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.3 and 0.23.1 · ComfyUI 0.45.0
+Tested: Windows 11 · Linux Mint (X11, Cinnamon Wayland) · PhotoCraft 0.24.3 and 0.23.1 · ComfyUI 0.48.0
 
 <img src="readme-images/plugin-window.webp" alt="The PxC window on PhotoCraft: Text to Image with MOSS Image, two sparrows in Christmas hats on a fir branch" width="900">
 
@@ -28,7 +28,7 @@ Many test rounds went into PxC, written with the help of Claude Code. Coming fro
 - ★ **Cut out:** four models to cut an object free, among them RMBG-3.0 for soft masks even behind hair, glass and smoke, and SAM 3 to select an object by clicking it; as a selection or a new layer with a mask.
 - **Fill with a reference image:** put one image into it and write what to place, e.g. "place the cup from image 2 on the table" (Qwen, Flux 2, Flux 3, Ideogram 4.6).
 - **Choose your variant:** Fill and Remove make three variants; a small window shows them all, one click puts that one in PhotoCraft (or switch back to the previous behaviour in the settings).
-- **Your models:** your own SD 1.5, SDXL and other model files from ComfyUI; PxC recognizes them and assigns a fitting preset, each with its own settings and LoRAs.
+- **Your models:** your own SD 1.5, SDXL and other model files from ComfyUI; PxC recognises them and assigns a fitting preset, each with its own settings and LoRAs.
 - **LoRA trigger words:** with the LoRA Manager (by willmiao), one click puts a LoRA's trigger words into the prompt.
 - **Higher resolution:** pictures can be generated at up to 8 MP (more than 4 MP is experimental and depends on your GPU/VRAM).
 - **Saved pictures keep their settings:** every picture can be saved automatically; drop one on PxC to load its prompt or all its settings again.
@@ -86,8 +86,9 @@ All new features: [New in 1.3.0](#new-in-130).
 ## Features
 
 - **Ten SOTA models:** the newly released Ideogram 4.6, Qwen Image 2.1, Krea 2 Turbo, MOSS Image, MiniMax H3 Image, Flux 3 Klein, Flux 2 Klein, Fibo 2.0 Edit Turbo, Z-Image Turbo and Ideogram 4, plus your own model files. Local only: of course the models run in ComfyUI on your GPU.
-- **Seven generation modes:**
+- **Eight generation modes:**
   - <img src="readme-images/icons/text-to-image.png" alt="" width="20" height="20">&nbsp; Text to Image
+  - <img src="readme-images/icons/layout.png" alt="" width="20" height="20">&nbsp; Layout to Image: draw boxes where things go
   - <img src="readme-images/icons/expand.png" alt="" width="20" height="20">&nbsp; Expand Image
   - <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp; Fill Selection, also with a reference image, or to fill like Photoshop's Generative Fill
   - <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp; Remove Selection
@@ -122,7 +123,7 @@ Window too small or too big? Gear <img src="readme-images/icons/gear.png" alt="g
 **Selection, reference pictures and cut-out**
 - <img src="readme-images/icons/cut.png" alt="" width="20" height="20">&nbsp;**Cut out** (scissors, bottom right): one window with four tabs. **BiRefNet** and **RMBG-2.0** cut out the main object (press Compute), **SAM 3** selects what you click or name, **RMBG-3.0** draws a soft mask also for glass, hair and smoke (optionally with a note what the object is made of). With a selection, only the rectangle around it is used (lasso or rectangle). **Create layer with mask** adds a copy of the picture with the mask as a new layer; **Use as selection** makes it the selection, ready for Fill or Remove. Needs the optional files under [Model downloads](#model-downloads).
 
-- Drop, paste (Ctrl+V) or add pictures to the **reference slots**; name a slot in the prompt with **@** or a click on its tag. The scissors on a slot cuts out its background with BiRefNet.
+- Drop, paste (Ctrl+V) or add pictures to the **reference slots**; name a slot in the prompt with **@** or a click on its tag. The scissors on a slot cut out its background with BiRefNet.
 
 **Queue, batch and team use**
 - While a run is on, Generate becomes **Add to queue** (Text to Image, Edit image, Refine Image, Upscale).
@@ -145,6 +146,7 @@ The shortcuts work only while the PxC window is active: click into it first.
 | Ctrl+Shift+S | Save image |
 | Ctrl+C | Copy canvas (in a text field it copies the text) |
 | Q | Open the queue |
+| L | Open the Layout window (while Layout to Image is the function) |
 | A | Open or close the Advanced settings |
 | C | Open the Cut out window |
 | Esc | Close the queue or the settings |
@@ -212,11 +214,11 @@ A few more of the built-in styles:
 
 You need:
 
-- **Windows 10/11 or Linux** with a GPU with at least 8 GB VRAM (only tested on NVIDIA).
+- **Windows 10/11, Linux or macOS (beta)** with a GPU with at least 8 GB VRAM (only tested on NVIDIA).
 - **[PhotoCraft](https://github.com/storytold/photocraft/releases) 0.23.1 or newer**: the image editor where you work.
-- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) recommended, it includes that).
+- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI#installing)**: runs the AI models; leave it running while you work. Flux 2, Ideogram 4, Layout to Image, Upscale with Flux 3 and the tiles option of Upscale with Fibo also need the add-on [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) ([ComfyUI Easy Install](https://github.com/Tavris1/ComfyUI-Easy-Install) recommended, it includes that).
 - **[Python](https://www.python.org/downloads/windows/) 3.10 or newer**. No Python yet? On Windows the setup offers to install it for you, or take the portable ZIP, which brings its own.
-- **About 13 to 19 GB of free disk space per model you want to use, MiniMax about 38 GB, or about 30 GB with its smaller variant**.
+- **About 12 to 20 GB of free disk space per model you want to use, Ideogram 4 about 29 GB, MiniMax about 38 GB (about 30 GB with its smaller variant)**.
 
 On a Mac (beta) ComfyUI can also run on another computer in your network.
 
@@ -240,7 +242,7 @@ There are three ways to get PxC. They differ in what you need and in how you [up
 3. **Start**: start ComfyUI, close PhotoCraft if it is open, then double-click **PxC** on your desktop (portable: **`Start PxC.bat`** in the folder `PxC`). PhotoCraft opens and the PxC window appears next to it. The portable version finds PhotoCraft by itself; if not: `Start PxC.bat --photocraft "C:\path\to\photocraft.exe"`.
 
    **Tip:** add `--use-ck-attention` at the end of the `main.py` line in your ComfyUI start file (`.bat`). The prompt writers (**Enhance my Prompt with LLM**) then run 2 to 5 times faster, with the same quality, and Qwen Image pictures about 25 % faster. Nothing to install: ComfyUI brings it along, you only add the flag. If ComfyUI then does not start, update ComfyUI or remove the flag again.
-4. **Get a model**: in the PxC window click the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Starter pack we recommend:** **Qwen Image 2.1** for editing (Fill, Remove, Expand, Edit, Upscale) and **MOSS Image** for Text to Image, about 30 GB together. **Flux 3 Klein** needs a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
+4. **Get a model**: in the PxC window click the gear <img src="readme-images/icons/gear.png" alt="gear" width="20" height="20"> ▸ pick a model ▸ **Download missing files**, then restart ComfyUI (it reads its model folders only when it starts). **Starter pack we recommend:** **Qwen Image 2.1** for editing (Fill, Remove, Expand, Edit, Upscale) and **MOSS Image** for Text to Image, about 30 GB together. **Flux 3 Klein** and **Ideogram 4.6** need a free Hugging Face account once (the button opens the page; log in and accept the licence there). You can also download the files by hand: see [Model downloads](#model-downloads).
 5. **Generate**: pick a function and a model, type a prompt and press **Generate** (Ctrl+Enter). The status line at the bottom tells you what is happening.
 
 ## Install on Linux
@@ -497,7 +499,7 @@ Other version (pick it in the settings under Model Links; PxC sets its own value
 
 RMBG-2.0 is a community copy of the official file, which needs a Hugging Face login ([official page](https://huggingface.co/briaai/RMBG-2.0)).
 
-RMBG 3 (the fourth tab, also for glass, hair and smoke) needs ComfyUI 0.46 or newer; its text encoder and VAE are the Fibo files. Licence CC BY-NC 4.0 (non-commercial).
+RMBG-3.0 (the fourth tab, also for glass, hair and smoke) needs ComfyUI 0.46 or newer; its text encoder and VAE are the Fibo files. Licence CC BY-NC 4.0 (non-commercial).
 
 SAM 3 (select a thing by clicking it) needs a recent ComfyUI with the SAM 3 nodes (tested with 0.43 to 0.46).
 
@@ -513,8 +515,9 @@ to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, w
 | Function | What it does |
 |---|---|
 | <img src="readme-images/icons/text-to-image.png" alt="" width="20" height="20">&nbsp;**Text to Image** | A new picture from text only, as a new layer.<ul><li>With **Denoise** below 1.0 it starts from the picture open in PhotoCraft and keeps more of it the lower you go (image to image).</li></ul> |
+| <img src="readme-images/icons/layout.png" alt="" width="20" height="20">&nbsp;**Layout to Image** | <ul><li>Press **Draw layout** (or L) and draw boxes where objects, people and texts go; describe each box.</li><li>The prompt field describes the whole scene and its style.</li><li>Ideogram 4.6, Ideogram 4, MOSS Image and Flux 3.</li></ul> |
 | <img src="readme-images/icons/expand.png" alt="" width="20" height="20">&nbsp;**Expand Image** | <ul><li>Extend the canvas with the Crop tool and fill the new area white.</li><li>PxC paints the new area.</li></ul> |
-| <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp;**Fill Selection** | Select an area and type what should appear there: Fill adds something new (to change what is there, use Edit image; to take it away, Remove Selection). Three ways to use it:<ul><li>**Without a prompt** (new and improved in 1.3.0; Ideogram 4.6, Qwen Image 2.1 and Flux 3): leave the prompt empty, and the selection is filled with something neutral that blends into its surroundings, for example to cover a stain, replace part of a landscape or also to remove an object.</li><li>**With a prompt:** describe what should appear in the selection.</li><li>**With a prompt and an image** (Qwen Image 2.1, Flux 2, Flux 3): put one reference image into the slot under the prompt and say what to do with it, e.g. "place the cup from image 2 on the table" (type @ to pick its name); the object lands inside your selection. With Flux 3 this is experimental.</li></ul>Fill with reference is now part of Fill Selection, and one reference image is allowed. |
+| <img src="readme-images/icons/fill.png" alt="" width="20" height="20">&nbsp;**Fill Selection** | Select an area and type what should appear there: Fill adds something new (to change what is there, use Edit image; to take it away, Remove Selection). Three ways to use it:<ul><li>**Without a prompt** (new and improved in 1.3.0; Ideogram 4.6, Qwen Image 2.1 and Flux 3): leave the prompt empty, and the selection is filled with something neutral that blends into its surroundings, for example to cover a stain, replace part of a landscape or also to remove an object.</li><li>**With a prompt:** describe what should appear in the selection.</li><li>**With a prompt and an image** (Qwen Image 2.1, Flux 2, Flux 3, Ideogram 4.6): put one reference image into the slot under the prompt and say what to do with it, e.g. "place the cup from image 2 on the table" (type @ to pick its name); the object lands inside your selection. With Flux 3 this is experimental.</li></ul>Fill with reference is now part of Fill Selection, and one reference image is allowed. |
 | <img src="readme-images/icons/remove.png" alt="" width="20" height="20">&nbsp;**Remove Selection** | Draw a selection around any object, with a little margin, and name it in the prompt field ("car"). It is removed and the background is filled in.<br>**Tips:**<ul><li>Select the whole object with a little margin, its shadow included (a part outside the selection stays).</li><li>Name it in a word or two ("lamp", "dump truck").</li><li>Keep other objects out of the selection, what reaches into it often goes as well.</li><li>A rest is left? Run Remove again on the result.</li><li>Qwen Image 2.1 and Flux 2 Klein remove most reliably; Flux 3 Klein and Fibo sometimes leave part of the object.</li></ul> |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Edit image | <ul><li>Changes the whole picture based on your prompt.</li><li>Or use one of the many **Prompt Templates** (painting, comic, film look …).</li></ul> |
 | <img src="readme-images/icons/edit.png" alt="" width="20" height="20">&nbsp;**Edit** › Multi image edit | <ul><li>Edits the picture with reference images (drop or paste images into the slots).</li><li>Can also be used to create new images from a blank canvas.</li><li>Type @ in the prompt to pick a reference image, or click the tag on a slot to put it where your cursor is.</li><li>This mode is highly experimental: the models often change more of the picture than you asked for, or get the size of an added object wrong. Use one reference image per edit for the best results.</li></ul> |
@@ -556,9 +559,9 @@ to ComfyUI and puts the result back into PhotoCraft as a new layer in a group, w
 | "PhotoCraft did not open the control port" | Another PhotoCraft is already running: close all of them and start through the shortcut or menu entry. Or another program uses port 7878. |
 | "No control-channel token" or "rejected the token" | PhotoCraft was started without PxC's start options. Close it and start through the shortcut or menu entry. Flatpak: see [Manual install and known limitations](#manual-install-and-known-limitations). |
 | "You need to download …" | Open the gear window and download the missing file, then restart ComfyUI (it reads its model folders only at start). |
-| A Flux 3 download is refused | Log in to Hugging Face and accept the licence on the model page first. |
+| A Flux 3 or Ideogram 4.6 download is refused | Log in to Hugging Face and accept the licence on the model page first. |
 | On Linux nothing appears | Run `./pxc.sh` in a terminal; the message tells you what is missing. |
-| **Enhance my Prompt with LLM** is slow | Start ComfyUI with `--use-ck-attention` (at the end of the `main.py` line in your start file). The prompt writers ran 2 to 5 times faster, with the same quality. |
+| **Enhance my Prompt with LLM** is slow | Start ComfyUI with `--use-ck-attention` (at the end of the `main.py` line in your start file). The prompt writers then run 2 to 5 times faster, with the same quality. |
 
 **Report a problem.** Open an issue on this repository's **Issues** page and tell us:
 - what you did, what you expected and what happened (the status line at the bottom of the window is useful);
@@ -600,7 +603,7 @@ Settings and the PhotoCraft token live in `~/.config/pccomfy/`. A different Comf
 
 **PhotoCraft as a Flatpak.** It is found by itself; to name it: `PHOTOCRAFT=flatpak:ai.storyteller.photocraft ./pxc.sh`. The Flatpak sandbox sees only Pictures and Documents, so PxC opens `~/.config/pccomfy` and `~/.cache/pccomfy` for the Flatpak run; that lets PhotoCraft write its token file there.
 
-**Model files.** All files with sizes, folders and links are listed under [Model downloads](#model-downloads). The gear window lists the same files with a download button; PxC enables a model when it finds all the files for its standard settings. To keep the memory use low, PxC uses int8 ConvRot files for most models; the exceptions are the text encoders of MiniMax (nvfp4) and Flux 2 (fp8mixed) and the prompt writers (w4a8). Some files are gated: log in to Hugging Face and accept the licence on the model page first. Flux 3 is one of them.
+**Model files.** All files with sizes, folders and links are listed under [Model downloads](#model-downloads). The gear window lists the same files with a download button; PxC enables a model when it finds all the files for its standard settings. To keep the memory use low, PxC uses int8 ConvRot files for most models; the exceptions are the text encoders of MiniMax (nvfp4) and Flux 2 (fp8mixed) and the prompt writers (w4a8). Some files are gated: log in to Hugging Face and accept the licence on the model page first. Flux 3 and Ideogram 4.6 are among them.
 
 **Known limitations.**
 - Tested with NVIDIA cards only. On Linux it was run on Linux Mint (X11 and Cinnamon Wayland); the setup scripts are also checked automatically on Ubuntu, Debian, Fedora and Arch, but daily use there is not tested yet.
@@ -608,7 +611,7 @@ Settings and the PhotoCraft token live in `~/.config/pccomfy/`. A different Comf
 - During a run, PhotoCraft briefly opens a temporary document. Please don't switch documents or change the selection while a run is going.
 - A run consists of several PhotoCraft steps (history entries).
 - CMYK, Lab and 16-bit documents go through 8-bit RGB.
-- Denoise in Text to image works differently per model: at the same value Qwen Image keeps much more of your picture than the other models.
+- Denoise in Text to Image works differently per model: at the same value Qwen Image keeps much more of your picture than the other models.
 
 </details>
 
